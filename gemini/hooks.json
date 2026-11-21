@@ -7,5 +7,26 @@
         "timeout": 5
       }
     ]
+  },
+  "neon-stage-orchestrator": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ~/.gemini/config/scripts/neon_stage_transform.py --event PreInvocation",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_workflow|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.gemini/config/scripts/neon_stage_transform.py --event PreToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
   }
 }
