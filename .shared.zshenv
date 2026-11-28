@@ -109,9 +109,20 @@ add_to_front_of_path "$HOME/.juliaup/bin"
 export PNPM_HOME="$HOME/Library/pnpm"
 add_to_front_of_path "$PNPM_HOME"
 
-# command-line fuzzy finder ... should get this on all systems
+# radicle
+add_to_front_of_path "$HOME/.radicle/bin"
+
+# command-line fuzzy finder ... should get this on all systems.
+# `fzf --zsh` requires fzf >= 0.48.0; older Debian/Ubuntu packages ship
+# key-bindings.zsh and completion.zsh under /usr/share/doc/fzf/examples/.
 if command -v fzf >/dev/null 2>&1; then
-    eval "$(fzf --zsh)"
+    _fzf_zsh="$(fzf --zsh 2>/dev/null)" && eval "$_fzf_zsh" || {
+        [[ -o interactive ]] && {
+            [ -r /usr/share/doc/fzf/examples/key-bindings.zsh ] && source /usr/share/doc/fzf/examples/key-bindings.zsh
+            [ -r /usr/share/doc/fzf/examples/completion.zsh ] && source /usr/share/doc/fzf/examples/completion.zsh
+        }
+    }
+    unset _fzf_zsh
 fi
 
 # Set PAGER for all platforms
