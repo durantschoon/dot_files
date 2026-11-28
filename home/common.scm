@@ -1038,7 +1038,8 @@ call, so extensions never collide; only genuine double ownership does."
      (list
       (simple-service 'dotfiles-environment-variables
                       home-environment-variables-service-type
-                      '(("PATH" . "$HOME/.local/bin:$HOME/.juliaup/bin:$HOME/bin:$PATH")
+                      (append
+                       '(("PATH" . "$HOME/.local/bin:$HOME/.juliaup/bin:$HOME/bin:$PATH")
                         ;; Role-named; see the HOMEBASE block in the Makefile.
                         ;; HOMEBASE is the MACHINE (ssh target, uptime,
                         ;; fallback); HOMEBASE_GUIX is where guix work
@@ -1059,7 +1060,16 @@ call, so extensions never collide; only genuine double ownership does."
                         ;; and /usr/share/zoneinfo (problem stack ps-t3by).
                         ("TZDIR" . "$HOME/.guix-home/profile/share/zoneinfo")
                         ;; Cap JVM heap for background test runners and builds
-                        ("_JAVA_OPTIONS" . "-Xmx1200m")))
+                        ("_JAVA_OPTIONS" . "-Xmx1200m"))
+                       ;; ps-q0um (durant, 2026-11-28): geeeks and framepop are
+                       ;; two OSes on one Framework that never run at once, so
+                       ;; they share ONE Radicle home (one key, one node ID, one
+                       ;; storage) on the shared /data partition.  Set only where
+                       ;; that directory exists at reconfigure time, so no other
+                       ;; machine (minius, popowl, barnowl, containers) is touched.
+                       (if (file-exists? "/data/durant/.radicle")
+                           '(("RAD_HOME" . "/data/durant/.radicle"))
+                           '())))
       (simple-service 'local-bin-activation home-activation-service-type
                       #~(begin
                           (let* ((home (getenv "HOME"))
