@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""prob-tree -- every agent session and the problems it carries, as one tree.
+
+Deterministic and READ-ONLY: it never edits, commits, fetches, pulls or pushes.
+Replaces the model-run prob-tree skill (same rules, no tokens).  Format owner:
+the prob-push skill and docs/problem-stack/README.md in the central repo.
+
+    prob-tree [MACHINE | HANDLE | SLUG] [--all] [--session ID]
+
+  --all       also list closed sessions and resolved entries (prob-tree-all)
+  --session   the calling session's id (default: $CLAUDE_SESSION_ID)
+"""
+import glob
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+FRESH_SECONDS = 3600          # a live status older than this gets the warning emoji
+NOTE_STALE_SECONDS = 2 * 86400
+
+
+def run(cmd, cwd=None):
+    """Run a command, return stdout ('' on any failure)."""
+    try:
+        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
+                              timeout=20).stdout
+    except Exception:
+        return ""
+
+
+def find_central():
+    """The central-command repo on this machine (never hardcoded)."""
+    for d in ("~/Repos/ds/central-command", "~/Repos/ds/media-announce"):
+        d = os.path.expanduser(d)
+        if os.path.isdir(os.path.join(d, ".git")):
+            return d
+    return None
+
+
+# --------------------------------------------------------------- parsing
+def parse_stack(path):
+    """Parse one stack file into {'roots': [...], 'closed': [...], 'resolved': [...]}.
+
+    A root is {handle, task, fields, entries}; an entry is {n, slug, title,
+    fields}.  Field lines are '- Key: value' with indented continuation lines
+    folded into the value.
+    """
+    out = {"roots": [], "closed": [], "resolved": []}
+    section = None
+    node = None          # the root or entry currently collecting fields
+    root = None
+    field = None
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+    for line in lines:
+        m = re.match(r"^## (.*)", line)
+        if m:
+            title = m.group(1).strip().lower()
+            section = ("roots" if title.startswith("sessions") else
+                       "closed" if title.startswith("closed") else
+                       "resolved" if title.startswith("resolved") else None)
+            node = root = field = None
+            continue
+        if section is None:
+            continue
+        m = re.match(r"^### (.*)", line)
+        if m:
+            head = m.group(1).strip()
+            if section == "roots":
+                h, _, task = head.partition(" · ")
+                root = node = {"handle": h.strip(), "task": task.strip(),
+                               "fields": {}, "entries": []}
+                out["roots"].append(root)
+            else:
+                node = {"head": head, "fields": {}}
+                out[section].append(node)
+            field = None
+            continue
+        m = re.match(r"^#### \[(\d+)\] (ps-[0-9a-z]{4}) · (.*)", line)
+        if m and root is not None:
+            node = {"n": int(m.group(1)), "slug": m.group(2),
+                    "title": m.group(3).strip(), "fields": {}}
+            root["entries"].append(node)
+            field = None
+            continue
+        m = re.match(r"^- ([A-Za-z/ ]+): ?(.*)", line)
+        if m and node is not None:
+            field = m.group(1).strip()
+            node["fields"].setdefault(field, [])
+            node["fields"][field].append(m.group(2).strip())
+            continue
+        if line.startswith("- "):          # a bullet that is not a known field ends the field
+            field = None
+            continue
+        if node is not None and field and line.startswith("  ") and line.strip():
+            node["fields"][field][-1] += " " + line.strip()
+            continue
+        if line.strip() == "(no open problems)":
+            continue
+        if not line.strip():
+            field = None
+    return out
+
+
+def first(fields, key, default=""):
+    v = fields.get(key)
+    return v[0] if v else default
+
+
+def is_blocked(text):
+    """'Blocked on:' names a block unless it says nothing is."""
+    t = text.strip().lower().rstrip(".")
+    return bool(t) and not re.match(r"^nothing\b", t) and not t.startswith("none")
+
+
+def shorten(text, n=110):
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+# -------------------------------------------------------------- liveness
+def registry_status(session_id):
+    """(pid, status, age_seconds) from Claude Code's own registry, or None."""
+    best = None
+    for f in glob.glob(os.path.join(HOME, ".claude", "sessions", "*.json")):
+        try:
+            d = json.load(open(f))
+        except Exception:
+            continue
+        if d.get("sessionId") != session_id:
+            continue
+        pid = d.get("pid")
+        if not pid or not os.path.exists(f"/proc/{pid}"):
+            continue
+        at = (d.get("statusUpdatedAt") or d.get("updatedAt") or 0) / 1000
+        best = (pid, d.get("status") or "?", int(time.time() - at))
+    return best
+
+
+def ps_pid(session_id):
+    """First process whose arguments carry the full session id, else None."""
+    for line in run(["ps", "-eo", "pid,args"]).splitlines():
+        if session_id in line and "prob-tree" not in line and "grep" not in line:
+            return int(line.split()[0])
+    return None
+
+
+def age(seconds):
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size:
+            return f"{seconds // size}{unit}"
+    return f"{seconds}s"
+
+
+def liveness(root):
+    """-> (emoji, text) for a root on THIS machine."""
+    sid = first(root["fields"], "Session")
+    n_entries = len(root["entries"])
+    reg = registry_status(sid) if sid else None
+    if reg:
+        pid, status, secs = reg
+        emoji = "✅" if secs <= FRESH_SECONDS else "⚠️"
+        return emoji, f"live, pid {pid}; {status} {age(secs)}"
+    pid = ps_pid(sid) if sid else None
+    if pid:
+        return "✅", f"live, pid {pid}"
+    if n_entries:
+        return "❌", "no live process found"
+    return "", ""
+
+
+def notes_status(root, repo_cwd):
+    """The user's own one-line status from <cwd>/logs/<task>.notes.md, or ''."""
+    tmux = first(root["fields"], "tmux")
+    m = re.match(r"`?([\w.-]+?)(?::\d+(?:\.\d+)?)?`?(?:\s|$)", tmux.split("pane")[0].strip()) if tmux and "pane" not in tmux[:6] else None
+    task = m.group(1) if m else None
+    if not (task and repo_cwd):
+        return ""
+    path = os.path.join(repo_cwd, "logs", f"{task}.notes.md")
+    if not os.path.isfile(path):
+        return ""
+    for line in open(path, encoding="utf-8"):
+        line = line.strip().lstrip("#").strip()
+        if line:
+            secs = int(time.time() - os.path.getmtime(path))
+            warn = "⚠️ " if secs > NOTE_STALE_SECONDS else ""
+            return f'you: "{shorten(line, 60)}" ({warn}{age(secs)} old)'
+    return ""
+
+
+# ------------------------------------------------------------- worktrees
+def list_worktrees(central, stack_files):
+    """Live linked worktrees on this machine, via worktree_hygiene.py --list."""
+    repos = {central}
+    for sf in stack_files:
+        text = open(sf, encoding="utf-8").read()
+        for m in re.finditer(r"^- (?:Repo/cwd|cwd):\s*(/\S+)", text, re.M):
+            repos.add(m.group(1).rstrip(",;."))
+    script = os.path.join(HOME, "dot_files", "bin", "worktree_hygiene.py")
+    found, seen = [], set()
+    for repo in sorted(r for r in repos if os.path.isdir(os.path.join(r, ".git")) or os.path.isfile(os.path.join(r, ".git"))):
+        raw = run(["python3", script, "--list", "--json", repo]) if os.path.exists(script) else ""
+        try:
+            items = json.loads(raw)
+        except Exception:
+            items = None
+        if items is None:
+            items, cur = [], {}
+            for line in run(["git", "-C", repo, "worktree", "list", "--porcelain"]).splitlines():
+                if line.startswith("worktree "):
+                    cur = {"repo": repo, "path": line[9:], "branch": "", "main": not items,
+                           "missing": False, "foreign": False}
+                    items.append(cur)
+                elif line.startswith("branch ") and cur:
+                    cur["branch"] = line[7:].replace("refs/heads/", "")
+        for w in items:
+            key = os.path.realpath(w["path"])
+            if w.get("main") or w.get("missing") or w.get("foreign") or key in seen:
+                continue
+            seen.add(key)
+            found.append(w)
+    return found
+
+
+# -------------------------------------------------------------- rendering
+def machine_label(name):
+    if (re.fullmatch(r"[0-9a-f]{8,}", name) and name == socket.gethostname()
+            and "orbstack" in os.uname().release and os.path.isdir("/gnu/store")):
+        return f"orb-guix ({name})"
+    return name
+
+
+def entry_line(e, host_is_me, machine):
+    star = " ★" if "Highlighted" in e["fields"] else ""
+    blocked = first(e["fields"], "Blocked on")
+    note = f"   BLOCKED on {shorten(blocked.split('.')[0] if len(blocked) > 120 else blocked)}" if is_blocked(blocked) else ""
+    return f"[{e['n']}]{star} {e['slug']} · {e['title']}{note}"
+
+
+def tilde(p):
+    return "~" + p[len(HOME):] if p.startswith(HOME) else p
+
+
+def main():
+    args = sys.argv[1:]
+    show_all = "--all" in args
+    session = os.environ.get("CLAUDE_SESSION_ID", "")
+    if "--session" in args:
+        i = args.index("--session")
+        session = args[i + 1]
+        del args[i:i + 2]
+    args = [a for a in args if a != "--all"]
+    narrow = args[0] if args else None
+
+    central = find_central()
+    if not central:
+        print("central-command repo not cloned on this machine")
+        return 1
+    host = socket.gethostname()
+    sdir = os.path.join(central, "docs", "problem-stack")
+    files = sorted(f for f in glob.glob(os.path.join(sdir, "*.md"))
+                   if os.path.basename(f) != "README.md")
+    stacks = {os.path.basename(f)[:-3]: (f, parse_stack(f)) for f in files}
+    out = []
+
+    # liveness for this machine's roots
+    mine = stacks.get(host)
+    live = {}
+    if mine:
+        for r in mine[1]["roots"]:
+            live[r["handle"]] = liveness(r)
+
+    def matches(machine, root=None, entry=None):
+        if narrow is None:
+            return True
+        if narrow == machine:
+            return True
+        if root and narrow == root["handle"]:
+            return True
+        if entry and narrow == entry["slug"]:
+            return True
+        if root and entry is None and any(narrow == e["slug"] for e in root["entries"]):
+            return True
+        return False
+
+    # Highlighted block
+    hl = []
+    for m, (f, st) in stacks.items():
+        for r in st["roots"]:
+            for e in r["entries"]:
+                if "Highlighted" in e["fields"] and matches(m, r, e):
+                    hl.append(f"{m} · {r['handle']} · [{e['n']}] ★ {e['slug']} · {e['title']}")
+    if hl:
+        out.append("Highlighted")
+        out += [("└── " if i == len(hl) - 1 else "├── ") + h for i, h in enumerate(hl)]
+        out.append("")
+
+    # Worktrees block (this machine only)
+    if mine and narrow in (None, host):
+        wts = list_worktrees(central, [mine[0]])
+        if wts:
+            cites = {}
+            for r in mine[1]["roots"]:
+                for e in r["entries"]:
+                    for wl in e["fields"].get("Worktree", []):
+                        m = re.search(r"`([^`]+)`", wl)
+                        if m:
+                            cites.setdefault(m.group(1), []).append(e["slug"])
+            rows = []
+            for w in wts:
+                slugs = ", ".join(sorted(set(cites.get(w["branch"], [])))) or "(no problem entry)"
+                rows.append(f"`{w['branch'] or 'detached'}` at {tilde(w['path'])}   {slugs}")
+            out.append("Worktrees (this machine)")
+            out += [("└── " if i == len(rows) - 1 else "├── ") + r for i, r in enumerate(rows)]
+            out.append("")
+
+    waiting, orphans, hidden = [], [], []
+    for m, (f, st) in stacks.items():
+        if narrow and not any(matches(m, r) for r in st["roots"]) and narrow != m:
+            continue
+        label = machine_label(m)
+        rel = os.path.relpath(f, central)
+        when = run(["git", "-C", central, "log", "-1", "--format=%cd",
+                    "--date=format-local:%Y-%m-%d %H:%M %z", "--", rel]).strip()
+        tag = (f"<- this machine; file last committed {when}" if m == host
+               else f"<- as of {when}, not live")
+        out.append(f"{label}".ljust(46) + tag)
+        roots = [r for r in st["roots"] if matches(m, r)]
+        for ri, r in enumerate(roots):
+            last_root = ri == len(roots) - 1
+            tw, cw = ("└── ", "    ") if last_root else ("├── ", "│   ")
+            emoji, ltxt = live.get(r["handle"], ("", "")) if m == host else ("", "")
+            tmux = first(r["fields"], "tmux")
+            tm = re.search(r"`([^`]+)`", tmux)
+            tmx = f"tmux {tm.group(1)}" if tm else ""
+            me = " (this session)" if session and first(r["fields"], "Session") == session else ""
+            bits = [b for b in (ltxt, tmx) if b]
+            repo_cwd = first(r["fields"], "cwd")
+            yours = notes_status(r, repo_cwd) if m == host and emoji in ("✅", "⚠️") else ""
+            line = (f"{emoji} " if emoji else "") + f"{r['handle']} · {r['task']}{me}"
+            if bits:
+                line += f"   ({'; '.join(bits)})"
+            if yours:
+                line += f"   {yours}"
+            out.append(tw + line)
+            if m == host and r["fields"].get("Resume"):
+                out.append(f"{cw}│   resume: {first(r['fields'], 'Resume').strip('`')}")
+            ents = [e for e in r["entries"] if matches(m, r, e)]
+            if not ents:
+                out.append(f"{cw}└── (no open problems)")
+            for ei, e in enumerate(ents):
+                ew = "└── " if ei == len(ents) - 1 else "├── "
+                out.append(f"{cw}{ew}{entry_line(e, m == host, m)}")
+                if me and first(e["fields"], "Next action"):
+                    out.append(f"{cw}{'    ' if ei == len(ents) - 1 else '│   '}    next: {shorten(first(e['fields'], 'Next action'), 140)}")
+                b = first(e["fields"], "Blocked on")
+                if is_blocked(b):
+                    waiting.append(f"- {e['slug']} ({label}): {shorten(b, 140)}")
+            if m == host and emoji == "❌":
+                orphans.append(r["handle"])
+        if show_all:
+            for kind, title in (("closed", "Closed sessions"), ("resolved", "Resolved")):
+                if st[kind]:
+                    out.append(f"  {title} ({len(st[kind])})")
+                    out += [f"    - {shorten(x['head'], 120)}" for x in st[kind]]
+        else:
+            hidden.append((label, len(st["closed"]), len(st["resolved"])))
+        out.append("")
+
+    if waiting:
+        out.append("**Waiting on the user**")
+        out += waiting
+        out.append("")
+    if orphans:
+        out.append("**Possible orphans** (no live process; `ps` alone is not proof): "
+                   + ", ".join(orphans) + ". If a session really ended, use prob-adopt, not a re-push.")
+        out.append("Sessions on other machines cannot be checked from here.")
+        out.append("")
+    status = run(["git", "-C", central, "status", "-sb"]).splitlines()[:1]
+    if status:
+        out.append(f"**Stack repo**: {status[0]}  (ahead = unpushed stack commits; behind = other machines may be stale)")
+    nfiles = glob.glob(os.path.join(central, "logs", "prob-notices", "*.json"))
+    if session:
+        hit = [n for n in nfiles if session in open(n).read()]
+        for n in hit:
+            out.append(f"**Notice** for this session: {tilde(n)}")
+    if not session:
+        out.append("No calling session id given (set --session or CLAUDE_SESSION_ID); every root is treated alike.")
+    if hidden:
+        out.append("**Not shown**: " + "; ".join(f"{l}: {c} closed, {r} resolved" for l, c, r in hidden)
+                   + ". Run `prob-tree --all` to list them.")
+    print("\n".join(out).rstrip())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
