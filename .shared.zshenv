@@ -161,3 +161,12 @@ if [[ -z "$SSH_AUTH_SOCK" ]] && (( $+commands[gpgconf] )); then
     unset SSH_AGENT_PID
 fi
 
+
+# Radicle (ps-q0um, durant 2026-11-28): geeeks and framepop are two OSes on
+# one Framework that never run at once, so they share ONE Radicle home (one
+# key, one node ID, one storage) on the shared /data partition.  Used only
+# where that directory exists, so no other machine is touched.  A RAD_HOME
+# already in the environment wins.
+if [[ -z "$RAD_HOME" && -d /data/durant/.radicle ]]; then
+    export RAD_HOME=/data/durant/.radicle
+fi

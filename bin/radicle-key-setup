@@ -2,6 +2,11 @@
 # Guide an interactive user through preparing an encrypted Radicle key for a service.
 set -euo pipefail
 
+# Same default as .shared.zshenv: a systemd or launchd unit never sources it.
+if [ -z "${RAD_HOME:-}" ] && [ -d /data/durant/.radicle ]; then
+    RAD_HOME=/data/durant/.radicle
+    export RAD_HOME
+fi
 radicle_home=${RAD_HOME:-"$HOME/.radicle"}
 key="$radicle_home/keys/radicle"
 passphrase_file="$radicle_home/keys/radicle.passphrase"

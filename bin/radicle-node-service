@@ -2,6 +2,11 @@
 # Start a Radicle service with an optional user-owned passphrase file.
 set -eu
 
+# Same default as .shared.zshenv: a systemd or launchd unit never sources it.
+if [ -z "${RAD_HOME:-}" ] && [ -d /data/durant/.radicle ]; then
+    RAD_HOME=/data/durant/.radicle
+    export RAD_HOME
+fi
 radicle_home=${RAD_HOME:-"$HOME/.radicle"}
 passphrase_file="$radicle_home/keys/radicle.passphrase"
 if [ -f "$passphrase_file" ]; then
