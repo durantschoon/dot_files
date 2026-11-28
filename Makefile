@@ -265,6 +265,7 @@ help-text:
 	@echo "  make install-herdr  - Install herdr, the AI agent multiplexer (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
 	@echo "  make install-julia  - Install Julia via juliaup (idempotent; Homebrew on macOS, ~/.juliaup/bin + ~/.local/bin on Linux)"
 	@echo "  make install-bazel  - Install bazel as bazelisk (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
+	@echo "  make install-glow   - Install glow Markdown reader on non-Guix hosts (idempotent; Homebrew/pkg/~/.local/bin)"
 	@echo "  make install-ghostty - Install Ghostty terminal emulator (Homebrew cask on macOS)"
 	@echo "  make install-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
 	@echo ""
@@ -444,7 +445,7 @@ endif
 
 all: setup-native
 
-setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-agy install-herdr install-julia install-bazel install-radicle setup-sshd-for-ingress
+setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-agy install-herdr install-julia install-bazel install-glow install-radicle setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory check-cloud-dirs
 
 .PHONY: install-shellcheck check-shellcheck
@@ -478,6 +479,18 @@ check-register-machine:
 .PHONY: install-starship
 install-starship:
 	@bash bin/install-starship.sh
+
+# glow (terminal Markdown reader) on hosts Guix Home does not manage (on Guix
+# it is in home/common.scm and manifests/base.scm).  Idempotent; see
+# bin/install-glow.sh for the per-platform choice.
+.PHONY: install-glow
+install-glow:
+ifeq ($(os),$(OS_WINDOWS))
+	@echo "Native Windows: install glow with 'winget install charmbracelet.glow'"
+	@echo "(from WSL, run 'make install-glow' in the WSL shell instead)"
+else
+	@bash bin/install-glow.sh
+endif
 
 # Install Claude Code as part of bootstrap. The script is idempotent (skips
 # when `claude` already runs, including the legacy ~/.claude/local install)
@@ -701,7 +714,11 @@ ifeq ($(PACKAGE_MANAGER),apt)
 	@# The guix side gets mg from manifests/base.scm and home/common.scm.
 	@# myrepos (mr) rides along for the same reason: ~/.mrconfig is linked on
 	@# every platform (see docs/MYREPOS.md); guix gets it from home/common.scm.
-	sudo apt-get install build-essential cmake curl file mg myrepos -y
+	sudo apt-get install build-essential cmake curl file mg myrepos tmux autojump ripgrep fzf fd-find direnv rclone moreutils -y
+	@# Debian/Ubuntu packages fd-find as `fdfind'; expose `fd' in ~/.local/bin.
+	@mkdir -p "$$HOME/.local/bin" && [ -e "$$HOME/.local/bin/fd" ] || ln -s "$$(command -v fdfind)" "$$HOME/.local/bin/fd"
+	@# eza is in Ubuntu 24.04+ (noble) but absent from older Debian/Ubuntu.
+	sudo apt-get install eza -y || true
 	@# fastfetch is not packaged before Ubuntu 24.04, so ask for it but fall
 	@# back to neofetch; .aliases defines a fastfetch shim when only neofetch
 	@# is present, so the command name is the same on every machine.
@@ -765,6 +782,8 @@ ifeq ("$(os)","$(OS_MAC)")
 	@command -v julia > /dev/null 2>&1 || bash bin/install-julia.sh
 	@# Install Yazi and its media-handling stack
 	@brew install yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick
+	@# Core CLI parity with Linux/Guix (%base-packages)
+	@brew install tmux autojump direnv moreutils eza
 	@# zsh completions: compinit refuses a group-writable dir in fpath or any
 	@# of its parents ("insecure directories, run compaudit") and stops to ask
 	@# on every new shell.  /opt/homebrew/share, the parent of Homebrew's
