@@ -8,6 +8,8 @@
 # Features not named here keep their defaults.
 shell-integration-features = ssh-env
 
+font-size = 11
+
 # --- Emacs Meta (Cmd -> Esc+key) word navigation & editing ---
 keybind = super+f=text:\x1bf
 keybind = super+b=text:\x1bb
@@ -23,3 +25,6 @@ keybind = ctrl+x>3=new_split:right
 
 # Optional: pass a literal Ctrl+x through to the shell/Emacs by pressing Ctrl+x twice
 keybind = ctrl+x>ctrl+x=text:\x18
+
+# testing for Immurok finger print ssh
+macos-auto-secure-input = false
