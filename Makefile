@@ -823,6 +823,12 @@ ifeq ($(UNAME_S),Darwin)
 	@mkdir -p ~/Library/Application\ Support/herdr
 	@$(CURDIR)/bin/link-dotfile ~/dot_files/herdr/config.toml ~/Library/Application\ Support/herdr/config.toml
 endif
+	@# Global Claude Code instructions.  Guix Home copies this file at
+	@# activation (home/common.scm: /memory writes it, so no store link);
+	@# natively a link into the repo works and keeps /memory edits visible
+	@# in the claude/ submodule's git status.
+	@mkdir -p ~/.claude
+	@$(CURDIR)/bin/link-dotfile ~/dot_files/claude/CLAUDE.md ~/.claude/CLAUDE.md
 	@# Codex writes its own config.toml, so merge the repo's keys in rather
 	@# than linking it (Guix Home does the same at activation)
 	$(CURDIR)/bin/codex-defaults
