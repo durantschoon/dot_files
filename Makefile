@@ -790,6 +790,13 @@ ifeq ("$(os)","$(OS_MAC)")
 	@# zsh-completions dir, ends up g+w whenever brew ran under a 002 umask.
 	@# This is Homebrew's documented fix; a no-op when already clean.
 	@chmod -R go-w "$$(brew --prefix)/share"
+	@# gpg-agent.conf is RENDERED from gnupg/gpg-agent.mac.conf, not linked, so
+	@# a template change reaches this Mac only when install-gnupg runs. Nothing
+	@# ran it from 2026-09-28 to 2026-11-30, and the SSH key kept a 1 h cache
+	@# against the template's 16 h. A no-op when the file is current; when it
+	@# is not, it re-renders and restarts gpg-agent (one passphrase prompt).
+	@# check-gpg reports the same drift between runs of this target.
+	@$(MAKE) --no-print-directory install-gnupg
 endif
 	@echo "Skipping oh-my-zsh installation - using starship instead"
 # 2>/dev/null matters more than it looks: ifneq is evaluated at Makefile PARSE
