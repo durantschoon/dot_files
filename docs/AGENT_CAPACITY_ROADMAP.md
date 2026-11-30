@@ -113,9 +113,10 @@ agent-unpark TASK          # take a slot back
 
 Same seam, new answer: an agent may start when the host has room for it.
 
-- **Measure memory, not agents.** On macOS that is memory pressure. In the
-  container it is free memory inside the VM, which is itself inside the Mac's
-  memory, so a container answer must respect both.
+- **Measure memory, not agents,** per pool, as "Memory pools" below
+  describes. On macOS that is memory pressure. In the container it is free
+  memory inside the VM, which is itself inside the Mac's memory, so a
+  container answer must respect both.
 - **Estimate each agent's cost from what agents actually use.** Measured on
   2026-11-13: Claude about 150 to 400 MB, agy about 100 to 200 MB, Codex
   about 50 to 100 MB. Keep a running average per engine instead of a
@@ -127,6 +128,97 @@ Same seam, new answer: an agent may start when the host has room for it.
   start again only above a higher one, so a host near the line does not flip
   back and forth.
 - **The fixed cap stays as a ceiling.** Resources decide below it.
+
+## Memory pools
+
+Version 2 decides from free memory, so it has to know which memory a machine
+draws on. Most machines have one pool. minius has two, one inside the other.
+
+### minius and guix-dev: nested pools
+
+Measured 2026-11-30:
+
+| Pool | Size | Holds | State |
+|---|---|---|---|
+| minius | 16 GiB | macOS, its apps, the Mac's agents, and the OrbStack VM's current use | 34% free by macOS's own measure; Mac agents about 1.7 GiB across 29 processes |
+| OrbStack VM, inside minius | Capped at 8 GiB (`orb config`, `memory_mib`) | guix-dev, the orb-guix Ubuntu machine, ipfs | 2.7 GiB available |
+| guix-dev, inside the VM | No limit of its own (compose sets none) | The container's agents and builds | About 4.0 GiB in use |
+
+Two consequences:
+
+- **guix-dev can run out while the Mac has plenty.** The container's ceiling
+  is the VM's 8 GiB, shared with two neighbours. That is what happened when a
+  build and about 19 agents slowed every session in the container.
+- **The Mac can run short because of the VM.** Whatever the VM is using at
+  the moment comes out of the Mac's 16 GiB, so the Mac's answer must count it.
+
+### Measuring each pool
+
+- **macOS:** memory pressure and the free percentage from `memory_pressure`
+  or `vm_stat`. Not the sum of process sizes: macOS compresses memory, so
+  resident sizes undercount what agents cost.
+- **Linux, including the container:** `MemAvailable` from `/proc/meminfo`.
+  Inside guix-dev that reports the VM, because the container has no limit of
+  its own. If a compose limit is added, the container's own cgroup files
+  (`memory.max`, `memory.current`) become the tighter number.
+
+### Describing pools in machines.toml
+
+Each machine names its pool's size, a reserve that agents never use, and the
+pool it lives inside, if any:
+
+```toml
+[machines.minius]
+agent_cap = 4
+memory_reserve_gib = 4      # macOS and apps
+
+[machines.guix-dev]
+agent_cap = 4
+memory_parent = "minius"    # the VM's memory comes out of the Mac's
+memory_reserve_gib = 1.5    # the orb-guix Ubuntu machine and ipfs
+```
+
+Sizes are measured, not configured. The reserve and the parent are the only
+facts a person supplies.
+
+### The capacity answer
+
+For a pool with no parent, room is free memory minus its reserve. For a
+nested pool, room is the smaller of:
+
+- the pool's own free memory minus its reserve, and
+- the parent's free memory minus the parent's reserve.
+
+`_agent_capacity HOST` divides that room by the per-engine cost estimate to
+get how many more agents fit, and caps the result at `agent_cap`. On minius
+and guix-dev, each side can then answer for itself while respecting the other.
+
+### Enforcement by platform
+
+Admission control, refusing to start and parking, works everywhere. Hard
+limits depend on the platform.
+
+| Platform | Hard limit available | Use |
+|---|---|---|
+| macOS | None. macOS ignores per-process memory limits. | Admission and parking only. |
+| Linux, native (geeeks, framepop) | cgroups | Put all agents in one group with a soft ceiling (`memory.high`), so the kernel reclaims and slows them before the machine thrashes. Builds go in a separate group. |
+| guix-dev | The container's own limit, in `compose.guix.yaml` (`mem_limit`) | A backstop of about 6 GiB, so a runaway container cannot starve the orb-guix Ubuntu machine and ipfs. It kills processes rather than scheduling them, and changing it means recreating the container (see the guix-dev notes on stranded renames). |
+
+On native Linux the agent group needs cgroup delegation to the user. Guix
+System uses Shepherd, not systemd, so how that delegation is set up there is
+an open question.
+
+### Builds get their own budget
+
+The crash was a build. Capacity keeps a reserve while compilers or a Bazel
+server run, and does not spend it on agents. Existing limits help:
+`bazel/bazelrc` caps Bazel's jobs and memory, and `_JAVA_OPTIONS` caps the
+default JVM heap at 1200 MB.
+
+### A single-pool machine
+
+With no parent, the answer collapses to free memory minus the reserve, capped
+at `agent_cap`. On Linux, add the agents' cgroup ceiling.
 
 ## Version 3: a queue
 
@@ -188,9 +280,13 @@ fence, because a push from the stale holder can be refused.
 
 ## Open questions
 
+- How should cgroup delegation for an agents group be set up on Guix System,
+  which runs Shepherd rather than systemd?
+- Does the OrbStack VM give memory back to macOS when the container frees it,
+  or does the Mac's share stay at the VM's high-water mark? The parent pool's
+  answer depends on it.
 - Herdr can reach saved SSH machines. Is minius one, so the container's Herdr
   can count agents on the Mac?
-- Where is the container's memory limit set? It is not in `build-aux/`.
 - Does the container's `claude` launcher always show as `claude` in tmux?
   On 2026-11-24 it did, which suggests it uses `exec`.
 - Should the cap count subagents? They use memory but not a slot in the
