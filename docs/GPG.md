@@ -369,6 +369,18 @@ messages behind the usual failures:
     `make check-gpg` on a Mac now prints a `[!!] agent` line naming each
     drifted TTL. Fix: `make install-gnupg`, which restarts gpg-agent, so
     unlock again afterwards.
+- **`ssh_askpass: exec(.../ssh-askpass): No such file or directory`**
+  then **`Permission denied (publickey)`** on `git push` from a Mac, while
+  `SSH_AUTH_SOCK=$(gpgconf --list-dirs agent-ssh-socket) ssh-add -l` lists
+  the key (measured on minius, 2026-11-30). `SSH_AUTH_SOCK` was macOS
+  launchd's own ssh-agent (`/var/run/com.apple.launchd.*/Listeners`), which
+  holds none of our keys, so ssh fell back to the passphrase-protected key
+  file and had no terminal to ask on. launchd presets that variable in every
+  session, and `.shared.zshenv` only switched to gpg-agent when it was empty,
+  so tmux/launchd job sessions kept the wrong socket. `d3d3e2a` treats the
+  launchd value as unset. In a shell opened before that: `source
+  ~/dot_files/.shared.zshenv`, or prefix one command with
+  `SSH_AUTH_SOCK=$(gpgconf --list-dirs agent-ssh-socket)`.
 - **`No secret key`**. The signing subkey is not on this machine; run `make gpg-spoke-copy`.
 - **`unsafe permissions on homedir`**. `chmod 700 ~/.gnupg`.
 - **Piles of `.#lk0x...` files in `~/.gnupg`**. Lock files from gpg
