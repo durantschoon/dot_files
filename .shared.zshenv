@@ -155,8 +155,13 @@ export TZ="${TZ:-America/New_York}"
 # do not starve the host / container memory pool (default 1200m).
 export _JAVA_OPTIONS="${_JAVA_OPTIONS:--Xmx1200m}"
 
-# GPG-Agent as SSH agent (when not already set by session manager)
-if [[ -z "$SSH_AUTH_SOCK" ]] && (( $+commands[gpgconf] )); then
+# GPG-Agent as SSH agent (when not already set by session manager).
+# macOS launchd always presets SSH_AUTH_SOCK to its own ssh-agent socket
+# (/var/run/com.apple.launchd.*/Listeners), which does not hold our keys, so
+# treat that value as unset; otherwise sessions started outside a login shell
+# (tmux/launchd jobs) fall back to ssh-askpass and fail to push.
+if (( $+commands[gpgconf] )) && \
+   [[ -z "$SSH_AUTH_SOCK" || "$SSH_AUTH_SOCK" == */com.apple.launchd.*/Listeners ]]; then
     export SSH_AUTH_SOCK="$(gpgconf --list-dirs agent-ssh-socket 2>/dev/null)"
     unset SSH_AGENT_PID
 fi
