@@ -1,9 +1,10 @@
 #!/bin/sh
 # Smoke test for bin/agent-resume.
 #
-# Runs against a fixture problem-stack file and a fake HOME inside a mktemp -d,
-# always with --dry-run or a refusal path, so no agent is ever launched and
-# nothing outside the temp dir is read or written.
+# Runs against a fixture problem-stack file and a fake HOME inside a mktemp -d.
+# Every case uses --dry-run, a refusal path, or the fake `claude` placed first
+# on PATH, so no real agent is ever launched and nothing outside the temp dir
+# is read or written.
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 script=$repo/bin/agent-resume
@@ -13,6 +14,10 @@ fail=0
 pass=0
 
 mkdir -p "$tmp/central/docs/problem-stack" "$tmp/home/.claude/projects/-work" "$tmp/work" "$tmp/other"
+mkdir -p "$tmp/home/.claude/sessions" "$tmp/bin"
+# Stand-in for the real agent: the live-check cases exec it instead of claude.
+printf '#!/bin/sh\nprintf "fake claude: %%s\\n" "$*"\n' > "$tmp/bin/claude"
+chmod +x "$tmp/bin/claude"
 cat > "$tmp/central/docs/problem-stack/testhost.md" <<STACK
 # Problem stack - testhost
 
@@ -69,7 +74,7 @@ printf '{"type":"summary"}\n{"cwd":"%s"}\n' "$tmp/work" \
 
 run() {  # run <args...>; sets out and rc
     out=$(HOME="$tmp/home" AGENT_RESUME_CENTRAL="$tmp/central" AGENT_RESUME_HOST=testhost \
-          "$script" "$@" 2>&1 </dev/null)
+          PATH="$tmp/bin:$PATH" "$script" "$@" 2>&1 </dev/null)
     rc=$?
 }
 check() {  # check <name> <expected rc> <expected substring>
@@ -79,6 +84,15 @@ check() {  # check <name> <expected rc> <expected substring>
     else
         fail=$((fail + 1))
         printf 'FAIL %s: rc=%s (want %s), wanted %s in:\n%s\n' "$name" "$rc" "$want_rc" "$want" "$out"
+    fi
+}
+check_not() {  # check_not <name> <unwanted substring>; inspects the same run as the check before it
+    name=$1 unwanted=$2
+    if printf '%s' "$out" | grep -qF -- "$unwanted"; then
+        fail=$((fail + 1))
+        printf 'FAIL %s: did not want %s in:\n%s\n' "$name" "$unwanted" "$out"
+    else
+        pass=$((pass + 1))
     fi
 }
 
@@ -112,6 +126,26 @@ run --list
 check "list"                 0 "6 session(s)"
 run
 check "no argument"          2 "usage"
+
+# Live check. ~/.claude/sessions/*.json is trusted only while its pid is alive:
+# a registration left behind by a dead process must not block the resume.
+registry() {  # registry <session id> <pid>: write one Claude Code registration file
+    printf '{"sessionId":"%s","pid":%s,"status":"idle","statusUpdatedAt":%s}\n' \
+        "$1" "$2" "$(( $(date +%s) * 1000 ))" > "$tmp/home/.claude/sessions/1.json"
+}
+sh -c 'exit 0' & dead_pid=$!
+wait "$dead_pid"
+registry aaaa1111-0000-0000-0000-000000000001 "$$"
+run claude-aaaa1111
+check "live pid warns"          1 "looks live"
+check "live pid needs a tty"    1 "pass --force"
+check_not "live pid does not exec" "fake claude"
+run --force claude-aaaa1111
+check "live pid with --force"   0 "fake claude: --resume aaaa1111-0000-0000-0000-000000000001"
+registry aaaa1111-0000-0000-0000-000000000001 "$dead_pid"
+run claude-aaaa1111
+check "dead pid resumes"        0 "fake claude: --resume aaaa1111-0000-0000-0000-000000000001"
+check_not "dead pid is not live" "looks live"
 
 printf 'agent-resume smoke: %s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
