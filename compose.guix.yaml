@@ -3,7 +3,7 @@ services:
   guix:
     platform: linux/amd64
     image: metacall/guix@sha256:e028ebad915a2ff1e4b91680444600dd6712214cf2c7cb0bcb6ebd5fe8891afe
-    container_name: guix-dev
+    container_name: orb-guix
     restart: unless-stopped
     # Both the base image and Guix's glibc-utf8-locales supply this locale.
     # setup-guix-container installs the latter into the persistent profile.
@@ -11,10 +11,10 @@ services:
       LANG: C.utf8
       LC_ALL: C.utf8
       # This container's own name, for .jobs.zsh. JOB_HOSTS holds the homebase
-      # as `ctr:guix-dev', and a shell inside the container must recognise that
+      # as `ctr:orb-guix', and a shell inside the container must recognise that
       # entry as ITSELF -- there is no way to learn one's container name from
       # inside ($HOSTNAME is the container id). Must match container_name.
-      JOB_CONTAINER_SELF: guix-dev
+      JOB_CONTAINER_SELF: orb-guix
       GUIX_LOCPATH: /root/.guix-profile/lib/locale
       XDG_RUNTIME_DIR: /tmp/xdg-runtime-root
       SHELL: /bin/zsh
@@ -51,4 +51,6 @@ volumes:
     name: guix-actions-var
   guix-home:
     external: true
+    # The volume keeps the container's former name: Docker cannot rename a
+    # volume, and this one holds /root.
     name: guix-dev-home

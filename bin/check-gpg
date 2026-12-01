@@ -29,7 +29,7 @@
 #     would render now from gnupg/gpg-agent.mac.conf (same whole-file test
 #     as that recipe), naming any cache TTL that drifted.  Linux and Termux
 #     are not compared: guix home / the Termux recipe own those files.
-#   - GPG_AGENT_BRIDGE set (the guix-dev container): the agent is minius's,
+#   - GPG_AGENT_BRIDGE set (the orb-guix container): the agent is minius's,
 #     reached over the bridge, so its TTLs cannot be read from here.
 # Files only: this script never calls gpgconf or gpg-connect-agent.
 #

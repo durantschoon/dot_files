@@ -8,7 +8,7 @@ Written 2026-11-25. Nothing here is built yet.
 ## Why
 
 On 2026-11-24, minius had 30 live agent panes (22 Claude, 8 Codex) and the
-guix-dev container had 13 (10 Claude, 2 Codex, 1 agy). Earlier, a Bazel C++
+orb-guix container had 13 (10 Claude, 2 Codex, 1 agy). Earlier, a Bazel C++
 build plus about 19 agents used up the container's 8 GiB VM and slowed every
 session in it. Agents are started faster than anyone stops them, and nothing
 says how many is too many.
@@ -27,7 +27,7 @@ It prints how many more agents fit, and a reason when the answer is zero.
 
 ## Version 1: a fixed cap per host
 
-Goal: at most 4 agents on minius and 4 in guix-dev, and a visible count.
+Goal: at most 4 agents on minius and 4 in orb-guix, and a visible count.
 
 ### Counting
 
@@ -51,11 +51,11 @@ A per-machine value in `machines.toml`, overridable with `AGENT_CAP`:
 [machines.minius]
 agent_cap = 4
 
-[machines.guix-dev]
+[machines.orb-guix]
 agent_cap = 4
 ```
 
-The container calls itself `guix-dev` (its `JOB_CONTAINER_SELF`), which is
+The container calls itself `orb-guix` (its `JOB_CONTAINER_SELF`), which is
 the name the `[shared]` table already uses. `orb-guix` is the command that
 enters it. The cap is keyed by the name a machine calls itself.
 
@@ -72,7 +72,7 @@ enters it. The cap is keyed by the name a machine calls itself.
    a reboot today brings back every registered agent.
    - `agent-relaunch` keeps the top N by its existing ranking and skips the
      rest with the reason "over cap". The container's start script calls
-     `agent-relaunch --all`, so this covers guix-dev.
+     `agent-relaunch --all`, so this covers orb-guix.
    - On the Mac, launchd relaunches each agent on its own at login, so the
      check has to live inside each agent's stored relaunch command, next to
      the existing "ended" guard. That command does not check PAUSED today
@@ -134,19 +134,19 @@ Same seam, new answer: an agent may start when the host has room for it.
 Version 2 decides from free memory, so it has to know which memory a machine
 draws on. Most machines have one pool. minius has two, one inside the other.
 
-### minius and guix-dev: nested pools
+### minius and orb-guix: nested pools
 
 Measured 2026-11-30:
 
 | Pool | Size | Holds | State |
 |---|---|---|---|
 | minius | 16 GiB | macOS, its apps, the Mac's agents, and the OrbStack VM's current use | 34% free by macOS's own measure; Mac agents about 1.7 GiB across 29 processes |
-| OrbStack VM, inside minius | Capped at 8 GiB (`orb config`, `memory_mib`) | guix-dev, the orb-guix Ubuntu machine, ipfs | 2.7 GiB available |
-| guix-dev, inside the VM | No limit of its own (compose sets none) | The container's agents and builds | About 4.0 GiB in use |
+| OrbStack VM, inside minius | Capped at 8 GiB (`orb config`, `memory_mib`) | orb-guix, the `guix` OrbStack machine (gafro-fstar's toolchain), ipfs | 2.7 GiB available |
+| orb-guix, inside the VM | No limit of its own (compose sets none) | The container's agents and builds | About 4.0 GiB in use |
 
 Two consequences:
 
-- **guix-dev can run out while the Mac has plenty.** The container's ceiling
+- **orb-guix can run out while the Mac has plenty.** The container's ceiling
   is the VM's 8 GiB, shared with two neighbours. That is what happened when a
   build and about 19 agents slowed every session in the container.
 - **The Mac can run short because of the VM.** Whatever the VM is using at
@@ -158,7 +158,7 @@ Two consequences:
   or `vm_stat`. Not the sum of process sizes: macOS compresses memory, so
   resident sizes undercount what agents cost.
 - **Linux, including the container:** `MemAvailable` from `/proc/meminfo`.
-  Inside guix-dev that reports the VM, because the container has no limit of
+  Inside orb-guix that reports the VM, because the container has no limit of
   its own. If a compose limit is added, the container's own cgroup files
   (`memory.max`, `memory.current`) become the tighter number.
 
@@ -172,10 +172,10 @@ pool it lives inside, if any:
 agent_cap = 4
 memory_reserve_gib = 4      # macOS and apps
 
-[machines.guix-dev]
+[machines.orb-guix]
 agent_cap = 4
 memory_parent = "minius"    # the VM's memory comes out of the Mac's
-memory_reserve_gib = 1.5    # the orb-guix Ubuntu machine and ipfs
+memory_reserve_gib = 1.5    # the `guix` OrbStack machine and ipfs
 ```
 
 Sizes are measured, not configured. The reserve and the parent are the only
@@ -191,7 +191,7 @@ nested pool, room is the smaller of:
 
 `_agent_capacity HOST` divides that room by the per-engine cost estimate to
 get how many more agents fit, and caps the result at `agent_cap`. On minius
-and guix-dev, each side can then answer for itself while respecting the other.
+and orb-guix, each side can then answer for itself while respecting the other.
 
 ### Enforcement by platform
 
@@ -202,7 +202,7 @@ limits depend on the platform.
 |---|---|---|
 | macOS | None. macOS ignores per-process memory limits. | Admission and parking only. |
 | Linux, native (geeeks, framepop) | cgroups | Put all agents in one group with a soft ceiling (`memory.high`), so the kernel reclaims and slows them before the machine thrashes. Builds go in a separate group. |
-| guix-dev | The container's own limit, in `compose.guix.yaml` (`mem_limit`) | A backstop of about 6 GiB, so a runaway container cannot starve the orb-guix Ubuntu machine and ipfs. It kills processes rather than scheduling them, and changing it means recreating the container (see the guix-dev notes on stranded renames). |
+| orb-guix | The container's own limit, in `compose.guix.yaml` (`mem_limit`) | A backstop of about 6 GiB, so a runaway container cannot starve the `guix` OrbStack machine and ipfs. It kills processes rather than scheduling them, and changing it means recreating the container (see the orb-guix notes on stranded renames). |
 
 On native Linux the agent group needs cgroup delegation to the user. Guix
 System uses Shepherd, not systemd, so how that delegation is set up there is

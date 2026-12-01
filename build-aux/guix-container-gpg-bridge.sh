@@ -1,5 +1,5 @@
 #!/bin/sh
-# Serve the Mac's gpg-agent inside guix-dev at the socket gpg looks for.
+# Serve the Mac's gpg-agent inside orb-guix at the socket gpg looks for.
 #
 # OrbStack cannot pass a macOS Unix socket through a bind mount, so the Mac
 # runs a loopback-only socat (com.durantschoon.gpg-agent-bridge, installed by

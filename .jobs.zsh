@@ -734,7 +734,7 @@ if (( ! ${+JOB_HOSTS} )); then
     # and from inside the container this entry is self and costs nothing.
     # The Mac's own sessions are still reachable with tmux-dash-universal.
     # Add `minius' back here to have both checked by default.
-    typeset -ga JOB_HOSTS=(ctr:guix-dev)
+    typeset -ga JOB_HOSTS=(ctr:orb-guix)
   fi
 fi
 : ${JOB_HOST:=local}
@@ -788,7 +788,7 @@ _job_is_self() {
   # A container host is self when we are INSIDE that container, where `local'
   # already covers its sessions. There is no way to learn one's own container
   # NAME from inside it -- $HOST is the container id -- so the name is
-  # declared: compose.guix.yaml sets JOB_CONTAINER_SELF=guix-dev. Without it
+  # declared: compose.guix.yaml sets JOB_CONTAINER_SELF=orb-guix. Without it
   # the entry is not self, and _job_host_offline then reports it unreachable
   # (no container CLI inside the container), which skips it just as quietly.
   if _job_host_is_ctr "$h"; then
@@ -860,7 +860,7 @@ _job_hosts() {
 # nothing else. Making it the homebase therefore belongs HERE, at the one
 # chokepoint every host lookup already goes through, rather than in each caller.
 #
-# `ctr:guix-dev' is dialed with the container CLI. Two things fall out for free:
+# `ctr:orb-guix' is dialed with the container CLI. Two things fall out for free:
 # argv needs no remote-shell quoting (exec takes it directly, unlike ssh), and
 # `docker exec' carries no ControlMaster, BatchMode or connect timeout, so none
 # of the ssh option sets apply.
@@ -1447,7 +1447,7 @@ _tmux_pick_lines() {
 # `zsh -f' reads no startup file, so the far side starts with whatever PATH the
 # transport hands it -- for a container, `docker exec's bare
 # /usr/local/sbin:...:/bin. Neither glow (the context view's renderer) nor the
-# user's editor lives there: on guix-dev both are in the Guix Home profile, on
+# user's editor lives there: on orb-guix both are in the Guix Home profile, on
 # a Mac in Homebrew. So the user-profile directories that exist on that host
 # go in front first. Without it every remote preview printed raw markdown.
 typeset -g _JOB_REMOTE_PATH_SH='local d; for d in /opt/homebrew/bin "$HOME/.guix-profile/bin" "$HOME/.guix-home/profile/bin" "$HOME/.local/bin"; do [[ -d $d ]] && path=("$d" $path); done; '
@@ -2033,8 +2033,8 @@ Commands:
                    registry: agent-relaunch --all (resumes each conversation),
                    then agent-herdr --all (a Herdr tab per detached session,
                    grouped into one workspace per checkout). Run it inside the
-                   box where Herdr runs (orb-guix); guix-dev already runs the
-                   relaunch half when the container starts.
+                   box where Herdr runs (orb-guix); the container already runs the
+                   relaunch half when it starts.
 
   tmux-pick [--all]     Interactive fzf menu to pick a session in this repo
   tmux-dash             Interactive menu of sessions (this host + homebase)

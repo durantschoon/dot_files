@@ -10,7 +10,7 @@ When a reusable workflow is needed, first look for an existing global skill or w
 
 ### Starting a feature in a worktree (`worktree-start`)
 
-For a multi-file change in this checkout, which other agents share, create the feature branch and worktree before the first edit: follow [the worktree-start skill](claude/skills/worktree-start/SKILL.md). It notes what a worktree cannot test here (`make apply`, the guix-dev entrypoint and live shells use `~/dot_files` itself) and hands off to `worktree-ship`.
+For a multi-file change in this checkout, which other agents share, create the feature branch and worktree before the first edit: follow [the worktree-start skill](claude/skills/worktree-start/SKILL.md). It notes what a worktree cannot test here (`make apply`, the orb-guix entrypoint and live shells use `~/dot_files` itself) and hands off to `worktree-ship`.
 
 ### Committing through a worktree (`worktree-ship`)
 

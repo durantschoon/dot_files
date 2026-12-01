@@ -338,14 +338,14 @@ help-text:
 	@echo "                       (needs the network; BITBUCKET_SSH_TEST_HOST=git@... to test elsewhere)"
 	@echo "  make setup-guix-github-key - Create a container-only GitHub SSH key and show its public key"
 	@echo "  make setup-guix-bitbucket-key - The same for Bitbucket"
-	@echo "  make guix-container-stop - Stop guix-dev in place (agent sessions get GUIX_CONTAINER_STOP_TIMEOUT s"
+	@echo "  make guix-container-stop - Stop orb-guix in place (agent sessions get GUIX_CONTAINER_STOP_TIMEOUT s"
 	@echo "                       to exit; volumes untouched); orb-guix or guix-container-restart starts it again"
-	@echo "  make guix-container-restart - Stop and start guix-dev without recreating it (what a reboot does;"
+	@echo "  make guix-container-restart - Stop and start orb-guix without recreating it (what a reboot does;"
 	@echo "                       the entrypoint relaunches the daemon, bridges and agent sessions)"
-	@echo "  make setup-gpg-bridge - Let the guix-dev container sign through the Mac's gpg-agent (mac only;"
+	@echo "  make setup-gpg-bridge - Let the orb-guix container sign through the Mac's gpg-agent (mac only;"
 	@echo "                       loopback socat LaunchAgent + public key in the container, see docs/GPG.md)"
 	@echo "  make check-gpg-bridge - Verify the Mac LaunchAgent, the container socket and key visibility"
-	@echo "  make setup-container-tailscale - Put guix-dev on the tailnet as its own node (Tailscale SSH,"
+	@echo "  make setup-container-tailscale - Put orb-guix on the tailnet as its own node (Tailscale SSH,"
 	@echo "                       ssh root@orb-guix); prints a login URL once"
 	@echo "  make check-container-tailscale - Verify the container's Tailscale binary, daemon and login"
 	@echo ""
@@ -1414,8 +1414,8 @@ check-github-ssh:
 
 check-ssh-with-gpg-for-egress:
 	@echo "==> gpg-agent as ssh agent"
-	@if [ -n "$(IN_GUIX_DEV)" ]; then \
-	  echo "    skipped in guix-dev: ssh uses per-forge key files (make setup-guix-github-key, make setup-guix-bitbucket-key);"; \
+	@if [ -n "$(IN_CONTAINER)" ]; then \
+	  echo "    skipped in orb-guix: ssh uses per-forge key files (make setup-guix-github-key, make setup-guix-bitbucket-key);"; \
 	  echo "    gpg goes through the Mac bridge (make check-gpg-bridge, on the Mac)"; \
 	  exit 0; \
 	fi; \
@@ -2425,21 +2425,21 @@ check-cloud-tests:
 setup-guix-container:
 	 $(GUIX_DOCKER) volume create guix-dev-home
 	 $(GUIX_DOCKER) compose -f compose.guix.yaml up -d
-	 $(GUIX_DOCKER) exec guix-dev sh -lc 'guix package --install make git zsh less curl grep python openssh socat guile nss-certs procps --install-from-expression="(@ (gnu packages base) glibc-utf8-locales)"'
-	 $(GUIX_DOCKER) exec guix-dev make setup-timezone
+	 $(GUIX_DOCKER) exec orb-guix sh -lc 'guix package --install make git zsh less curl grep python openssh socat guile nss-certs procps --install-from-expression="(@ (gnu packages base) glibc-utf8-locales)"'
+	 $(GUIX_DOCKER) exec orb-guix make setup-timezone
 	 $(MAKE) check-guix-container
 
 # Create a key that belongs only to the persistent Guix container volume.  The
 # private key never comes from the host and is never checked into this repo.
 setup-guix-github-key: setup-guix-container
-	 $(GUIX_DOCKER) exec -it guix-dev /root/dot_files/build-aux/setup-guix-github-key.sh
+	 $(GUIX_DOCKER) exec -it orb-guix /root/dot_files/build-aux/setup-guix-github-key.sh
 
 setup-guix-bitbucket-key: setup-guix-container
-	 $(GUIX_DOCKER) exec -it guix-dev /root/dot_files/build-aux/setup-guix-github-key.sh bitbucket
+	 $(GUIX_DOCKER) exec -it orb-guix /root/dot_files/build-aux/setup-guix-github-key.sh bitbucket
 
 # Stop and restart the container IN PLACE.  Neither goes through compose:
 # `compose down' removes the container and `compose up' recreates it, a
-# four-step dance (create under <id>_guix-dev, stop, remove, rename) that
+# four-step dance (create under <id>_orb-guix, stop, remove, rename) that
 # strands the container under its temporary name if cut short -- see
 # guix-container-heal in .aliases.  Recreating is only needed when
 # compose.guix.yaml changes, and setup-guix-container does that.
@@ -2453,16 +2453,16 @@ GUIX_CONTAINER_STOP_TIMEOUT ?= 30
 # docker stop/restart print nothing until the container is down, so say up
 # front that the silence is the grace period and not a hang.
 guix-container-stop:
-	 @echo "==> stopping guix-dev: up to $(GUIX_CONTAINER_STOP_TIMEOUT) s of silence while its sessions exit (then SIGKILL)"
-	 $(GUIX_DOCKER) stop -t $(GUIX_CONTAINER_STOP_TIMEOUT) guix-dev
-	 @echo "guix-dev stopped; 'orb-guix' or 'make guix-container-restart' starts it again"
+	 @echo "==> stopping orb-guix: up to $(GUIX_CONTAINER_STOP_TIMEOUT) s of silence while its sessions exit (then SIGKILL)"
+	 $(GUIX_DOCKER) stop -t $(GUIX_CONTAINER_STOP_TIMEOUT) orb-guix
+	 @echo "orb-guix stopped; 'orb-guix' or 'make guix-container-restart' starts it again"
 
 guix-container-restart:
-	 @echo "==> restarting guix-dev: up to $(GUIX_CONTAINER_STOP_TIMEOUT) s of silence while its sessions exit (then SIGKILL)"
-	 $(GUIX_DOCKER) restart -t $(GUIX_CONTAINER_STOP_TIMEOUT) guix-dev
+	 @echo "==> restarting orb-guix: up to $(GUIX_CONTAINER_STOP_TIMEOUT) s of silence while its sessions exit (then SIGKILL)"
+	 $(GUIX_DOCKER) restart -t $(GUIX_CONTAINER_STOP_TIMEOUT) orb-guix
 	 $(GUIX_DOCKER) compose -f compose.guix.yaml ps
 
-# Commit signing inside guix-dev through the Mac's gpg-agent.
+# Commit signing inside orb-guix through the Mac's gpg-agent.
 #
 # OrbStack refuses connections to a macOS Unix socket bind-mounted into a
 # container, so the socket travels as TCP instead: a LaunchAgent runs socat on
@@ -2498,23 +2498,23 @@ else
 	@echo "==> (re)starting the container end (the entrypoint also starts it on every container start)"
 	@# Detached, so wait for the NEW listener: the old socat answers until the
 	@# restart kills it, hence the socket must also be newer than the marker.
-	@$(GUIX_DOCKER) exec guix-dev touch /tmp/gpg-bridge.restart
-	@$(GUIX_DOCKER) exec -d guix-dev /root/dot_files/build-aux/guix-container-gpg-bridge.sh --restart
+	@$(GUIX_DOCKER) exec orb-guix touch /tmp/gpg-bridge.restart
+	@$(GUIX_DOCKER) exec -d orb-guix /root/dot_files/build-aux/guix-container-gpg-bridge.sh --restart
 	@echo "==> waiting up to 15 s for the container end to answer"
 	@for i in $$(seq 15); do \
-	  $(GUIX_DOCKER) exec guix-dev sh -lc 'test /root/.gnupg/S.gpg-agent -nt /tmp/gpg-bridge.restart \
+	  $(GUIX_DOCKER) exec orb-guix sh -lc 'test /root/.gnupg/S.gpg-agent -nt /tmp/gpg-bridge.restart \
 	    && gpg-connect-agent "GETINFO version" /bye 2>/dev/null | grep -q "^D "' && exit 0; \
 	  sleep 1; \
 	done; echo "    (container end not answering after 15 s; the check below says why)"
-	@echo "==> importing the public key $(GPG_SIGNING_KEY) and its ownertrust into guix-dev"
-	@gpg --export $(GPG_SIGNING_KEY) | $(GUIX_DOCKER) exec -i guix-dev sh -lc 'gpg --batch --quiet --import'
+	@echo "==> importing the public key $(GPG_SIGNING_KEY) and its ownertrust into orb-guix"
+	@gpg --export $(GPG_SIGNING_KEY) | $(GUIX_DOCKER) exec -i orb-guix sh -lc 'gpg --batch --quiet --import'
 	@gpg --export-ownertrust | grep "^$$(gpg --with-colons --fingerprint $(GPG_SIGNING_KEY) | awk -F: '/^fpr/{print $$10; exit}'):" \
-	  | $(GUIX_DOCKER) exec -i guix-dev sh -lc 'gpg --batch --quiet --import-ownertrust'
+	  | $(GUIX_DOCKER) exec -i orb-guix sh -lc 'gpg --batch --quiet --import-ownertrust'
 	@$(MAKE) --no-print-directory check-gpg-bridge
 endif
 
 check-gpg-bridge:
-	@echo "==> gpg-agent bridge into guix-dev"
+	@echo "==> gpg-agent bridge into orb-guix"
 ifneq ("$(os)","$(OS_MAC)")
 	@echo "    skipped: mac-only (detected $(os))"
 else
@@ -2528,29 +2528,29 @@ else
 	else \
 	  echo "    [ok] LaunchAgent : socat on 127.0.0.1:$(GPG_BRIDGE_PORT)"; \
 	fi; \
-	if ! $(GUIX_DOCKER) exec guix-dev sh -lc 'gpg-connect-agent "GETINFO version" /bye' 2>/dev/null | grep -q '^D '; then \
-	  rc=1; echo "    [--] container   : gpg in guix-dev cannot reach the Mac agent"; \
+	if ! $(GUIX_DOCKER) exec orb-guix sh -lc 'gpg-connect-agent "GETINFO version" /bye' 2>/dev/null | grep -q '^D '; then \
+	  rc=1; echo "    [--] container   : gpg in orb-guix cannot reach the Mac agent"; \
 	  echo "         fix: make setup-gpg-bridge  (or gpgconf --launch gpg-agent here, if the Mac agent is down)"; \
 	else \
 	  echo "    [ok] container   : /root/.gnupg/S.gpg-agent answers from the Mac agent"; \
 	fi; \
 	grip=$$(gpg --with-colons --with-keygrip --list-keys $(GPG_SIGNING_KEY) | awk -F: '/^grp/{print $$10; exit}'); \
-	if ! $(GUIX_DOCKER) exec guix-dev sh -lc "gpg --list-keys $(GPG_SIGNING_KEY) >/dev/null 2>&1 && gpg-connect-agent 'HAVEKEY $$grip' /bye" 2>/dev/null | grep -qx OK; then \
-	  rc=1; echo "    [--] signing key : $(GPG_SIGNING_KEY) not usable in guix-dev; fix: make setup-gpg-bridge"; \
+	if ! $(GUIX_DOCKER) exec orb-guix sh -lc "gpg --list-keys $(GPG_SIGNING_KEY) >/dev/null 2>&1 && gpg-connect-agent 'HAVEKEY $$grip' /bye" 2>/dev/null | grep -qx OK; then \
+	  rc=1; echo "    [--] signing key : $(GPG_SIGNING_KEY) not usable in orb-guix; fix: make setup-gpg-bridge"; \
 	else \
 	  echo "    [ok] signing key : $(GPG_SIGNING_KEY) held by the Mac agent (secret part stays on the Mac)"; \
 	fi; \
-	echo "    next: if signing inside orb-guix / guix-dev fails or needs unlocking,"; \
+	echo "    next: if signing inside orb-guix fails or needs unlocking,"; \
 	echo "          run make unlock-gpg from ~/dot_files in a LOCAL terminal on the"; \
 	echo "          enclosing Mac (minius), outside the container. Complete the prompt,"; \
 	echo "          then retry signing inside the container and answer any Mac pinentry window."; \
 	echo "    note: this check verifies the bridge and key presence, not unlocked signing."; \
 	echo "    note: the container has its own passphrase cache and cannot choose where it is"; \
-	echo "          asked; see docs/GPG.md, \"Signing inside the guix-dev container\""; \
+	echo "          asked; see docs/GPG.md, \"Signing inside the orb-guix container\""; \
 	exit $$rc
 endif
 
-# guix-dev as its own tailnet node, so other machines reach it with
+# orb-guix as its own tailnet node, so other machines reach it with
 # `ssh root@$(CONTAINER_TS_HOSTNAME)' (Tailscale SSH; the container has no sshd).
 # build-aux/guix-container-tailscale.sh installs the static binary and runs
 # tailscaled in userspace mode; the entrypoint starts it on every container
@@ -2561,12 +2561,12 @@ endif
 CONTAINER_TS_HOSTNAME ?= orb-guix
 CONTAINER_TS_SCRIPT   := /root/dot_files/build-aux/guix-container-tailscale.sh
 CONTAINER_TS          := /root/.local/bin/tailscale
-IN_GUIX_DEV := $(or $(JOB_CONTAINER_SELF),$(wildcard /.dockerenv))
-ctr-exec    = $(if $(IN_GUIX_DEV),,$(GUIX_DOCKER) exec $(1) guix-dev)
-ctr-exec-bg = $(if $(IN_GUIX_DEV),setsid,$(GUIX_DOCKER) exec -d guix-dev)
+IN_CONTAINER := $(or $(JOB_CONTAINER_SELF),$(wildcard /.dockerenv))
+ctr-exec    = $(if $(IN_CONTAINER),,$(GUIX_DOCKER) exec $(1) orb-guix)
+ctr-exec-bg = $(if $(IN_CONTAINER),setsid,$(GUIX_DOCKER) exec -d orb-guix)
 
 setup-container-tailscale:
-	@echo "==> installing Tailscale in guix-dev"
+	@echo "==> installing Tailscale in orb-guix"
 	@$(call ctr-exec,) /bin/sh $(CONTAINER_TS_SCRIPT) --install
 	@echo "==> (re)starting tailscaled (userspace networking)"
 	@$(ctr-exec-bg) /bin/sh $(CONTAINER_TS_SCRIPT) --restart >/dev/null 2>&1 &
@@ -2576,7 +2576,7 @@ setup-container-tailscale:
 	@$(MAKE) --no-print-directory check-container-tailscale
 
 check-container-tailscale:
-	@echo "==> Tailscale in guix-dev"
+	@echo "==> Tailscale in orb-guix"
 	@rc=0; \
 	if ! $(call ctr-exec,) test -x $(CONTAINER_TS); then \
 	  echo "    [--] binary  : not installed; fix: make setup-container-tailscale"; exit 1; \
@@ -2625,7 +2625,7 @@ render-radicle-systemd = sed -e 's|@RADICLE_NODE@|$(RADICLE_NODE_BIN)|' \
 	  -e 's|@PATH@|$(patsubst %/,%,$(dir $(RADICLE_NODE_BIN))):/usr/local/bin:/usr/bin:/bin|' \
 	  -e 's|@LOG@|$(RADICLE_LOG)|' $(RADICLE_SYSTEMD_SRC)
 
-# orb-guix (the OrbStack guix-dev container) runs no Radicle: minius, the Mac
+# orb-guix (the Guix container under OrbStack) runs no Radicle: minius, the Mac
 # hosting it, does all Radicle work (durant, 2026-11-20).  The Guix side is the
 # radicle? session fact in home/common.scm; here every Radicle target becomes a
 # one-line no-op, so `make check' passes and nothing installs, prompts or
@@ -2829,10 +2829,10 @@ check-shell:
 
 check-guix-container:
 	 $(GUIX_DOCKER) compose -f compose.guix.yaml ps
-	 $(GUIX_DOCKER) exec guix-dev make check-timezone
-	 $(GUIX_DOCKER) exec guix-dev sh -lc 'guix build --no-offload -f build-aux/guix-container-check.scm'
-	 $(GUIX_DOCKER) exec guix-dev sh -lc 'export GUIX_PROFILE=/root/.guix-profile; . "$$GUIX_PROFILE/etc/profile"; make --version; git --version; less --version | head -1; ssh -V; guile --version | head -1; zsh --version'
-	 $(GUIX_DOCKER) exec guix-dev sh -lc 'set -eu; diagnostics=$$(mktemp); trap '\''rm -f "$$diagnostics"'\'' EXIT; make help >/dev/null 2>"$$diagnostics"; if [ -s "$$diagnostics" ]; then cat "$$diagnostics" >&2; exit 1; fi'
+	 $(GUIX_DOCKER) exec orb-guix make check-timezone
+	 $(GUIX_DOCKER) exec orb-guix sh -lc 'guix build --no-offload -f build-aux/guix-container-check.scm'
+	 $(GUIX_DOCKER) exec orb-guix sh -lc 'export GUIX_PROFILE=/root/.guix-profile; . "$$GUIX_PROFILE/etc/profile"; make --version; git --version; less --version | head -1; ssh -V; guile --version | head -1; zsh --version'
+	 $(GUIX_DOCKER) exec orb-guix sh -lc 'set -eu; diagnostics=$$(mktemp); trap '\''rm -f "$$diagnostics"'\'' EXIT; make help >/dev/null 2>"$$diagnostics"; if [ -s "$$diagnostics" ]; then cat "$$diagnostics" >&2; exit 1; fi'
 
 # OrbStack as the one macOS container runtime.
 #

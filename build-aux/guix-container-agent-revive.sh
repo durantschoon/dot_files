@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bring the registered agent sessions back when guix-dev starts.
+# Bring the registered agent sessions back when orb-guix starts.
 #
 # On the Mac, launchd runs each agent's relaunch command at login.  The
 # container has no launchd, so after a Mac restart (or a container restart)
