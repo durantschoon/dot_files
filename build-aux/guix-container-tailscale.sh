@@ -1,5 +1,5 @@
 #!/bin/sh
-# Put guix-dev on the tailnet as its own node, reachable as `ssh root@orb-guix'.
+# Put orb-guix on the tailnet as its own node, reachable as `ssh root@orb-guix'.
 #
 # The container has no sshd, no /dev/net/tun and no Guix package for Tailscale,
 # so this uses the official static binary (in ~/.local/opt/tailscale, linked
@@ -58,9 +58,9 @@ install_tailscale() {
 # with are written to /etc (container filesystem, rewritten every start) and
 # read by both login shells; already-set variables win.
 write_session_env() {
-    env_file=/etc/guix-dev-env.sh
+    env_file=/etc/orb-guix-env.sh
     # A container created before compose.guix.yaml set it has no value to copy.
-    : "${JOB_CONTAINER_SELF:=guix-dev}"
+    : "${JOB_CONTAINER_SELF:=orb-guix}"
     {
         echo "# Written by build-aux/guix-container-tailscale.sh at container start."
         for var in JOB_CONTAINER_SELF GUIX_LOCPATH LANG LC_ALL XDG_RUNTIME_DIR \
@@ -69,7 +69,7 @@ write_session_env() {
             [ -n "$val" ] && printf ': "${%s:=%s}"; export %s\n' "$var" "$val" "$var"
         done
     } >"$env_file"
-    echo ". $env_file" >/etc/profile.d/guix-dev-env.sh
+    echo ". $env_file" >/etc/profile.d/orb-guix-env.sh
     grep -qx ". $env_file" /etc/zshenv 2>/dev/null || echo ". $env_file" >>/etc/zshenv
     # Land in the same zsh docker exec gives (guix-container-shell), not bash.
     [ -x "$zsh" ] && sed -i "s#^\(root:[^:]*:0:0:[^:]*:[^:]*:\).*#\1$zsh#" /etc/passwd

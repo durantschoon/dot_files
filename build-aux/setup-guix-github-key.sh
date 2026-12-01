@@ -1,5 +1,5 @@
 #!/bin/sh
-# Create an SSH key that belongs only to the guix-dev container volume, wire
+# Create an SSH key that belongs only to the orb-guix container volume, wire
 # it into /root/.ssh/config for one forge, and print the public key to add.
 #
 # Usage: setup-guix-github-key.sh [github|bitbucket]   (default: github)
@@ -53,4 +53,4 @@ echo
 echo "Add this public key to $where:"
 cat "$key.pub"
 echo
-echo "Then test with: ssh -T git@$hostname   (from the Mac: docker --context orbstack exec guix-dev ssh -T git@$hostname)"
+echo "Then test with: ssh -T git@$hostname   (from the Mac: docker --context orbstack exec orb-guix ssh -T git@$hostname)"

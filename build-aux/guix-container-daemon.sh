@@ -27,7 +27,7 @@ if [ -f "/usr/share/zoneinfo/$tz" ]; then
     ln -sfn "/usr/share/zoneinfo/$tz" /etc/localtime
     echo "$tz" > /etc/timezone
 fi
-# Only guix-dev may run a daemon against these volumes. A killed container
+# Only orb-guix may run a daemon against these volumes. A killed container
 # can leave its Unix socket behind; no process survives container recreation.
 rm -f /var/guix/daemon-socket/socket
 # Commit signing through the Mac's gpg-agent (make setup-gpg-bridge); a no-op

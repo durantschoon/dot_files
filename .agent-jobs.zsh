@@ -1041,12 +1041,12 @@ herdr-revive() {
 # job-hibernate / job-revive: a whole-machine reboot in two commands
 # ---------------------------------------------------------------------------
 # job-hibernate   before a reboot: on this machine and every container host
-#                 that goes down with it (ctr:* in JOB_HOSTS -- guix-dev on
+#                 that goes down with it (ctr:* in JOB_HOSTS -- orb-guix on
 #                 the Mac), snapshot uncommitted work, save and stop the plain
 #                 tmux jobs (tmux-hibernate), and record which agents were up.
 #                 Agents are left running: they come back by themselves (the
 #                 login LaunchAgents on a Mac, the container's start script in
-#                 guix-dev), and stopping them here would only lose a turn.
+#                 orb-guix), and stopping them here would only lose a turn.
 # job-revive      after it: wait for the container hosts and the login
 #                 relaunch, restart the saved jobs (tmux-revive), relaunch
 #                 stragglers (agent-relaunch ENGINE --all), check every agent
@@ -1054,7 +1054,7 @@ herdr-revive() {
 #                 that are not, then reopen Herdr tabs where a Herdr server runs.
 #
 # ssh hosts are left alone: they do not reboot with this machine. Run both from
-# the machine that reboots (the Mac); inside guix-dev they cover guix-dev only.
+# the machine that reboots (the Mac); inside orb-guix they cover orb-guix only.
 #
 # While hibernated, every host carries a flag beside its agent registry
 # (_agent_hibernating_file). The clean-exit wrapper (_agent_wrap_cmd) does not
@@ -1421,10 +1421,10 @@ _agent_conv_dir() {
 # agents; agent-relaunch ENGINE --all then starts the sessions. Transcripts
 # are never touched, so the conversations themselves survive either way.
 #
-# The registry is per machine: run it on the Mac and inside guix-dev
+# The registry is per machine: run it on the Mac and inside orb-guix
 # separately. It judges only the rows agent-status lists.
 #
-# Then, on a machine that shares files with another (minius and guix-dev;
+# Then, on a machine that shares files with another (minius and orb-guix;
 # geeeks and framepop -- the [shared] table in machines.toml), it lists the
 # stale worktree records in the shared repos behind those rows, and --apply
 # offers to clear them with bin/git-worktree-prune-safe, which keeps the other
@@ -1536,7 +1536,7 @@ _agent_prune_progress() {
 
 # _agent_prune_paused: this host's PAUSED session names, one per line, read in
 # one mr-agents call (one Python start per session cost ~0.3 s each inside
-# guix-dev). Returns non-zero when the Org control file cannot be read.
+# orb-guix). Returns non-zero when the Org control file cannot be read.
 _agent_prune_paused() {
   local helper="${_AGENT_JOBS_FILE:h}/bin/mr-agents"
   [[ -f $helper ]] || helper="$HOME/dot_files/bin/mr-agents"

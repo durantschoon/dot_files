@@ -473,8 +473,9 @@ field below follows this file's convention of not importing
     (radicle?             . #t)
     (wayland-display      . "wayland-0")))
 
-;; The guix-dev container (OrbStack on the Mac, Docker on WSL): the foreign
-;; session minus a local gpg-agent.
+;; The Guix container, wherever Docker runs it (OrbStack on the Mac, Docker on
+;; WSL): the foreign session minus a local gpg-agent.  Under OrbStack the
+;; container is named orb-guix and uses %orb-guix-session, below.
 ;;
 ;;   local-gpg-agent?   #f here.  The container signs through the Mac's agent
 ;;                      (build-aux/guix-container-gpg-bridge.sh), which writes
@@ -485,15 +486,15 @@ field below follows this file's convention of not importing
 ;;                      the gpg-ssh-agent layer is left out.  ssh in the
 ;;                      container uses per-forge key files instead
 ;;                      (build-aux/setup-guix-github-key.sh).
-(define %guix-dev-session
+(define %container-session
   (map (lambda (entry)
          (case (car entry)
-           ((name) '(name . guix-dev))
+           ((name) '(name . container))
            ((local-gpg-agent?) '(local-gpg-agent? . #f))
            (else entry)))
        %foreign-session))
 
-;; orb-guix: the guix-dev container under OrbStack on minius, minus Radicle.
+;; orb-guix: the Guix container under OrbStack on minius, minus Radicle.
 ;; minius does all Radicle work, so the container gets neither the tools nor a
 ;; radicle-node service (durant, 2026-11-20).  The Makefile's RADICLE_SKIP
 ;; turns the Radicle make targets into no-ops on the same host.
@@ -503,7 +504,7 @@ field below follows this file's convention of not importing
            ((name) '(name . orb-guix))
            ((radicle?) '(radicle? . #f))
            (else entry)))
-       %guix-dev-session))
+       %container-session))
 
 ;; True under an OrbStack kernel: its /proc/version names orbstack, the same
 ;; test the Makefile's ORBSTACK_CHECK makes.
@@ -1290,7 +1291,7 @@ call, so extensions never collide; only genuine double ownership does."
                           ;; keyd controls a host's input devices. A foreign
                           ;; OrbStack container cannot do that, so do not emit
                           ;; a sudo/setup prompt there.
-                          (unless (or (memq '#$(session-ref session 'name) '(foreign guix-dev))
+                          (unless (or (memq '#$(session-ref session 'name) '(foreign container))
                                       (file-exists? "/etc/keyd/default.conf"))
                             (format #t "--- KEYD SETUP REQUIRED ---~%")
                             (format #t "To enable system-wide Emacs keys, run:~%")

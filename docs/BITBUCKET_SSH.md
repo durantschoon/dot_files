@@ -14,7 +14,7 @@ After this branch is merged and pulled on each machine:
   (also called by `make setup-native` and `bin/termux-setup`).
 * To run only the SSH migration, use `make setup-bitbucket-ssh`.
   This does not install the shared Git configuration by itself.
-* The guix-dev container has its own SSH directory: rerun
+* The orb-guix container has its own SSH directory: rerun
   `make setup-guix-bitbucket-key` to migrate its existing Host block and
   retain its existing key. This may prompt for key creation if none exists.
 

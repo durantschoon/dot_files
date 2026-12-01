@@ -147,13 +147,13 @@ by this signing-only workflow.
   `gpg --armor --export 0x6A2DAE7008D4F938 | pbcopy` (mac) or `| wl-copy`
   (wayland) and paste it under Settings, SSH and GPG keys.
 
-## Signing inside the guix-dev container (OrbStack)
+## Signing inside the orb-guix container (OrbStack)
 
 The container borrows the Mac's agent instead of holding the key:
 
 ```sh
 brew install socat
-make setup-gpg-bridge     # LaunchAgent + public key in guix-dev, then check-gpg-bridge
+make setup-gpg-bridge     # LaunchAgent + public key in orb-guix, then check-gpg-bridge
 make check-gpg-bridge     # any time
 ```
 
@@ -188,7 +188,7 @@ What the restricted socket means in practice:
   with `KEYINFO`. If the cache is cold, it prints `gpg: passphrase needed ...
   Look for the pinentry window on the containing Mac` to the terminal.
   It also prints recovery commands when signing fails: in a local terminal
-  on the containing Mac (minius), outside orb-guix / guix-dev, run
+  on the containing Mac (minius), outside orb-guix, run
   `make check-gpg-bridge` from `~/dot_files`. If the bridge passes but signing
   remains locked, run `make unlock-gpg` there. Retry the original command
   inside the container and answer any Mac pinentry window. The bridge check
@@ -242,7 +242,7 @@ master passphrase", but the key being unlocked is the **first** ID; the
   what every key gets if `machines.toml` cannot be read). A prompt with no
   key ID (ssh, symmetric) is shown unchanged. The ID is read with or
   without the `0x` that `keyid-format 0xlong` (`gnupg/gpg.conf`) adds. The
-  agent also serves the guix-dev container's requests, so container prompts
+  agent also serves the orb-guix container's requests, so container prompts
   are labelled too. `tests/gpg/pinentry-label.sh` (run by
   `make check-gpg-enrollment-tests`) checks the label against fakes, never a real
   pinentry.
@@ -266,14 +266,14 @@ without a trailing `!` names the whole key, and gpg then signs with the
 newest signing-capable subkey whose secret it can use. A spoke holds only
 its own subkey's secret, so that is its own. The hub holds every machine's,
 so an unpinned key there signs with whichever machine was enrolled last.
-Measured 2026-11-19 in the guix-dev container (tracked `.gitconfig` names
+Measured 2026-11-19 in the orb-guix container (tracked `.gitconfig` names
 `0x6A2DAE7008D4F938` with no `!`, no `~/.config/git/gpg-machine.conf`):
 commits were signed with `1FE5BBBC0A765369`, framepop's subkey, and the
 prompt asked for framepop's passphrase. Enrollment pins each machine with
 `signingkey = <fingerprint>!` in `~/.config/git/gpg-machine.conf`, which
 avoids this.
 
-**The container default.** The guix-dev container is not enrolled (it
+**The container default.** The orb-guix container is not enrolled (it
 borrows minius's agent), so nothing pinned it. Now
 `build-aux/guix-container-gpg-bridge.sh`, run at every container start (and
 by `make setup-gpg-bridge` on the Mac, which restarts the container end),
@@ -354,7 +354,7 @@ messages behind the usual failures:
 - **A key unlocked in the evening is locked again by morning**, or the
   cache TTLs are not the ones `gnupg/gpg-agent.mac.conf` sets (measured
   2026-11-23). Two separate facts:
-  - In the guix-dev container, `gpgconf --list-options gpg-agent` prints
+  - In the orb-guix container, `gpgconf --list-options gpg-agent` prints
     600/7200 (and 1800/7200 for ssh). Those are gpg's compiled defaults for
     an agent that never runs there: the current-value field is empty on
     every TTL line. The container's `~/.gnupg/S.gpg-agent` is the bridge's

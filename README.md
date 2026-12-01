@@ -179,7 +179,7 @@ Ghostty and Yazi with its media stack on macOS, then runs `check-cloud-dirs`);
 
 #### Option A: Guix on macOS through OrbStack
 
-Guix runs in the `guix-dev` Docker container hosted by OrbStack. Its definition
+Guix runs in the `orb-guix` Docker container hosted by OrbStack. Its definition
 is checked in as `compose.guix.yaml`, with an image pinned by digest.
 
 If this Mac previously used Colima, make the runtime choice durable rather
@@ -247,7 +247,7 @@ make setup-guix-github-key
 ```
 
 Add the printed public key under GitHub Settings → SSH keys, then test it from
-the container with `docker --context orbstack exec guix-dev ssh -T git@github.com`.
+the container with `docker --context orbstack exec orb-guix ssh -T git@github.com`.
 The key is named `github_orbstack_guix`, is used only for `github.com`, and is
 never written to this repository. On WSL, omit `--context orbstack` from the
 test command (or use the context selected by `GUIX_DOCKER_CONTEXT`).
@@ -263,13 +263,13 @@ existing clones, CI and network rules.
 Commit signing inside the container goes through the Mac's gpg-agent instead
 of a copied secret key: `make setup-gpg-bridge` (mac only; needs
 `brew install socat`) installs a loopback socat LaunchAgent and imports only
-the public key and its ownertrust into `guix-dev`; `make check-gpg-bridge`
+the public key and its ownertrust into `orb-guix`; `make check-gpg-bridge`
 verifies it. See [`docs/GPG.md`](./docs/GPG.md).
 
 The same Compose setup works under WSL with Docker Desktop's WSL integration
 or a Docker Engine in WSL. `make setup-guix-container` selects Docker's
 `default` context on WSL; on macOS it selects OrbStack's `orbstack` context.
-In either environment, `orb-guix` enters the same `guix-dev` container.
+In either environment, the `orb-guix` alias enters the container of the same name.
 Run `ssh-keyscan github.com >> /root/.ssh/known_hosts` inside the container
 after verifying GitHub's published host fingerprint if `known_hosts` is absent.
 
