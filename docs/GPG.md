@@ -68,8 +68,10 @@ local file without replacing Guix's managed `~/.gitconfig`.
    at `~/.gnupg/gpg-hub/<machine>-<fingerprint>.asc`; no export is saved on the
    spoke outside its keyring.
 4. On minius, review and commit the updated `machines.toml`, then
-   `make gpg-export-github` and upload the public bundle to GitHub/Codeberg.
-   New subkeys require another upload. Other machines can import that public
+   `make gpg-export-github`, which pipes the public bundle straight to
+   `gh gpg-key add` (no file is written). For Codeberg, paste the output of
+   `gpg --armor --export <primary> | pbcopy`. New subkeys require another
+   upload, and GitHub needs the old key deleted first. Other machines can import that public
    bundle to learn all assignments. Only the hub updates the tracked inventory;
    spokes select their assignment from the hub and receive inventory updates
    through the usual Git sync.

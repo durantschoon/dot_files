@@ -1623,20 +1623,29 @@ gpg-add-subkey:
 	  gpg --list-secret-keys --keyid-format long "$$fpr"; \
 	  echo ""; \
 	  echo "Next steps:"; \
-	  echo "  1. Export public key bundle for GitHub: make gpg-export-github"; \
-	  echo "  2. Upload ~/durantschoon-pubkey.asc to GitHub -> Settings -> SSH and GPG keys"; \
+	  echo "  Upload the public key bundle to GitHub: make gpg-export-github"; \
 	else \
 	  echo "==> Subkey generation failed or was cancelled." >&2; exit 1; \
 	fi
 
-# gpg-export-github -- export updated public key bundle for GitHub
+# gpg-export-github -- upload the public key bundle (every subkey) to GitHub.
+# Pipes `gpg --export` into `gh gpg-key add`, so no copy is left in $HOME.
+# Needs the admin:gpg_key scope. GitHub does not update the subkeys of a key
+# it already has: delete that entry first, then rerun (the error says how).
 .PHONY: gpg-export-github
 gpg-export-github:
 	@key=$$(python3 -c 'import tomllib; print(tomllib.load(open("machines.toml", "rb"))["gpg"]["primary_fingerprint"])') || exit 1; \
-	out="$$HOME/durantschoon-pubkey.asc"; \
-	gpg --armor --export "$$key" > "$$out" || exit 1; \
-	echo "==> Exported public key bundle to $$out"; \
-	echo "    Upload this file to GitHub: Settings -> SSH and GPG keys"
+	command -v gh >/dev/null 2>&1 || { echo "==> Error: gh is not installed" >&2; exit 1; }; \
+	bundle=$$(gpg --armor --export "$$key") && [ -n "$$bundle" ] || { echo "==> Error: could not export $$key" >&2; exit 1; }; \
+	if printf '%s\n' "$$bundle" | gh gpg-key add -; then \
+	  echo "==> Uploaded public key bundle for $$key to GitHub"; \
+	else \
+	  echo "==> Upload failed." >&2; \
+	  echo "    Missing scope:      gh auth refresh -h github.com -s admin:gpg_key" >&2; \
+	  echo "    Key already there:  gh gpg-key list, then gh gpg-key delete <KEY ID>," >&2; \
+	  echo "                        then make gpg-export-github again" >&2; \
+	  exit 1; \
+	fi
 
 # The guix to run AFTER a `guix pull': the one the pull just produced.
 #
