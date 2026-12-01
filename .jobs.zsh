@@ -136,12 +136,15 @@ _job_prefix_hint() {
 
 # Prepare the repo for jobs: create ./logs and make sure git ignores it.
 # Idempotent -- only appends to .gitignore when `git check-ignore` says logs/
-# is not already covered (by any pattern, in any ignore file).
+# is not already covered (by any pattern, in any ignore file).  --no-index
+# asks about the patterns alone: without it, a file tracked under logs/ (say a
+# README kept on purpose) makes git answer "not ignored", and every run
+# appended another logs/ line.
 job-init() {
   local root; root=$(job-root)
   mkdir -p "$root/logs" || return
   git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
-  git -C "$root" check-ignore -q logs && return 0
+  git -C "$root" check-ignore -q --no-index logs && return 0
   # Keep the new entry on its own line even if the file lacks a trailing newline.
   [[ -s "$root/.gitignore" && -n "$(tail -c1 "$root/.gitignore")" ]] && print >> "$root/.gitignore"
   print -r -- 'logs/' >> "$root/.gitignore"

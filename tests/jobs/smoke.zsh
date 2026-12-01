@@ -614,6 +614,14 @@ eq "2b job-init created logs/" "$([[ -d $REPO/logs ]] && print yes)" "yes"
 before=$(cksum < "$REPO/.gitignore")
 job-init >/dev/null 2>&1
 eq "2c a second job-init changes nothing" "$(cksum < "$REPO/.gitignore")" "$before"
+# A file tracked under logs/ makes plain `git check-ignore logs' answer "not
+# ignored" (it consults the index), which once appended logs/ on every run.
+print 'kept on purpose' > "$REPO/logs/README.md"
+git -C "$REPO" add -f logs/README.md
+job-init >/dev/null 2>&1
+eq "2d a tracked file under logs/ does not make job-init append again" \
+   "$(cksum < "$REPO/.gitignore")" "$before"
+git -C "$REPO" rm -q --cached logs/README.md; rm -f "$REPO/logs/README.md"
 
 # --------------------------------------------------------------------------
 # 3. Host filtering
