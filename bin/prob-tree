@@ -124,6 +124,19 @@ def shorten(text, n=110):
 
 
 # -------------------------------------------------------------- liveness
+def pid_alive(pid):
+    """True when a process with this pid exists. Signal 0 works on macOS and
+    Linux alike; /proc does not exist on macOS, which made every session there
+    look dead. EPERM means it exists but is not ours, so it counts as alive."""
+    try:
+        os.kill(int(pid), 0)
+    except PermissionError:
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+    return True
+
+
 def registry_status(session_id):
     """(pid, status, age_seconds) from Claude Code's own registry, or None."""
     best = None
@@ -135,7 +148,7 @@ def registry_status(session_id):
         if d.get("sessionId") != session_id:
             continue
         pid = d.get("pid")
-        if not pid or not os.path.exists(f"/proc/{pid}"):
+        if not pid or not pid_alive(pid):
             continue
         at = (d.get("statusUpdatedAt") or d.get("updatedAt") or 0) / 1000
         best = (pid, d.get("status") or "?", int(time.time() - at))
