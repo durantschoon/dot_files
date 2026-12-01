@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """prob-tree -- every agent session and the problems it carries, as one tree.
 
-Deterministic and READ-ONLY: it never edits, commits, fetches, pulls or pushes.
+Deterministic and READ-ONLY (prob-mark is the one writer of the root `Status:` line): it never edits, commits, fetches, pulls or pushes.
 Replaces the model-run prob-tree skill (same rules, no tokens).  Format owner:
 the prob-push skill and docs/problem-stack/README.md in the central repo.
 
@@ -319,7 +319,7 @@ def main():
             out += [("└── " if i == len(rows) - 1 else "├── ") + r for i, r in enumerate(rows)]
             out.append("")
 
-    waiting, orphans, hidden = [], [], []
+    waiting, orphans, limit_hit, hidden = [], [], [], []
     for m, (f, st) in stacks.items():
         if narrow and not any(matches(m, r) for r in st["roots"]) and narrow != m:
             continue
@@ -347,6 +347,9 @@ def main():
                 line += f"   ({'; '.join(bits)})"
             if yours:
                 line += f"   {yours}"
+            mark = first(r["fields"], "Status")
+            if mark:
+                line += f"   ⛔ {mark}" if mark.startswith("limit-hit") else f"   [{mark}]"
             out.append(tw + line)
             if m == host and r["fields"].get("Resume"):
                 out.append(f"{cw}│   resume: {first(r['fields'], 'Resume').strip('`')}")
@@ -362,7 +365,7 @@ def main():
                 if is_blocked(b):
                     waiting.append(f"- {e['slug']} ({label}): {shorten(b, 140)}")
             if m == host and emoji == "❌":
-                orphans.append(r["handle"])
+                (limit_hit if mark.startswith("limit-hit") else orphans).append(r["handle"])
         if show_all:
             for kind, title in (("closed", "Closed sessions"), ("resolved", "Resolved")):
                 if st[kind]:
@@ -375,6 +378,10 @@ def main():
     if waiting:
         out.append("**Waiting on the user**")
         out += waiting
+        out.append("")
+    if limit_hit:
+        out.append("**Out of tokens** (marked with prob-mark): " + ", ".join(limit_hit)
+                   + ". Resume after the limit resets, or prob-adopt the entries if the session is dead.")
         out.append("")
     if orphans:
         out.append("**Possible orphans** (no live process; `ps` alone is not proof): "

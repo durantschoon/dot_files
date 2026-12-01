@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""prob-mark -- stamp a session root in the problem stack with a status.
+
+Deterministic, no model.  Edits ONE line (`- Status: ...`) under the root's
+heading in this machine's docs/problem-stack/<host>.md.  It never commits,
+pushes or touches an entry, slug or [N]; commit the stack file the way
+prob-push does.  prob-tree shows the status next to the root.
+
+    prob-mark HANDLE|UUID8|UUID  limit-hit [NOTE...]   ran out of tokens/usage
+    prob-mark HANDLE|UUID8|UUID  parked    [NOTE...]   stopped on purpose, resume later
+    prob-mark HANDLE|UUID8|UUID  clear                 remove the status line
+
+  --machine NAME   stack file of another machine (default: this host)
+  --file PATH      edit this stack file (tests)
+
+limit-hit is "resume it once the limit resets, or prob-adopt its entries if
+you would rather take the work over".  Adopt only a session that is really dead.
+"""
+import glob
+import os
+import re
+import socket
+import sys
+import time
+
+STATUSES = ("limit-hit", "parked")
+
+
+def find_central():
+    """The central-command repo on this machine (never hardcoded)."""
+    for d in ("~/Repos/ds/central-command", "~/Repos/ds/media-announce"):
+        d = os.path.expanduser(d)
+        if os.path.isdir(os.path.join(d, ".git")):
+            return d
+    return None
+
+
+def root_spans(lines):
+    """Yield (heading_index, handle, uuid, end_index) for each root under ## Sessions.
+
+    end_index is one past the root's field block (the first blank line or
+    heading after the heading line).
+    """
+    in_sessions = False
+    for i, line in enumerate(lines):
+        if line.startswith("## "):
+            in_sessions = line[3:].strip().lower().startswith("sessions")
+            continue
+        m = re.match(r"^### (\S+)", line)
+        if not (in_sessions and m):
+            continue
+        end = i + 1
+        uuid = ""
+        while end < len(lines) and lines[end].strip() and not lines[end].startswith("#"):
+            fm = re.match(r"^- Session: ?(\S+)", lines[end])
+            if fm:
+                uuid = fm.group(1)
+            end += 1
+        yield i, m.group(1), uuid, end
+
+
+def pick_root(lines, ref):
+    """The one root whose handle, uuid8 or uuid equals REF, else an error string."""
+    ref = ref.strip().strip("`")
+    hits = [(i, h, end) for i, h, uuid, end in root_spans(lines)
+            if ref in (h, uuid) or (len(ref) >= 8 and (h.endswith("-" + ref) or uuid.startswith(ref)))]
+    if len(hits) == 1:
+        return hits[0], None
+    if not hits:
+        return None, f"no session root matches {ref!r}"
+    return None, f"{ref!r} is ambiguous: " + ", ".join(h for _, h, _ in hits)
+
+
+def apply_status(lines, ref, status, note):
+    """Return (new_lines, message); set, replace or (status=None) remove the Status line."""
+    found, err = pick_root(lines, ref)
+    if err:
+        return None, err
+    head, handle, end = found
+    new = [l for k, l in enumerate(lines) if not (head < k < end and l.startswith("- Status:"))]
+    removed = len(lines) - len(new)
+    end -= removed
+    if status is None:
+        return new, f"{handle}: status cleared" if removed else f"{handle}: had no status"
+    stamp = time.strftime("%Y-%m-%d %H:%M")
+    text = f"- Status: {status} {stamp}" + (f" · {note}" if note else "")
+    new.insert(end, text)
+    return new, f"{handle}: {text[2:]}"
+
+
+def main():
+    args = sys.argv[1:]
+    machine, path = socket.gethostname(), None
+    for flag in ("--machine", "--file"):
+        if flag in args:
+            i = args.index(flag)
+            value = args[i + 1] if i + 1 < len(args) else ""
+            del args[i:i + 2]
+            if flag == "--machine":
+                machine = value
+            else:
+                path = value
+    if len(args) < 2 or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if args and args[0] in ("-h", "--help") else 2
+    ref, status, note = args[0], args[1], " ".join(args[2:]).strip()
+    if status not in STATUSES + ("clear",):
+        print(f"prob-mark: status must be one of {', '.join(STATUSES)}, clear", file=sys.stderr)
+        return 2
+    if path is None:
+        central = find_central()
+        if not central:
+            print("prob-mark: central-command repo not cloned on this machine", file=sys.stderr)
+            return 1
+        path = os.path.join(central, "docs", "problem-stack", f"{machine}.md")
+    if not os.path.isfile(path):
+        have = ", ".join(sorted(os.path.basename(f)[:-3] for f in glob.glob(os.path.join(os.path.dirname(path), "*.md"))
+                                if not f.endswith("README.md")))
+        print(f"prob-mark: no stack file {path} (machines: {have})", file=sys.stderr)
+        return 1
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+    new, msg = apply_status(lines, ref, None if status == "clear" else status, note)
+    if new is None:
+        print(f"prob-mark: {msg}", file=sys.stderr)
+        return 1
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(new))
+    print(msg)
+    print(f"edited {path} (not committed)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
