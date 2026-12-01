@@ -296,6 +296,8 @@ help-text:
 	@echo "  make ewm-escape-notes - Print EWM recovery & escape hatch shortcuts"
 	@echo ""
 	@echo "Git and Submodules:"
+	@echo "  make list-submodules - Every submodule: path, commit, state (ok, not initialized,"
+	@echo "                       moved, uncommitted changes) and URL. Read-only"
 	@echo "  make submodule-update - Init and update submodules (espanso/private, private, remindme/private)"
 	@echo "  make submodule-pull  - Fast-forward each initialized submodule to the tip of its"
 	@echo "                       remote default branch, detached HEAD included (the state"
@@ -1990,6 +1992,31 @@ ewm-launch:
 restart-gnome:
 	@echo "==> restarting GNOME display manager (xorg-server/GDM)..."
 	@sudo -i herd restart xorg-server 2>/dev/null || sudo -i herd start xorg-server
+
+# list-submodules -- one line per submodule in .gitmodules, initialized or not.
+# The state is `git submodule status''s prefix in words ("-" not initialized,
+# "+" checked out at a different commit than the superproject records, "U"
+# conflict), plus "uncommitted changes" when the submodule's own tree is dirty.
+# `git submodule status' alone is the quick version; this adds the URL and the
+# dirty check, and reads .gitmodules so an uninitialized one is still listed.
+.PHONY: list-submodules
+list-submodules:
+	@git config -f .gitmodules --get-regexp '^submodule\..*\.path$$' | while read -r key path; do \
+	  name=$${key#submodule.}; name=$${name%.path}; \
+	  url=$$(git config -f .gitmodules --get "submodule.$$name.url"); \
+	  st=$$(git submodule status -- "$$path" 2>/dev/null); \
+	  commit=$$(printf '%s' "$$st" | cut -c2-8); \
+	  case $$st in \
+	    -*) state="not initialized"; commit="-" ;; \
+	    +*) state="moved" ;; \
+	    U*) state="conflict" ;; \
+	    *)  state="ok" ;; \
+	  esac; \
+	  if [ "$$state" != "not initialized" ] && [ -n "$$(git -C "$$path" status --porcelain 2>/dev/null)" ]; then \
+	    state="$$state, uncommitted changes"; \
+	  fi; \
+	  printf '%-18s %-8s %-30s %s\n' "$$path" "$$commit" "$$state" "$$url"; \
+	done
 
 submodule-update:
 	@echo "==> git submodule update --init --recursive"
