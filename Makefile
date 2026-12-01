@@ -2426,7 +2426,7 @@ setup-guix-container:
 	 $(GUIX_DOCKER) volume create guix-dev-home
 	 $(GUIX_DOCKER) compose -f compose.guix.yaml up -d
 	 $(GUIX_DOCKER) exec orb-guix sh -lc 'guix package --install make git zsh less curl grep python openssh socat guile nss-certs procps --install-from-expression="(@ (gnu packages base) glibc-utf8-locales)"'
-	 $(GUIX_DOCKER) exec orb-guix make setup-timezone
+	 $(GUIX_DOCKER) exec orb-guix sh -lc 'make setup-timezone'
 	 $(MAKE) check-guix-container
 
 # Create a key that belongs only to the persistent Guix container volume.  The
@@ -2829,7 +2829,7 @@ check-shell:
 
 check-guix-container:
 	 $(GUIX_DOCKER) compose -f compose.guix.yaml ps
-	 $(GUIX_DOCKER) exec orb-guix make check-timezone
+	 $(GUIX_DOCKER) exec orb-guix sh -lc 'make check-timezone'
 	 $(GUIX_DOCKER) exec orb-guix sh -lc 'guix build --no-offload -f build-aux/guix-container-check.scm'
 	 $(GUIX_DOCKER) exec orb-guix sh -lc 'export GUIX_PROFILE=/root/.guix-profile; . "$$GUIX_PROFILE/etc/profile"; make --version; git --version; less --version | head -1; ssh -V; guile --version | head -1; zsh --version'
 	 $(GUIX_DOCKER) exec orb-guix sh -lc 'set -eu; diagnostics=$$(mktemp); trap '\''rm -f "$$diagnostics"'\'' EXIT; make help >/dev/null 2>"$$diagnostics"; if [ -s "$$diagnostics" ]; then cat "$$diagnostics" >&2; exit 1; fi'
