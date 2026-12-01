@@ -1592,6 +1592,14 @@ if (( HAVE_LAUNCHD )); then
   # The whole point of pinning the label: no per-run agent is left anywhere.
   eq "11d no agent carries a per-run token" \
      "$(launchctl list 2>/dev/null | command grep -c "local.job.$SLUG.")" "0"
+  # A plist from before per-task program names has no Application Support
+  # directory. launchd-rm once ended on a false `[[ -d ]]' there and returned
+  # 1 after removing everything, so agent-rm stopped before killing tmux.
+  launchd-run t1 --restart no -- sh -c 'echo ld' >/dev/null 2>&1
+  command rm -rf -- "$LD_SUPPORT"
+  out=$(launchd-rm t1 2>&1); rc=$?
+  eq "11e launchd-rm succeeds when there is no program-name directory" "$rc" "0"
+  eq "11e ... the plist is gone" "$([[ -e $LD_PLIST ]] && print yes)" ""
 else
   skip_all "no launchctl on this host" \
     "11a launchd-run loads the agent" \
@@ -1607,7 +1615,9 @@ else
     "11c ... the plist is gone" \
     "11c ... the program-name directory is gone too" \
     "11c ... and the agent is unloaded" \
-    "11d no agent carries a per-run token"
+    "11d no agent carries a per-run token" \
+    "11e launchd-rm succeeds when there is no program-name directory" \
+    "11e ... the plist is gone"
 fi
 
 # --------------------------------------------------------------------------

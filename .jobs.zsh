@@ -2455,9 +2455,14 @@ launchd-rm() {
     # The agent's own program-name directory goes with it. Guarded on a
     # non-empty label and on the directory really being the one this file
     # builds, because this is the only `rm -rf' in the file.
+    # An `if', not `[[ ]] && rm': a plist from before per-task program names
+    # has no such directory, and a false test as the loop's last command made
+    # launchd-rm return 1 after a complete removal (agent-rm then stopped
+    # before killing the tmux session).
     support=$(_launchd_support_dir "$l")
-    [[ -n $l && $support == "$HOME/Library/Application Support/local.job/"?* && -d $support ]] \
-      && command rm -rf -- "$support"
+    if [[ -n $l && $support == "$HOME/Library/Application Support/local.job/"?* && -d $support ]]; then
+      command rm -rf -- "$support"
+    fi
   done
 }
 
