@@ -544,9 +544,9 @@ if [[ "$(uname)" == "Darwin" ]]; then
     alias gitk=git-gui # brew install git-gui
     # get gtime with `brew install gnu-time`
     alias ip_addr='ipconfig getifaddr en0 || ipconfig getifaddr en1'
-    alias mcs='pushd ~/Repos/ds/media-announce; make calendar-status; popd'
-    alias mca='pushd ~/Repos/ds/media-announce; make calendar-agenda; popd'
-    alias mcd='pushd ~/Repos/ds/media-announce; make calendar-drain; popd'
+    alias mcs='pushd ~/Repos/ds/central-command; make calendar-status; popd'
+    alias mca='pushd ~/Repos/ds/central-command; make calendar-agenda; popd'
+    alias mcd='pushd ~/Repos/ds/central-command; make calendar-drain; popd'
     alias oemacs='open -a /Applications/Emacs.app'
     alias ssh_fingerprint='ssh-keygen -E SHA256 -lf'
     alias up-all-night='caffeinate -t 28800'

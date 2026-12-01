@@ -8,8 +8,8 @@ Walks all repositories configured in myrepos (`mr -d / ls`), inspects:
 
 Records state in:
   1. SQLite database (~/.config/repo-hygiene/hygiene.db) for historical tracking
-  2. Markdown report (default: ~/Repos/ds/media-announce/docs/REPO-HYGIENE.md)
-  3. Loose ends sync (default: ~/Repos/ds/media-announce/docs/LOOSE-ENDS.md)
+  2. Markdown report (default: ~/Repos/ds/central-command/docs/REPO-HYGIENE.md)
+  3. Loose ends sync (default: ~/Repos/ds/central-command/docs/LOOSE-ENDS.md)
      Through the media-announce queue (docs/LOOSE-ENDS-WRITERS.md), never a direct edit.
 
 Usage:
@@ -42,7 +42,7 @@ import sys
 import time
 
 DEFAULT_DB = Path.home() / ".config" / "repo-hygiene" / "hygiene.db"
-MEDIA_ANNOUNCE = Path.home() / "Repos" / "ds" / "media-announce"
+MEDIA_ANNOUNCE = Path.home() / "Repos" / "ds" / "central-command"
 DEFAULT_MD = MEDIA_ANNOUNCE / "docs" / "REPO-HYGIENE.md"
 DEFAULT_LOOSE_ENDS = MEDIA_ANNOUNCE / "docs" / "LOOSE-ENDS.md"
 

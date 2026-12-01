@@ -46,8 +46,8 @@ The shared shell wrapper accepts several space-separated directories after a
 **leading** `-d` (or `--directory`):
 
 ```sh
-mr -d ~/dot_files ~/Repos/ds/media-announce status
-mr -d ~/dot_files ~/Repos/ds/media-announce -j4 update
+mr -d ~/dot_files ~/Repos/ds/central-command status
+mr -d ~/dot_files ~/Repos/ds/central-command -j4 update
 ```
 
 It runs the action once per directory, continues if one fails, and returns
@@ -60,7 +60,7 @@ The first non-directory word or option ends the directory list. If the action
 is also the name of a local directory, separate it explicitly:
 
 ```sh
-mr -d ~/dot_files ~/Repos/ds/media-announce -- status
+mr -d ~/dot_files ~/Repos/ds/central-command -- status
 ```
 
 Options for mr go after the directory list; action arguments remain untouched.
@@ -144,7 +144,7 @@ The former `mr-brief-deluxe` command and single repo headline are retired.
 
 ```sh
 mr-agents                          # grouped activity summary
-mr-agents --repo ~/Repos/ds/media-announce
+mr-agents --repo ~/Repos/ds/central-command
 mr-agents --refresh                # create/update the editable Org file
 mr-agents --org                    # print the table
 mr-agents --csv                    # optional spreadsheet export
@@ -302,7 +302,7 @@ mr-clone media-announce              # ./media-announce
 mr-clone media-announce scratch/ma   # into scratch/ma
 mr-clone media-announce --depth 1    # other options go to git clone
 mr-clone GIPS                        # an envelope worktree, by branch: git clone -b GIPS <envelope url> GIPS
-mr-clone --canonical media-announce  # to ~/Repos/ds/media-announce, like mr checkout
+mr-clone --canonical media-announce  # to ~/Repos/ds/central-command, like mr checkout
 mr-clone -n NAME                     # print the git command only
 mr-clone --list                      # every name and URL
 ```

@@ -2138,9 +2138,9 @@ tmux-hibernate() {
   local -i dry=0
   [[ ${1-} == (-n|--dry-run) ]] && dry=1
   local f=~/.tmux-hibernated-jobs
-  local autosave=$HOME/Repos/ds/media-announce/scripts/autosave-worktrees.sh
+  local autosave=$HOME/Repos/ds/central-command/scripts/autosave-worktrees.sh
   # Renamed from autosave.sh 2026-11-24; a checkout not yet pulled has the old name.
-  [[ -e $autosave ]] || autosave=$HOME/Repos/ds/media-announce/scripts/autosave.sh
+  [[ -e $autosave ]] || autosave=$HOME/Repos/ds/central-command/scripts/autosave.sh
   if (( ! dry )) && [[ $JOB_AUTOSAVE != no ]]; then
     if [[ -x $autosave ]]; then
       print -u2 "tmux-hibernate: snapshotting uncommitted work ($autosave)..."
