@@ -841,6 +841,7 @@ endif
 	@# Codex writes its own config.toml, so merge the repo's keys in rather
 	@# than linking it (Guix Home does the same at activation)
 	$(CURDIR)/bin/codex-defaults
+	@$(CURDIR)/bin/setup-codex-skills "$(CURDIR)"
 	@# Worktree-cleanup grants.  Same merge the Guix activation runs.
 	$(CURDIR)/bin/agent-permissions
 	@# Gemini/Antigravity config: hooks, scripts, and skills (gemini/skills + shared claude/skills)
@@ -2810,6 +2811,10 @@ check-agent-permissions:
 .PHONY: check-link-dotfile
 check-link-dotfile:
 	@sh tests/link-dotfile-smoke.sh
+
+.PHONY: check-codex-skills
+check-codex-skills:
+	@sh tests/codex/skills-smoke.sh
 
 .PHONY: setup-gemini-links check-gemini-links
 setup-gemini-links: warn-dotfiles-home guard-native-over-guix

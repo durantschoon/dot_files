@@ -1105,6 +1105,10 @@ call, so extensions never collide; only genuine double ownership does."
                                   ":" #$(file-append (specification->package "gawk") "/bin"))
                                  #$(file-append bash "/bin/bash")
                                  #$(local-file "../bin/codex-defaults")))
+      ;; Link repo-managed Codex skills without replacing local directories.
+      (simple-service 'codex-skills-activation home-activation-service-type
+                      #~(system* #$(file-append bash "/bin/bash")
+                                 (string-append (getenv "HOME") "/dot_files/bin/setup-codex-skills")))
       ;; Worktree-cleanup grants (git branch -D, git worktree remove/prune).
       ;; Claude Code and the Cursor CLI rewrite their JSON configs, and Codex
       ;; owns the rest of rules/, so this merges rather than linking.  See
