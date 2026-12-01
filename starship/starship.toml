@@ -55,9 +55,10 @@ symbol = " "   # nf-dev-python
 [hostname]
 disabled = true
 
-# Which machine: on OrbStack the container hostname is a random ID, so cut it
-# to its first seven characters, like a short git hash (custom.orb below marks
-# the host as a container).  On Termux / Android, replace the default
+# Which machine: on OrbStack an unnamed container's hostname is a random hex
+# ID, so cut it to its first seven characters, like a short git hash
+# (custom.orb below marks the host as a container).  A named container such as
+# orb-guix is not all hex, so it is shown whole.  On Termux / Android, replace the default
 # "localhost" with "android_termux".  On other hosts (minius, geeeks,
 # barnowl), show the plain hostname.
 #
@@ -77,7 +78,11 @@ if [ "$h" = "localhost" ] || [ -z "$h" ]; then
   h="android_termux"
 fi
 case "$v" in
-  *orbstack*|*OrbStack*) printf "%.7s" "$h" ;;
+  *orbstack*|*OrbStack*)
+    case "$h" in
+      *[!0-9a-f]*) printf "%s" "$h" ;;   # a real name (orb-guix): keep it whole
+      *)           printf "%.7s" "$h" ;; # a random hex ID: shorten
+    esac ;;
   *) printf "[%s" "$h" ;;
 esac
 '''
