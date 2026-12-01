@@ -10,20 +10,32 @@ prob-push does.  prob-tree shows the status next to the root.
     prob-mark HANDLE|UUID8|UUID  parked    [NOTE...]   stopped on purpose, resume later
     prob-mark HANDLE|UUID8|UUID  clear                 remove the status line
 
+    prob-mark --sweep [--apply]
+        Find roots whose transcript ends on the "You've hit your ... limit"
+        notice and that have no live process.  Report-only by default: it
+        prints what it WOULD mark or clear and edits nothing.  --apply writes.
+        Silent when there is nothing to do.  Looks only at transcripts in this
+        machine's ~/.claude, so it covers this host's stack file only.
+
   --machine NAME   stack file of another machine (default: this host)
   --file PATH      edit this stack file (tests)
+  --projects DIR   transcript root (default ~/.claude/projects; tests)
 
 limit-hit is "resume it once the limit resets, or prob-adopt its entries if
 you would rather take the work over".  Adopt only a session that is really dead.
 """
 import glob
+import json
 import os
+import subprocess
 import re
 import socket
 import sys
 import time
 
 STATUSES = ("limit-hit", "parked")
+LIMIT_RE = re.compile(r"^You've hit your .*?limit(?P<reset>.*)$", re.S)
+TAIL_BYTES = 4_000_000     # the notice is the last assistant line; no need to read the whole file
 
 
 def find_central():
@@ -88,23 +100,88 @@ def apply_status(lines, ref, status, note):
     return new, f"{handle}: {text[2:]}"
 
 
+def transcript_path(projects, uuid):
+    """The session's transcript under PROJECTS, or None."""
+    hits = glob.glob(os.path.join(projects, "*", f"{uuid}.jsonl"))
+    return hits[0] if hits else None
+
+
+def last_assistant(path):
+    """(model, text) of the last assistant line in the transcript's tail, or None."""
+    with open(path, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        fh.seek(max(0, fh.tell() - TAIL_BYTES))
+        tail = fh.read().decode("utf-8", errors="ignore").split("\n")
+    for line in reversed(tail):
+        if '"type":"assistant"' not in line:
+            continue
+        try:
+            msg = json.loads(line).get("message", {})
+        except ValueError:
+            continue
+        text = " ".join(c.get("text", "") for c in msg.get("content", []) if isinstance(c, dict))
+        return msg.get("model", ""), text
+    return None
+
+
+def limit_notice(path):
+    """The reset note ("resets Sep 27 at 4am ...") if the session ends on a limit notice, else None."""
+    last = last_assistant(path)
+    if not last or last[0] != "<synthetic>":
+        return None
+    m = LIMIT_RE.match(last[1].strip())
+    if not m:
+        return None
+    reset = re.search(r"resets .*", m.group("reset"))
+    return reset.group(0).strip() if reset else "limit hit"
+
+
+def process_alive(uuid):
+    """True when some process carries the full session id in its arguments."""
+    out = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True).stdout
+    return any(uuid in l and "prob-mark" not in l and "grep" not in l for l in out.splitlines())
+
+
+def sweep(lines, projects, alive=process_alive):
+    """-> [(handle, action, note)]; action is 'mark' or 'clear'.  Pure over LINES + transcripts."""
+    todo = []
+    for _head, handle, uuid, end in root_spans(lines):
+        if not uuid:
+            continue
+        path = transcript_path(projects, uuid)
+        if not path:
+            continue
+        notice = limit_notice(path)
+        marked = any(l.startswith("- Status: limit-hit") for l in lines[_head:end])
+        if notice and not marked and not alive(uuid):
+            todo.append((handle, "mark", notice))
+        elif marked and not notice:
+            todo.append((handle, "clear", "transcript no longer ends on a limit notice"))
+    return todo
+
+
 def main():
     args = sys.argv[1:]
     machine, path = socket.gethostname(), None
-    for flag in ("--machine", "--file"):
+    projects = os.path.expanduser("~/.claude/projects")
+    do_sweep, apply = "--sweep" in args, "--apply" in args
+    args = [a for a in args if a not in ("--sweep", "--apply")]
+    for flag in ("--machine", "--file", "--projects"):
         if flag in args:
             i = args.index(flag)
             value = args[i + 1] if i + 1 < len(args) else ""
             del args[i:i + 2]
             if flag == "--machine":
                 machine = value
+            elif flag == "--projects":
+                projects = value
             else:
                 path = value
-    if len(args) < 2 or args[0] in ("-h", "--help"):
+    if (not do_sweep and len(args) < 2) or (args and args[0] in ("-h", "--help")):
         print(__doc__)
         return 0 if args and args[0] in ("-h", "--help") else 2
-    ref, status, note = args[0], args[1], " ".join(args[2:]).strip()
-    if status not in STATUSES + ("clear",):
+    ref, status, note = (args + ["", "", ""])[0], (args + ["", "", ""])[1], " ".join(args[2:]).strip()
+    if not do_sweep and status not in STATUSES + ("clear",):
         print(f"prob-mark: status must be one of {', '.join(STATUSES)}, clear", file=sys.stderr)
         return 2
     if path is None:
@@ -120,6 +197,20 @@ def main():
         return 1
     with open(path, encoding="utf-8") as fh:
         lines = fh.read().split("\n")
+    if do_sweep:
+        todo = sweep(lines, projects)
+        for handle, action, note in todo:
+            verb = ("marked" if apply else "would mark") if action == "mark" else ("cleared" if apply else "would clear")
+            print(f"{handle}: {verb} limit-hit ({note})" if action == "mark" else f"{handle}: {verb} limit-hit mark ({note})")
+            if apply:
+                lines, _ = apply_status(lines, handle, "limit-hit" if action == "mark" else None, note if action == "mark" else "")
+        if todo and apply:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines))
+            print(f"edited {path} (not committed)")
+        elif todo:
+            print("report only; run prob-mark --sweep --apply to write")
+        return 0
     new, msg = apply_status(lines, ref, None if status == "clear" else status, note)
     if new is None:
         print(f"prob-mark: {msg}", file=sys.stderr)

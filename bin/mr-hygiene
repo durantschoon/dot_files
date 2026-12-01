@@ -22,6 +22,9 @@ Usage:
   mr-hygiene --worktrees-only
   mr-hygiene --no-worktrees # Do not scan; still include the last report
 
+A non-quiet run also prints `prob-mark --sweep` (report-only: sessions that ran
+out of tokens and are not yet marked).
+
 Zero API tokens. Python 3 standard library only.
 """
 from __future__ import annotations
@@ -635,6 +638,21 @@ def get_unmanaged_agents() -> list[dict]:
     return []
 
 
+def prob_sweep_report() -> str:
+    """Report-only `prob-mark --sweep`: sessions that ran out of tokens but are not marked.
+
+    Never writes; run `prob-mark --sweep --apply` to mark them.  '' when none.
+    """
+    mark_bin = Path(__file__).parent / "prob-mark"
+    if not mark_bin.exists():
+        return ""
+    try:
+        res = subprocess.run([str(mark_bin), "--sweep"], capture_output=True, text=True, timeout=60)
+        return res.stdout.strip() if res.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
 def main():
     parser = argparse.ArgumentParser(description="Deterministic repository hygiene scanner.")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="SQLite database path")
@@ -751,6 +769,9 @@ def main():
         }, indent=2))
     elif not args.quiet:
         print_terminal_summary(repos, duration, args.verbose, unmanaged_agents, worktree_summary)
+        sweep_report = prob_sweep_report()
+        if sweep_report:
+            print("\nProblem-stack sessions that ran out of tokens:\n" + sweep_report)
 
 
 if __name__ == "__main__":
