@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Re-register agent jobs after a repository was renamed.  Dry run unless --apply.
+
+    agent-repo-rename OLD NEW                    # show what would change
+    agent-repo-rename OLD NEW --apply            # do it
+    agent-repo-rename OLD NEW --new-root PATH    # when the checkout did not keep its parent directory
+
+OLD and NEW are repo slugs as they appear in job labels, `local.job.OLD.<task>`
+(for example media-announce -> central-command).  For every registry entry
+`local.job.OLD.<task>.conf` in the agent registry (default
+${XDG_DATA_HOME:-~/.local/share}/agent-jobs) it writes `local.job.NEW.<task>.conf`
+with the old checkout path, the label, JOB_REPO and the tmux session name
+`OLD-<task>` rewritten to the new ones, moves a `.ended` marker along with it,
+and files the old conf under `.rename-backup-<stamp>/` instead of deleting it.
+
+Safety:
+  * A job whose tmux session `OLD-<task>` is live is SKIPPED: renaming the entry
+    would leave that session unknown to agent-status.  End the session (or let
+    it end), then run this again.  --include-live renames it anyway.
+  * Refuses to overwrite an existing `local.job.NEW.<task>.conf`, and refuses
+    when the new checkout directory does not exist.
+  * The new checkout defaults to the old one with its last path component
+    OLD replaced by NEW; give --new-root for any other layout.
+  * It edits the registry only.  macOS launchd plists (`local.job.OLD.*.plist`
+    in ~/Library/LaunchAgents) and a running session's own working directory
+    are not touched; the report lists the plists it finds.
+
+Test hooks (environment): AGENT_REPO_RENAME_LIVE (comma-separated live tmux
+session names, replacing `tmux list-sessions`).
+"""
+import argparse
+import difflib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+PREFIX = "local.job."
+
+
+def registry_dir(override):
+    if override:
+        return override
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "agent-jobs")
+
+
+def live_sessions():
+    override = os.environ.get("AGENT_REPO_RENAME_LIVE")
+    if override is not None:
+        return {name for name in override.split(",") if name}
+    try:
+        out = subprocess.run(["tmux", "list-sessions", "-F", "#{session_name}"], capture_output=True, text=True)
+    except OSError:
+        return set()
+    return set(out.stdout.split()) if out.returncode == 0 else set()
+
+
+def rewrite(text, old, new, task, old_root, new_root):
+    """The conf text with the old checkout, label, repo slug and session name replaced."""
+    text = text.replace(old_root, new_root)
+    text = text.replace("%s%s." % (PREFIX, old), "%s%s." % (PREFIX, new))
+    text = text.replace("JOB_REPO=%s" % old, "JOB_REPO=%s" % new)
+    session = re.escape("%s-%s" % (old, task))
+    return re.sub(r"(?<![\w./-])%s(?![\w.-])" % session, "%s-%s" % (new, task), text)
+
+
+def conf_root(text):
+    for line in text.splitlines():
+        if line.startswith("root="):
+            return line[len("root="):]
+    return None
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("old", help="old repo slug")
+    parser.add_argument("new", help="new repo slug")
+    parser.add_argument("--apply", action="store_true", help="make the changes (default: dry run)")
+    parser.add_argument("--new-root", help="the renamed checkout's path, when it is not the old path with OLD swapped for NEW")
+    parser.add_argument("--include-live", action="store_true", help="also rename jobs whose tmux session is live")
+    parser.add_argument("--registry", help="agent registry directory (default: ~/.local/share/agent-jobs)")
+    args = parser.parse_args(argv)
+    if args.old == args.new or not all(re.fullmatch(r"[\w.-]+", slug) for slug in (args.old, args.new)):
+        parser.error("OLD and NEW must be different repo slugs (letters, digits, . _ -)")
+
+    reg = registry_dir(args.registry)
+    pattern = re.compile(r"^%s%s\.(?P<task>[^/]+)\.conf$" % (re.escape(PREFIX), re.escape(args.old)))
+    jobs = sorted(name for name in os.listdir(reg) if pattern.match(name)) if os.path.isdir(reg) else []
+    if not jobs:
+        print("agent-repo-rename: no %s%s.*.conf in %s; nothing to do." % (PREFIX, args.old, reg))
+        return 0
+
+    live = live_sessions()
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = os.path.join(reg, ".rename-backup-" + stamp)
+    mode = "APPLY" if args.apply else "DRY RUN (add --apply to make these changes)"
+    print("agent-repo-rename %s -> %s in %s: %s\n" % (args.old, args.new, reg, mode))
+    moved = skipped = failed = 0
+
+    for name in jobs:
+        task = pattern.match(name).group("task")
+        old_path = os.path.join(reg, name)
+        new_name = "%s%s.%s.conf" % (PREFIX, args.new, task)
+        new_path = os.path.join(reg, new_name)
+        with open(old_path) as handle:
+            text = handle.read()
+        old_root = conf_root(text)
+        print("== %s -> %s" % (name, new_name))
+        if not old_root:
+            print("   SKIP: no root= line; not a conf this tool understands\n"); failed += 1; continue
+        new_root = args.new_root or (
+            os.path.join(os.path.dirname(old_root), args.new) if os.path.basename(old_root.rstrip("/")) == args.old else None)
+        if not new_root:
+            print("   SKIP: root %s does not end in %s; pass --new-root\n" % (old_root, args.old)); failed += 1; continue
+        if not os.path.isdir(new_root):
+            print("   SKIP: new checkout %s does not exist\n" % new_root); failed += 1; continue
+        if os.path.exists(new_path):
+            print("   SKIP: %s already exists; will not overwrite\n" % new_name); failed += 1; continue
+        if "%s-%s" % (args.old, task) in live and not args.include_live:
+            print("   SKIP: tmux session %s-%s is live; end it first (or --include-live)\n" % (args.old, task)); skipped += 1; continue
+
+        updated = rewrite(text, args.old, args.new, task, old_root, new_root)
+        for line in difflib.unified_diff(text.splitlines(), updated.splitlines(), "old", "new", lineterm="", n=0):
+            if not line.startswith(("---", "+++", "@@")):
+                print("   " + line[:240] + (" ..." if len(line) > 240 else ""))
+        leftovers = len(re.findall(r"(?<![\w-])%s(?![\w-])" % re.escape(args.old), updated))
+        if leftovers:
+            print("   WARNING: %d other mention(s) of %r remain in the new conf; review them" % (leftovers, args.old))
+        ended_old = os.path.join(reg, "%s%s.%s.ended" % (PREFIX, args.old, task))
+        ended_new = os.path.join(reg, "%s%s.%s.ended" % (PREFIX, args.new, task))
+        has_ended = os.path.exists(ended_old)
+        print("   write %s%s%s; back up %s" % (new_name, ", move .ended" if has_ended else "", "", name))
+        if args.apply:
+            os.makedirs(backup, exist_ok=True)
+            with open(new_path, "w") as handle:
+                handle.write(updated)
+            shutil.copystat(old_path, new_path)
+            shutil.move(old_path, os.path.join(backup, name))
+            if has_ended:
+                os.rename(ended_old, ended_new)
+        moved += 1
+        print()
+
+    plists = os.path.expanduser("~/Library/LaunchAgents")
+    stale = sorted(n for n in os.listdir(plists) if n.startswith("%s%s." % (PREFIX, args.old))) if os.path.isdir(plists) else []
+    if stale:
+        print("launchd plists still named for %s (not touched; re-create them with launchd-run/agent-run): %s" % (
+            args.old, ", ".join(stale)))
+    print("%s: %d renamed, %d skipped (live), %d refused%s" % (
+        "applied" if args.apply else "would rename", moved, skipped, failed,
+        "; old confs are in " + backup if args.apply and moved else ""))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
