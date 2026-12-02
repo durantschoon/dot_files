@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""List what each LaunchAgent will start at login, read-only.
+
+    launchd-login-ls             # every local.job.* agent, all repos
+    launchd-login-ls --no-state  # skip the launchctl and mr-agents lookups
+
+Columns: LABEL, ENGINE, CHECKOUT, RESUME (how the login command resumes the
+conversation), LOGIN (will it start: yes, or ended when the user quit the
+agent cleanly), UP (is its tmux session or launchd job loaded now), PAUSED (the
+mr-agents Org table; the login command does NOT read it, only agent-relaunch
+does), and SHARED when several login agents would resume the newest
+conversation of one checkout (`--continue` takes the same one for all of them).
+
+Never starts, stops, loads or edits anything.  Companion to launchd-ls in
+.jobs.zsh, which lists one repo's agents only.
+
+Test hooks (environment): LAUNCHD_LOGIN_LS_DIR (the LaunchAgents directory),
+LAUNCHD_LOGIN_LS_PAUSED (comma-separated paused sessions, replacing the
+mr-agents lookup), LAUNCHD_LOGIN_LS_LOADED (comma-separated loaded labels,
+replacing launchctl).
+"""
+import glob
+import os
+import plistlib
+import re
+import subprocess
+import sys
+from collections import defaultdict
+
+PREFIX = "local.job."
+
+
+def launch_agents_dir():
+    return os.environ.get("LAUNCHD_LOGIN_LS_DIR") or os.path.expanduser("~/Library/LaunchAgents")
+
+
+def parse_plist(path):
+    """One row from a plist: the facts the login command bakes in."""
+    with open(path, "rb") as handle:
+        data = plistlib.load(handle)
+    command = " ".join(str(arg) for arg in data.get("ProgramArguments", []))
+    engine = re.search(r"JOB_AGENT_ENGINE=(\w+)", command)
+    session = re.search(r"new-session -d -s '([^']+)'", command)
+    ended = re.search(r"\[ -e '([^']+\.ended)' \]", command)
+    pinned = re.search(r"'--resume'\\'' '\\''([0-9a-f-]{8,})", command)
+    if "'--continue'" in command:
+        resume = "continue"
+    elif pinned:
+        resume = "pinned " + pinned.group(1)[:8]
+    elif engine:
+        resume = "own"
+    else:
+        resume = "-"
+    return {
+        "label": data.get("Label", os.path.basename(path)[:-len(".plist")]),
+        "engine": engine.group(1) if engine else "-",
+        "checkout": data.get("WorkingDirectory", "-"),
+        "session": session.group(1) if session else None,
+        "resume": resume,
+        "run_at_load": bool(data.get("RunAtLoad")),
+        "ended_file": ended.group(1) if ended else None,
+    }
+
+
+def paused_sessions():
+    override = os.environ.get("LAUNCHD_LOGIN_LS_PAUSED")
+    if override is not None:
+        return {name for name in override.split(",") if name}
+    helper = os.path.join(os.path.dirname(os.path.realpath(__file__)), "mr-agents")
+    try:
+        out = subprocess.run([sys.executable, helper, "--paused"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return set(out.stdout.split()) if out.returncode == 0 else None
+
+
+def loaded_labels(labels):
+    override = os.environ.get("LAUNCHD_LOGIN_LS_LOADED")
+    if override is not None:
+        return {name for name in override.split(",") if name}
+    domain = "gui/%d" % os.getuid()
+    return {
+        label for label in labels
+        if subprocess.run(["launchctl", "print", "%s/%s" % (domain, label)],
+                          capture_output=True).returncode == 0
+    }
+
+
+def tmux_sessions():
+    try:
+        out = subprocess.run(["tmux", "list-sessions", "-F", "#{session_name}"], capture_output=True, text=True)
+    except OSError:
+        return set()
+    return set(out.stdout.split()) if out.returncode == 0 else set()
+
+
+def main(argv):
+    if any(arg in ("-h", "--help") for arg in argv):
+        print(__doc__.strip())
+        return 0
+    with_state = "--no-state" not in argv
+    paths = sorted(glob.glob(os.path.join(launch_agents_dir(), PREFIX + "*.plist")))
+    rows = [parse_plist(path) for path in paths]
+    paused = paused_sessions() if with_state else None
+    loaded = loaded_labels([row["label"] for row in rows]) if with_state else None
+    sessions = tmux_sessions() if with_state else None
+
+    for row in rows:
+        ended = bool(row["ended_file"]) and os.path.exists(row["ended_file"])
+        row["login"] = "ended" if ended else ("yes" if row["run_at_load"] else "no")
+        row["up"] = "?" if sessions is None else ("up" if row["session"] in sessions else "down")
+        row["paused"] = "?" if paused is None else ("PAUSED" if row["session"] in paused else "-")
+        row["loaded"] = "?" if loaded is None else ("loaded" if row["label"] in loaded else "unloaded")
+
+    # Several agents resuming "the newest conversation" of one checkout all land on the same one.
+    groups = defaultdict(list)
+    for row in rows:
+        if row["login"] == "yes" and row["resume"] == "continue":
+            groups[(row["checkout"], row["engine"])].append(row)
+    shared = {id(row) for members in groups.values() if len(members) > 1 for row in members}
+
+    header = ("LABEL", "ENGINE", "RESUME", "LOGIN", "UP", "PAUSED", "LOADED", "SHARED", "CHECKOUT")
+    table = [header] + [
+        (row["label"][len(PREFIX):] if row["label"].startswith(PREFIX) else row["label"], row["engine"],
+         row["resume"], row["login"], row["up"], row["paused"], row["loaded"],
+         "SHARED" if id(row) in shared else "-", row["checkout"].replace(os.path.expanduser("~"), "~"))
+        for row in rows
+    ]
+    widths = [max(len(line[i]) for line in table) for i in range(len(header))]
+    for line in table:
+        print("  ".join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip())
+
+    print()
+    print("%d agents, %d start at login; %d share a checkout's newest conversation." % (
+        len(rows), sum(1 for row in rows if row["login"] == "yes"), len(shared)))
+    for (checkout, engine), members in sorted(groups.items()):
+        if len(members) > 1:
+            print("  SHARED %s (%s): %s" % (checkout.replace(os.path.expanduser("~"), "~"), engine,
+                                           ", ".join(row["label"][len(PREFIX):] for row in members)))
+    if any(row["paused"] == "PAUSED" and row["login"] == "yes" for row in rows):
+        print("  PAUSED agents that still start at login (the login command does not read PAUSED): " + ", ".join(
+            row["label"][len(PREFIX):] for row in rows if row["paused"] == "PAUSED" and row["login"] == "yes"))
+    if paused is None and with_state:
+        print("  PAUSED unknown: bin/mr-agents --paused failed.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

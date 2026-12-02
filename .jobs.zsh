@@ -2414,6 +2414,17 @@ launchd-ls() {
   local l; for l in $(_launchd_repo_labels); do printf '%-48s %s\n' "$l" "$(_launchd_state "$l")"; done
 }
 
+# launchd-login-ls: what EVERY local.job.* agent (all repos) will start at login:
+# engine, checkout, resume mode, up/down, PAUSED, and a SHARED flag where several
+# `--continue` agents would resume one checkout's newest conversation. Read-only;
+# the work is in bin/launchd-login-ls (next to this file, else ~/dot_files).
+launchd-login-ls() {
+  _launchd_guard || return
+  local helper="${${(%):-%x}:A:h}/bin/launchd-login-ls"
+  [[ -x $helper ]] || helper="$HOME/dot_files/bin/launchd-login-ls"
+  python3 "$helper" "$@"
+}
+
 # launchd-status [TASK]
 launchd-status() {
   _launchd_guard || return
