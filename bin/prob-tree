@@ -212,8 +212,9 @@ def list_worktrees(central, stack_files):
     repos = {central}
     for sf in stack_files:
         text = open(sf, encoding="utf-8").read()
-        for m in re.finditer(r"^- (?:Repo/cwd|cwd):\s*(/\S+)", text, re.M):
-            repos.add(m.group(1).rstrip(",;."))
+        # Entries write paths as `~/Repos/...` or `/Users/...`; accept both.
+        for m in re.finditer(r"^- (?:Repo/cwd|cwd):\s*((?:~|/)\S*)", text, re.M):
+            repos.add(os.path.expanduser(m.group(1).rstrip(",;.")))
     script = os.path.join(HOME, "dot_files", "bin", "worktree_hygiene.py")
     found, seen = [], set()
     for repo in sorted(r for r in repos if os.path.isdir(os.path.join(r, ".git")) or os.path.isfile(os.path.join(r, ".git"))):
