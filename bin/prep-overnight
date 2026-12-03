@@ -1,0 +1,66 @@
+#!/bin/sh
+# bin/prep-overnight -- renew this machine's GPG signing-key passphrase cache
+# right before an unattended night, so agents' commits keep signing.
+#
+# gpg-agent caches a passphrase for default-cache-ttl since LAST USE and for
+# max-cache-ttl since it was TYPED (gnupg/gpg-agent.mac.conf: 16 h and 24 h).
+# Commits refresh the first clock, never the second, so a passphrase typed in
+# the morning dies in the small hours and the next executor commit opens a
+# pinentry-mac dialog nobody answers until breakfast. Clearing the one cache
+# entry and signing once restarts both clocks from now.
+#
+#   prep-overnight           clear, re-prompt once, verify, print the expiry
+#   prep-overnight --check   report only: key, keygrip, cached?, TTLs; no prompt
+#
+# Only this machine's signing subkey (machines.toml) is touched: ssh keys and
+# the other machines' subkeys the hub agent holds stay cached.
+set -eu
+
+mode=${1:-renew}
+case "$mode" in
+    renew|--check) ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "usage: prep-overnight [--check]" >&2; exit 2 ;;
+esac
+
+fail() { echo "prep-overnight: $*" >&2; exit 1; }
+
+dotfiles=$(cd "$(dirname "$0")/.." && pwd)
+inventory=$dotfiles/machines.toml
+host=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
+
+fpr=$(awk -v host="$host" '
+    /^\[machines\./ { in_host = ($0 == "[machines." host "]") }
+    in_host && /^signing_subkey *= *"/ { split($0, p, "\""); print p[2]; exit }' "$inventory")
+[ -n "$fpr" ] || fail "no signing_subkey for $host in $inventory"
+
+grip=$(gpg --with-colons --with-keygrip -K 2>/dev/null | awk -F: -v want="$fpr" '
+    $1 == "fpr" { fpr = $10 }
+    $1 == "grp" && fpr == want { print $10; exit }')
+[ -n "$grip" ] || fail "subkey $fpr is not in this keyring (gpg -K)"
+
+cached_state() {
+    gpg-connect-agent "keyinfo $grip" /bye 2>/dev/null \
+        | awk '$2 == "KEYINFO" { print ($7 == "1" ? "yes" : "no") }'
+}
+
+conf=$HOME/.gnupg/gpg-agent.conf
+ttl_idle=$(awk '$1 == "default-cache-ttl" { print $2 }' "$conf" 2>/dev/null)
+ttl_max=$(awk '$1 == "max-cache-ttl" { print $2 }' "$conf" 2>/dev/null)
+: "${ttl_idle:=600}" "${ttl_max:=7200}"
+
+echo "signing subkey   $fpr  ($host)"
+echo "keygrip          $grip"
+echo "cached now       $(cached_state)"
+echo "cache ttl        idle $((ttl_idle / 3600)) h, hard cap $((ttl_max / 3600)) h after the passphrase is typed"
+
+[ "$mode" = "--check" ] && exit 0
+
+gpg-connect-agent "clear_passphrase --mode=normal $grip" /bye >/dev/null
+echo "cleared the cache entry; signing once so you type the passphrase now (pinentry dialog) ..."
+echo prep-overnight | gpg -u "$fpr!" --clearsign -o /dev/null 2>/dev/null \
+    || fail "signing failed; the cache is now EMPTY (rerun, or make check-gpg)"
+[ "$(cached_state)" = "yes" ] || fail "signed, but the agent reports no cache entry; check gpg-agent.conf"
+
+expiry=$(date -v+"${ttl_max}"S '+%a %H:%M' 2>/dev/null || date -d "+${ttl_max} seconds" '+%a %H:%M')
+echo "ok: commits sign without a prompt until $expiry (hard cap), provided one happens every $((ttl_idle / 3600)) h"

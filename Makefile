@@ -321,6 +321,7 @@ help-text:
 	@echo "  make gpg-spoke-copy - Enroll this machine via the hub in machines.toml (HUB=name override)"
 	@echo "  make gpg-hub-teardown - Remove staged secret-subkey exports on the hub"
 	@echo "  make check-gpg     - Check commit signing end to end: gpg, secret key, pinentry, git config"
+	@echo "  make prep-overnight - Renew the signing passphrase cache before an unattended night (one pinentry prompt)"
 	@echo "                       (not part of 'make check': may prompt for the passphrase)"
 	@echo "  make check-gpg-tests - Run the bin/check-gpg smoke test (stub gpg, fake HOME; never signs)"
 	@echo "  make check-gpg-enrollment-tests - Run the gpg-hub enrollment, bin/gpg-key-owner and tests/gpg/pinentry-label.sh tests (no real keyring)"
@@ -1377,6 +1378,9 @@ check-gpg-enrollment-tests:
 # Deliberately NOT a prerequisite of `check': step 6 can prompt, and the
 # answer depends on this machine's keyring rather than on the repo.
 .PHONY: check-gpg check-gpg-tests
+prep-overnight:
+	@bin/prep-overnight
+
 check-gpg:
 	@OS="$(os)" OS_MAC="$(OS_MAC)" FLAVOR="$(flavor)" FLAVOR_TERMUX="$(FLAVOR_TERMUX)" DOTFILES="$(CURDIR)" "$(CURDIR)/bin/check-gpg"
 
