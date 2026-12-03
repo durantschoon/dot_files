@@ -129,6 +129,58 @@ agent-relaunch codex --all
             self.assertIn("recovery blocked", result.stderr)
             self.assertNotIn("kickstarting", result.stderr)
 
+    def login_gate(self, env_org, task, live="", pinned=False):
+        """Exit status of `agent-relaunch claude --check TASK` for two agents (a older, b newer)
+        sharing one checkout, with every function that would touch launchd or tmux stubbed."""
+        script = f'''source "$1/.jobs.zsh"
+source "$1/.agent-jobs.zsh"
+_agent_job_guard() {{ return 0; }}
+_agent_engine_check() {{ return 0; }}
+_agent_job_check_owner() {{ return 0; }}
+launchd-label() {{ print local.job.$1; }}
+_agent_job_labels() {{ print local.job.a; print local.job.b; }}
+_agent_agent_session() {{ print repo-${{1##*.}}; }}
+_agent_agent_engine() {{ print claude; }}
+_agent_agent_wd() {{ print /tmp/repo; }}
+_agent_agent_conversation() {{ return {0 if pinned else 1}; }}
+_agent_agent_at() {{ [[ $2 == a ]] && print 2026-12-01T10:00:00 || print 2026-12-02T10:00:00; }}
+_agent_ended_at() {{ return 1; }}
+agent-status() {{ return 0; }}
+tmux() {{ [[ "$1 $3" == "has-session =repo-{live}" && -n "{live}" ]]; }}
+agent-relaunch claude --check {task}
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / "agents.org"
+            module.refresh(file, [record(session="repo-a", task="a", desired_state=env_org.get("a", "ACTIVE")),
+                                  record(session="repo-b", task="b", desired_state=env_org.get("b", "ACTIVE"))], "")
+            env = dict(os.environ, MR_AGENTS_FILE=str(file))
+            return subprocess.run(["zsh", "-f", "-c", script, "test", str(ROOT)],
+                                  env=env, text=True, capture_output=True)
+
+    def test_login_gate_lets_one_agent_per_checkout_start(self):
+        # Both missing: only the one whose record is newest may start, and the loser says why.
+        self.assertEqual(self.login_gate({}, "b").returncode, 0)
+        loser = self.login_gate({}, "a")
+        self.assertEqual(loser.returncode, 1)
+        self.assertIn("shares the checkout", loser.stderr)
+        # A live session in the checkout holds it against its missing sibling, and needs no answer itself.
+        self.assertEqual(self.login_gate({}, "a", live="repo-b").returncode, 1)
+        self.assertEqual(self.login_gate({}, "b", live="repo-b").returncode, 0)
+        # Agents pinned to a conversation by id do not compete.
+        self.assertEqual(self.login_gate({}, "a", pinned=True).returncode, 0)
+        self.assertEqual(self.login_gate({}, "b", pinned=True).returncode, 0)
+
+    def test_login_gate_honours_pause_and_unreadable_controls(self):
+        paused = self.login_gate({"b": "PAUSED"}, "b")
+        self.assertEqual(paused.returncode, 1)
+        self.assertIn("PAUSED", paused.stderr)
+        # A paused newer sibling drops out of the ranking, so the older one may start.
+        self.assertEqual(self.login_gate({"b": "PAUSED"}, "a").returncode, 0)
+        # Controls that cannot be read leave the agent down rather than guessing.
+        broken = self.login_gate({"b": "BROKEN"}, "b")
+        self.assertEqual(broken.returncode, 1)
+        self.assertIn("recovery blocked", broken.stderr)
+
     def test_active_pause_check_exit_codes_and_org_escaping(self):
         with tempfile.TemporaryDirectory() as temp:
             file = Path(temp) / "agents.org"

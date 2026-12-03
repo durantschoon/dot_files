@@ -1,0 +1,20 @@
+#!/bin/zsh
+# agent-login-check ENGINE TASK
+#
+# The gate every agent's login command runs before it starts a session.
+# Exit 0: start it. Exit 1: leave it down, the reason is on stderr.
+#
+# It asks `agent-relaunch ENGINE --check TASK`, so the login pass obeys the
+# rules the typed command does: PAUSED in the mr-agents Org table, a clean
+# quit, and one resumed conversation per checkout. launchd hands a login
+# command a bare shell, so the job functions are sourced here. Run from the
+# agent's WorkingDirectory (launchd does) because the task names its checkout.
+#
+# Only a clean "yes" starts a session. A checker that cannot run, such as a
+# missing mr-agents or an unreadable Org table, leaves the agent down; the
+# user brings it back with `agent-relaunch ENGINE TASK`.
+emulate -L zsh
+here=${${(%):-%x}:A:h:h}
+[[ $# -eq 2 ]] || { print -u2 "usage: agent-login-check ENGINE TASK"; exit 64 }
+source "$here/.jobs.zsh" && source "$here/.agent-jobs.zsh" || { print -u2 "agent-login-check: cannot load the job functions from $here"; exit 2 }
+agent-relaunch "$1" --check "$2"

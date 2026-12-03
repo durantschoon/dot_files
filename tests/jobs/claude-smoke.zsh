@@ -660,6 +660,15 @@ if (( HAS_LAUNCHD )); then
   for t in t2 sx ax t3; do
     launchctl bootout "gui/$(id -u)/local.job.$JOB_LAUNCHD_SLUG.$t" >/dev/null 2>&1
   done
+  # bootout returns while a login gate (agent-login-check, about a second) may
+  # still be running; the label stays loaded until it exits, and the pop below
+  # would refuse it as "loaded without a readable plist". Bounded wait.
+  for t in t2 sx ax t3; do
+    for i in {1..20}; do
+      launchctl print "gui/$(id -u)/local.job.$JOB_LAUNCHD_SLUG.$t" >/dev/null 2>&1 || break
+      sleep 0.5
+    done
+  done
 fi
 : > "$ARGV_FILE"; : > "$BASE/codex-argv.txt"; : > "$BASE/agy-argv.txt"
 export HOME=$HOME2 XDG_DATA_HOME=$HOME2/.local/share

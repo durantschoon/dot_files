@@ -7,8 +7,8 @@
 Columns: LABEL, ENGINE, CHECKOUT, RESUME (how the login command resumes the
 conversation), LOGIN (will it start: yes, or ended when the user quit the
 agent cleanly), UP (is its tmux session or launchd job loaded now), PAUSED (the
-mr-agents Org table; the login command does NOT read it, only agent-relaunch
-does), and SHARED when several login agents would resume the newest
+mr-agents Org table; agents registered since agent-login-check also honour it
+at login, older plists do not until they are re-registered), and SHARED when several login agents would resume the newest
 conversation of one checkout (`--continue` takes the same one for all of them).
 
 Never starts, stops, loads or edits anything.  Companion to launchd-ls in

@@ -128,11 +128,15 @@ _agent_wrap_cmd() {
   print -r -- "$2; rc=\$?; [ \"\$rc\" -eq 0 ] && [ ! -e ${(qq)flag} ] && date '+%Y-%m-%dT%H:%M:%S%z' > ${(qq)marker}; exit \"\$rc\""
 }
 
-# _agent_relaunch_guard LABEL: the prefix every stored relaunch command starts
-# with, so the login relaunch (launchd runs it with no shell of ours) leaves an
-# agent the user ended alone.
+# _agent_relaunch_guard LABEL ENGINE TASK: the prefix every stored relaunch
+# command starts with. The login relaunch runs with no shell of ours, so the
+# prefix makes it (1) reach the same tmux server, (2) leave an agent the user
+# ended alone, and (3) ask agent-login-check, which applies PAUSED and the
+# one-conversation-per-checkout rule that agent-relaunch applies.
 _agent_relaunch_guard() {
-  print -r -- "[ -e ${(qq)$(_agent_ended_file "$1")} ] && exit 0; "
+  local tmpdir="" checker="${_AGENT_JOBS_FILE:h}/bin/agent-login-check"
+  [[ -n $TMUX_TMPDIR ]] && tmpdir="export TMUX_TMPDIR=${(qq)TMUX_TMPDIR}; "
+  print -r -- "${tmpdir}[ -e ${(qq)$(_agent_ended_file "$1")} ] && exit 0; ${(qq)checker} ${(qq)2} ${(qq)3} || exit 0; "
 }
 
 _agent_conf_get() {
@@ -279,8 +283,7 @@ agent-run() {
   resume=$(_agent_wrap_cmd "$label" "$resume")
   # Persist ownership in the registry as well as the live tmux session.
   # The fixed marker also works on tmux versions without new-session -e.
-  local envp="export JOB_AGENT_ENGINE=$engine; $(_agent_relaunch_guard "$label")"
-  [[ -n $TMUX_TMPDIR ]] && envp+="export TMUX_TMPDIR=${(qq)TMUX_TMPDIR}; "
+  local envp="export JOB_AGENT_ENGINE=$engine; $(_agent_relaunch_guard "$label" "$engine" "$task")"
   local tmuxq=${(qq)tmux_bin}
   local relaunch="${envp}${tmuxq} has-session -t ${(qq):-=$name} 2>/dev/null || $tmuxq new-session -d -s ${(qq)name} -n ${(qq)engine} -c ${(qq)root} ${cenvq}${(qq)resume}; $tmuxq set-option -t ${(qq)name} @agent-job-engine ${(qq)engine}"
   [[ $engine == agy ]] && relaunch+="; $tmuxq set-option -t ${(qq)name} mouse on"
@@ -708,10 +711,15 @@ agent-relaunch() {
   local engine=$1
   _agent_engine_check "$engine" || return
   shift
-  local usage="usage: agent-relaunch ENGINE [--all|TASK]"
-  local want=""
+  local usage="usage: agent-relaunch ENGINE [--all|TASK|--check TASK]"
+  local want="" check=""
   case ${1-} in
     ""|--all|-a) ;;
+    --check) check=1; shift
+             [[ -n ${1-} ]] || { print -u2 "$usage"; return 64 }
+             want=$(launchd-label "$1") || return
+             _agent_job_check_owner "$engine" "$1" || return
+             set -- "$1" ;;
     -*) print -u2 "agent-relaunch: unknown option '$1'"; print -u2 "$usage"; return 64 ;;
     *)  want=$(launchd-label "$1") || return
         _agent_job_check_owner "$engine" "$1" || return ;;
@@ -745,12 +753,20 @@ agent-relaunch() {
   done
 
   # Only now does a named TASK narrow things down.
-  if [[ -n $want ]]; then
+  if [[ -n $want && -z $check ]]; then
     live=(${(M)live:#$want})
     missing=(${(M)missing:#$want})
   fi
+  # --check is the login gate: the stored relaunch command asks it whether this
+  # one agent may start, and it must see its siblings to answer. A session that
+  # is already up needs no answer.
+  if [[ -n $check ]]; then
+    (( ${live[(Ie)$want]} )) && return 0
+    (( ${missing[(Ie)$want]} )) || return 0   # not an agent-run agent
+  fi
 
   if (( ! $#live && ! $#missing )); then
+    [[ -n $check ]] && return 0   # not a registered agent: nothing to gate
     if [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )); then
       print -u2 "agent-relaunch: no loaded $engine agents${want:+ for $want}"
     else
@@ -758,12 +774,14 @@ agent-relaunch() {
     fi
     return 1
   fi
-  for label in "${live[@]}"; do
-    print -u2 "agent-relaunch: $nameof[$label] is already up -- leaving it alone"
-  done
-  if (( ! $#missing )); then
-    print -u2 "agent-relaunch: nothing to relaunch"
-    return 0
+  if [[ -z $check ]]; then
+    for label in "${live[@]}"; do
+      print -u2 "agent-relaunch: $nameof[$label] is already up -- leaving it alone"
+    done
+    if (( ! $#missing )); then
+      print -u2 "agent-relaunch: nothing to relaunch"
+      return 0
+    fi
   fi
 
   # One per checkout, and none where a live session already holds it. The
@@ -778,7 +796,7 @@ agent-relaunch() {
   for label in "${missing[@]}"; do
     # Ended cleanly: the user quit it. Naming the task overrides that.
     if ended_at=$(_agent_ended_at "$label"); then
-      if [[ -n $want ]]; then
+      if [[ -n $want && -z $check ]]; then
         command rm -f -- "$(_agent_ended_file "$label")"
       else
         skip_label+=("$label")
@@ -861,6 +879,11 @@ agent-relaunch() {
     print -u2 "agent-relaunch: SKIPPED $label ($nameof[$label]) -- $skip_why[i]$tail"
   done
 
+  if [[ -n $check ]]; then
+    local c
+    for c in "${chosen[@]}"; do [[ $c == $want ]] && return 0; done
+    return 1    # the reason was printed above, with the SKIPPED line
+  fi
   local -a kicked
   if (( ! ${#chosen} )); then
     print -u2 "agent-relaunch: nothing kicked -- every missing session was skipped"
@@ -1828,8 +1851,7 @@ agent-adopt() {
 
   # The same resume-by-id command is what recovery runs, so a relaunch returns
   # to this conversation rather than to whichever one is newest.
-  local envp="export JOB_AGENT_ENGINE=$engine; $(_agent_relaunch_guard "$label")"
-  [[ -n $TMUX_TMPDIR ]] && envp+="export TMUX_TMPDIR=${(qq)TMUX_TMPDIR}; "
+  local envp="export JOB_AGENT_ENGINE=$engine; $(_agent_relaunch_guard "$label" "$engine" "$task")"
   local tmuxq=${(qq)tmux_bin}
   local relaunch="${envp}${tmuxq} has-session -t ${(qq):-=$name} 2>/dev/null || $tmuxq new-session -d -s ${(qq)name} -n ${(qq)engine} -c ${(qq)root} ${cenvq}${(qq)quoted_cmd}; $tmuxq set-option -t ${(qq)name} @agent-job-engine ${(qq)engine}"
   [[ $engine == agy ]] && relaunch+="; $tmuxq set-option -t ${(qq)name} mouse on"
