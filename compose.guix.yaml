@@ -48,6 +48,8 @@ services:
       - ~/lim_docs:/root/lim_docs
       # Envelope agent signing keys ($ENVELOPE_VAULT_DIR), one set for both sides.
       - ~/.envelope_vault:/root/.envelope_vault
+      # The ProtonEra Obsidian vault (Obsidian Sync on the Mac), for agents here.
+      - ~/Obsidian/ProtonEra:/root/Obsidian/ProtonEra
 volumes:
   guix-store:
     external: true
