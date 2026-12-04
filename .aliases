@@ -574,9 +574,6 @@ if [[ "$(uname)" == "Darwin" ]]; then
 '
     }
 
-    # espanso, mimic linux location, so we can access $XDG_CONFIG_HOME/espanso
-    # X Desktop Group
-    export XDG_CONFIG_HOME=$HOME/Library/Application\ Support/
 
 elif [[ "$(uname)" == "Linux" ]]; then
     # Linux-specific aliases
