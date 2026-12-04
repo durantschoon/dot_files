@@ -14,10 +14,21 @@ log() {
 # demand. Reading the file is what triggers materialization, so retry a few
 # times to give the download a chance to complete before giving up. Returns
 # non-zero (and echoes nothing) if the file is still empty after retries.
+#
+# When cat itself fails, the reason is left in READ_ERROR and retrying stops:
+# a permission denial does not clear by waiting. Under launchd the most likely
+# one is "Operation not permitted", macOS privacy (TCC) refusing the agent's
+# bash access to ~/ProtonDrive. That once hid behind the "empty or dataless"
+# message for days (2026-12-03 to 12-04) because stderr went to /dev/null.
+READ_ERROR=""
 read_hydrated() {
     local file="$1" content i
+    READ_ERROR=""
     for i in 1 2 3 4 5; do
-        content="$(cat "$file" 2>/dev/null)"
+        if ! content="$(cat "$file" 2>&1)"; then
+            READ_ERROR="$content"
+            return 1
+        fi
         if [[ -n "$content" ]]; then
             printf '%s' "$content"
             return 0
@@ -115,7 +126,17 @@ if ! pgrep -x espanso >/dev/null 2>&1; then
     # Force-hydrate the config before trusting the readiness check: a dataless
     # Proton placeholder reads as empty and would otherwise block startup forever.
     if ! read_hydrated "$config_link_base" >/dev/null; then
-        log "Config link base.yml not ready yet (empty or dataless placeholder)"
+        if [[ -n "$READ_ERROR" ]]; then
+            log "ERROR: cannot read $config_link_base: $READ_ERROR"
+            case "$READ_ERROR" in
+                *"Operation not permitted"*)
+                    log "  macOS privacy (TCC) is denying this agent's bash access to the Proton Drive folder."
+                    log "  Start Espanso by hand with: open -a Espanso. To fix it for good, grant Full Disk"
+                    log "  Access to /bin/bash in System Settings > Privacy & Security." ;;
+            esac
+        else
+            log "Config link base.yml not ready yet (empty or dataless placeholder)"
+        fi
         exit 0
     fi
 
