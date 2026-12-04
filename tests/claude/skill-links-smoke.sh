@@ -41,6 +41,16 @@ assert_link_target "$home1/.claude/skills/log-friction" "$repo/claude/skills/log
 test ! -e "$home1/.claude/skills/README.md" || fail "README.md should not be linked"
 test ! -L "$home1/.claude/skills" || fail "~/.claude/skills must stay a real directory"
 
+# 1b. skills/ in dot_files itself is linked too; claude/skills wins a collision
+mkdir -p "$repo/skills/herdr-notify" "$repo/skills/prob-tree"
+echo '# herdr-notify' > "$repo/skills/herdr-notify/SKILL.md"
+echo '# shadowed' > "$repo/skills/prob-tree/SKILL.md"
+home1b="$tmp/home1b"
+HOME="$home1b" "$script" "$repo" < /dev/null || fail "skills/ run failed"
+assert_link_target "$home1b/.claude/skills/herdr-notify" "$repo/skills/herdr-notify"
+assert_link_target "$home1b/.claude/skills/prob-tree" "$repo/claude/skills/prob-tree"
+rm -rf "$repo/skills"
+
 # 2. Idempotent re-run
 HOME="$home1" "$script" "$repo" < /dev/null || fail "idempotent re-run failed"
 

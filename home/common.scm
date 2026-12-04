@@ -137,11 +137,24 @@
   (string-append (dirname (or (current-filename) "home/common.scm"))
                  "/../claude/skills"))
 
+;; Skills that live in dot_files itself rather than in the claude/ submodule
+;; (herdr-notify): the scan above never saw them, so they reached only the
+;; machine where someone had linked them by hand.  claude/skills wins on any
+;; name collision, as gemini/skills does below.
+(define %dotfiles-skills-directory
+  (string-append (dirname (or (current-filename) "home/common.scm"))
+                 "/../skills"))
+
 (define %claude-skill-entries
-  (scan-skill-entries %claude-skills-directory
-                      ".claude/skills"
-                      "claude-skill"
-                      '()))
+  (append
+   (scan-skill-entries %claude-skills-directory
+                       ".claude/skills"
+                       "claude-skill"
+                       '())
+   (scan-skill-entries %dotfiles-skills-directory
+                       ".claude/skills"
+                       "dotfiles-skill"
+                       (skill-directory-names %claude-skills-directory))))
 
 ;; One home-files entry per skill directory under gemini/skills, plus the
 ;; shared skills under claude/skills (with gemini/skills winning on any name

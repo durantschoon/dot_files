@@ -22,13 +22,22 @@ fi
 
 mkdir -p "$skills_dst"
 
-for skill_dir in "$dotfiles_dir/claude/skills"/*; do
-    [ -d "$skill_dir" ] || continue
-    skill_name=$(basename "$skill_dir")
-    dst="$skills_dst/$skill_name"
-    if [ -d "$dst" ] && [ ! -L "$dst" ]; then
-        echo "NOTE: ~/.claude/skills/$skill_name is a directory, not a symlink; leaving it alone."
-        continue
-    fi
-    "$link_dotfile" "$skill_dir" "$dst"
+# claude/skills (the submodule) first, then skills/ in dot_files itself
+# (herdr-notify); a name present in both is linked from claude/skills only.
+for skills_src in "$dotfiles_dir/claude/skills" "$dotfiles_dir/skills"; do
+    [ -d "$skills_src" ] || continue
+    for skill_dir in "$skills_src"/*; do
+        [ -d "$skill_dir" ] || continue
+        skill_name=$(basename "$skill_dir")
+        dst="$skills_dst/$skill_name"
+        if [ -d "$dst" ] && [ ! -L "$dst" ]; then
+            echo "NOTE: ~/.claude/skills/$skill_name is a directory, not a symlink; leaving it alone."
+            continue
+        fi
+        if [ "$skills_src" != "$dotfiles_dir/claude/skills" ] &&
+           [ -d "$dotfiles_dir/claude/skills/$skill_name" ]; then
+            continue
+        fi
+        "$link_dotfile" "$skill_dir" "$dst"
+    done
 done
