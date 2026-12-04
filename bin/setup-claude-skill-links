@@ -1,0 +1,34 @@
+#!/bin/sh
+# Link every shared skill under claude/skills into ~/.claude/skills for native
+# (non-Guix) hosts, one symlink per skill directory.  Guix Home does the same
+# at activation (home/common.scm); before this script, native hosts only had
+# the links someone made by hand, so new skills such as prob-push never showed
+# up in Claude Code and had to be read off disk instead.
+#
+# ~/.claude/skills stays a real directory: Claude Code writes its own entries
+# there (synced/), and a skill installed some other way as a real directory is
+# left alone with a NOTE rather than replaced.
+set -eu
+
+script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+link_dotfile="$script_dir/link-dotfile"
+dotfiles_dir="${1:-$(CDPATH='' cd -- "$script_dir/.." && pwd)}"
+skills_dst="$HOME/.claude/skills"
+
+if [ ! -d "$dotfiles_dir/claude/skills" ]; then
+    echo "NOTE: claude/skills not found (run 'git submodule update --init claude' to include shared Claude skills)"
+    exit 0
+fi
+
+mkdir -p "$skills_dst"
+
+for skill_dir in "$dotfiles_dir/claude/skills"/*; do
+    [ -d "$skill_dir" ] || continue
+    skill_name=$(basename "$skill_dir")
+    dst="$skills_dst/$skill_name"
+    if [ -d "$dst" ] && [ ! -L "$dst" ]; then
+        echo "NOTE: ~/.claude/skills/$skill_name is a directory, not a symlink; leaving it alone."
+        continue
+    fi
+    "$link_dotfile" "$skill_dir" "$dst"
+done
