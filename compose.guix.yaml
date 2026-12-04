@@ -50,6 +50,9 @@ services:
       - ~/.envelope_vault:/root/.envelope_vault
       # The ProtonEra Obsidian vault (Obsidian Sync on the Mac), for agents here.
       - ~/Obsidian/ProtonEra:/root/Obsidian/ProtonEra
+      # ProtonEra mind maps (Proton Drive on the Mac; also target of the
+      # ProtonMetaMap.mm symlink inside ~/Obsidian/ProtonEra).
+      - ~/MindMaps/proton_era:/root/MindMaps/proton_era
 volumes:
   guix-store:
     external: true

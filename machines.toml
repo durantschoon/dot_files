@@ -54,11 +54,11 @@ signing_subkey = "0AF4326CAEE372A0C2D5C875E15E9B401A45E25D"
 #
 # Names are what a machine calls itself: its short hostname, or inside a
 # container its JOB_CONTAINER_SELF (orb-guix is the Guix container on minius;
-# it mounts minius's ~/Repos, ~/dot_files, ~/.envelope_vault and
-# ~/Obsidian/ProtonEra at /root/...).
+# it mounts minius's ~/Repos, ~/dot_files, ~/.envelope_vault,
+# ~/Obsidian/ProtonEra and ~/MindMaps/proton_era at /root/...).
 [shared.minius-orb-guix]
 machines = ["minius", "orb-guix"]
-dirs = ["~/Repos", "~/dot_files", "~/.envelope_vault", "~/Obsidian/ProtonEra"]
+dirs = ["~/Repos", "~/dot_files", "~/.envelope_vault", "~/Obsidian/ProtonEra", "~/MindMaps/proton_era"]
 
 [shared.geeeks-framepop]
 machines = ["geeeks", "framepop"]
