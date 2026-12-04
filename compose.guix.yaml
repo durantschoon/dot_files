@@ -46,6 +46,8 @@ services:
       - .:/root/dot_files
       - ~/Repos:/root/Repos
       - ~/lim_docs:/root/lim_docs
+      # Envelope agent signing keys ($ENVELOPE_VAULT_DIR), one set for both sides.
+      - ~/.envelope_vault:/root/.envelope_vault
 volumes:
   guix-store:
     external: true
