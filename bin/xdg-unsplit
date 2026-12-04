@@ -1,0 +1,138 @@
+#!/bin/sh
+# bin/xdg-unsplit -- undo the split that `export XDG_CONFIG_HOME=~/Library/Application Support/'
+# in .aliases caused: the body of `just xdg-unsplit'.
+#
+# The export lives in .aliases, which only interactive shells load, so on this
+# Mac two config trees grew side by side: interactive shells wrote XDG-aware
+# tools' config under ~/Library/Application Support/<tool>, while scripts, cron
+# and agent sessions (no .aliases) used ~/.config/<tool>. Found 2026-12-04
+# when the Freeplane source build picked a different profile from the terminal
+# than from an agent session; the same split explains a gh login that works
+# in one and not the other.
+#
+# What it does, for each tool in TOOLS (default: the ones found split):
+#   1. compares the newest file time under the two copies;
+#   2. when the Application Support copy is newer, backs up ~/.config/<tool>
+#      to the backup directory and copies the Application Support copy over
+#      it (files added, nothing in ~/.config deleted; the Application Support
+#      copy is left in place, delete it by hand once the new shell is happy);
+#   3. when ~/.config is newer or equal, leaves it alone and says so.
+# Then it removes the export (and its two comment lines) from .aliases in the
+# repo, so new shells stop pointing at Application Support.
+#
+# Without an argument it only prints the plan. `apply' does it. `--force'
+# copies even when ~/.config looks newer. Tools can be overridden:
+#   TOOLS="gh freeplane/1.12.x" bin/xdg-unsplit apply
+#
+# Not touched: espanso (on macOS it uses Application Support whatever the
+# variable says), herdr (both copies of config.toml are identical; its
+# sockets and logs under Application Support are runtime state), git (the
+# live copy is already ~/.config), and the shipped Freeplane.app's own
+# profile (~/Library/Application Support/Freeplane, capital F).
+set -eu
+
+DOTFILES=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ALIASES="$DOTFILES/.aliases"
+APP_SUPPORT="$HOME/Library/Application Support"
+CONFIG="${HOME}/.config"
+STAMP=$(date +%Y%m%d-%H%M%S)
+BACKUP="$CONFIG/.xdg-unsplit-backup-$STAMP"
+TOOLS=${TOOLS:-"gh github-copilot freeplane/1.12.x"}
+
+mode=plan
+force=no
+for arg in "$@"; do
+	case "$arg" in
+		apply) mode=apply ;;
+		--force) force=yes ;;
+		-h|--help)
+			sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+			exit 0 ;;
+		*) echo "xdg-unsplit: unknown argument '$arg' (apply, --force, --help)" >&2; exit 2 ;;
+	esac
+done
+
+if [ "$(uname)" != "Darwin" ]; then
+	echo "xdg-unsplit: only macOS has the Application Support split; nothing to do here." >&2
+	exit 0
+fi
+
+say() { printf '%s\n' "$*"; }
+do_or_show() {
+	# Runs the command in apply mode, prints it in plan mode.
+	if [ "$mode" = apply ]; then "$@"; else say "  would: $*"; fi
+}
+
+# Newest modification time (epoch seconds) of any file under a directory; 0 when
+# absent. /usr/bin/stat is macOS's BSD stat; a GNU stat earlier on PATH reads
+# -f as "file system".
+newest() {
+	if [ -d "$1" ]; then
+		find "$1" -type f -exec /usr/bin/stat -f '%m' {} + 2>/dev/null | sort -n | tail -1
+	else
+		echo 0
+	fi
+}
+
+say "xdg-unsplit: $mode (backup directory: $BACKUP)"
+copied=0
+for tool in $TOOLS; do
+	src="$APP_SUPPORT/$tool"
+	dst="$CONFIG/$tool"
+	if [ ! -d "$src" ]; then
+		say "- $tool: no copy under Application Support; nothing to move"
+		continue
+	fi
+	src_time=$(newest "$src"); dst_time=$(newest "$dst")
+	src_time=${src_time:-0}; dst_time=${dst_time:-0}
+	if [ "$force" = no ] && [ "$dst_time" -ge "$src_time" ] && [ "$dst_time" -ne 0 ]; then
+		say "- $tool: ~/.config copy is as new or newer (kept; --force to copy anyway)"
+		continue
+	fi
+	say "- $tool: Application Support copy is live; copying it over ~/.config/$tool"
+	if [ -d "$dst" ]; then
+		do_or_show mkdir -p "$BACKUP/$(dirname "$tool")"
+		do_or_show cp -a "$dst" "$BACKUP/$tool"
+	fi
+	do_or_show mkdir -p "$dst"
+	do_or_show cp -a "$src/." "$dst/"
+	copied=$((copied + 1))
+done
+
+say "- .aliases: removing the XDG_CONFIG_HOME export and its two comment lines"
+if grep -q '^    export XDG_CONFIG_HOME=\$HOME/Library/Application\\ Support/$' "$ALIASES"; then
+	if [ "$mode" = apply ]; then
+		# Delete the export line and the two comment lines right above it.
+		awk '
+			{ lines[NR] = $0 }
+			END {
+				for (i = 1; i <= NR; i++) {
+					if (lines[i] ~ /^    export XDG_CONFIG_HOME=\$HOME\/Library\/Application\\ Support\/$/) {
+						skip[i] = 1
+						if (lines[i-1] ~ /^    # X Desktop Group$/) skip[i-1] = 1
+						if (lines[i-2] ~ /^    # espanso, mimic linux location/) skip[i-2] = 1
+					}
+				}
+				for (i = 1; i <= NR; i++) if (!(i in skip)) print lines[i]
+			}' "$ALIASES" > "$ALIASES.xdg-unsplit.tmp" && mv "$ALIASES.xdg-unsplit.tmp" "$ALIASES"
+		say "  removed; commit .aliases in the dot_files repo"
+	else
+		grep -n -B2 '^    export XDG_CONFIG_HOME=' "$ALIASES" | sed 's/^/  would drop: /'
+	fi
+else
+	say "  already gone from $ALIASES"
+fi
+
+if [ "$mode" = plan ]; then
+	say ""
+	say "Plan only. Run 'just xdg-unsplit apply' to do it."
+else
+	say ""
+	say "Done ($copied tool(s) copied; previous ~/.config copies in $BACKUP)."
+	say "Next: open a NEW shell, then check"
+	say "  echo \${XDG_CONFIG_HOME:-unset}   # unset"
+	say "  gh auth status                    # logged in"
+	say "  herdr status                      # running"
+	say "The Freeplane source build now uses ~/.config/freeplane/1.12.x from every shell."
+	say "The Application Support copies were left in place; remove them by hand later."
+fi
