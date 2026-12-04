@@ -40,6 +40,9 @@ if command -v pkg >/dev/null 2>&1; then
     pkg update -y
     pkg install -y openssh zsh git tmux fzf curl wget file make mg coreutils python shellcheck
     pkg install -y cmake myrepos fastfetch starship gnupg termux-services || true
+    # mise: per-directory node versions (see bin/install-mise.sh); own line so
+    # a missing package cannot take the line above down with it.
+    pkg install -y mise || true
 
     if command -v python3 >/dev/null 2>&1; then
         echo "==> Python 3 installed: $(python3 --version 2>&1)"

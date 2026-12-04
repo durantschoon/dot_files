@@ -98,15 +98,12 @@ done
 add_to_end_of_path '/Applications/Visual Studio Code.app/Contents/Resources/app/bin'
 
 ##########
-# NVM/Node
+# Node
 ##########
 
-export NVM_DIR=~/.nvm
-[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"  # This loads nvm
-[ -s "$NVM_DIR/bash_completion" ] && . "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
-
-# seems like I need to run `nvm alias default <MY-NEW-NODE-VERSION>` to change the default
-# not just `nvm use`
+# nvm is gone: per-project versions come from mise (activated in
+# .zshrc.starship, installed by `make install-mise'); the default node is
+# Homebrew's.
 
 export NODE_PATH="/opt/homebrew/lib/node_modules"
 add_to_end_of_path $NODE_PATH

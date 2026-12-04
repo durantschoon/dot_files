@@ -261,6 +261,7 @@ help-text:
 	@echo "  make install-claude - Install Claude Code (idempotent; patches the binary on Guix System)"
 	@echo "  make update-codex   - Install or update Codex in ~/.local (works with Guix npm)"
 	@echo "  make install-uv     - Install uv on non-Guix hosts (idempotent; Guix gets it from make apply)"
+	@echo "  make install-mise   - Install mise (per-directory node versions; skipped on Guix System)"
 	@echo "  make install-agy    - Install agy, Google's Antigravity CLI (idempotent; loader wrapper on Guix System)"
 	@echo "  make install-herdr  - Install herdr, the AI agent multiplexer (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
 	@echo "  make install-julia  - Install Julia via juliaup (idempotent; Homebrew on macOS, ~/.juliaup/bin + ~/.local/bin on Linux)"
@@ -454,7 +455,7 @@ endif
 
 all: setup-native
 
-setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-agy install-herdr install-julia install-bazel install-glow install-radicle setup-sshd-for-ingress
+setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-herdr install-julia install-bazel install-glow install-radicle setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory check-cloud-dirs
 
 .PHONY: install-shellcheck check-shellcheck
@@ -541,6 +542,21 @@ else ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@echo "  Termux: uv has no native Android binary; use python3 -m pip instead"
 else
 	@bash bin/install-uv.sh
+endif
+
+# mise (per-directory node versions; replaced nvm + avn) everywhere it can
+# work: brew on macOS, pkg on Termux, the official installer on other Linux
+# (Guix on a foreign distro included).  Skipped on Guix System, where its
+# downloaded node builds cannot run -- see bin/install-mise.sh.  Idempotent;
+# also runs from apply/apply-wayland, like install-agy.
+.PHONY: install-mise
+install-mise:
+ifeq ($(os),$(OS_WINDOWS))
+	@echo "Native Windows: install mise with:"
+	@echo "  winget install jdx.mise"
+	@echo "(from WSL, run 'make install-mise' in the WSL shell instead)"
+else
+	@bash bin/install-mise.sh
 endif
 
 # agy (Google's Antigravity CLI) everywhere: it is not packaged in Guix, so
@@ -1755,6 +1771,7 @@ apply: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory install-claude
 	@echo "==> ensuring agy (Antigravity CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
+	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
 	@echo "==> ensuring Julia (via juliaup) is installed (idempotent)"
@@ -1833,6 +1850,7 @@ apply-wayland: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory install-claude
 	@echo "==> ensuring agy (Antigravity CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
+	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
 	@echo "==> ensuring Julia (via juliaup) is installed (idempotent)"
@@ -3195,6 +3213,7 @@ update: warn-dotfiles-home
 	@$(MAKE) --no-print-directory install-claude
 	@echo "==> ensuring agy (Antigravity CLI) is installed (idempotent; re-wraps if broken)"
 	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
+	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
 	@echo "==> ensuring Julia (via juliaup) is installed (idempotent)"

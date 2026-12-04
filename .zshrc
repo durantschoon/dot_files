@@ -92,7 +92,6 @@ plugins=(
     virtualenv
     macos
     emacs
-    nvm
     poetry
     zsh-autosuggestions
 )
@@ -276,7 +275,6 @@ add_to_front_of_path "$HOME/.antigravity-ide/antigravity-ide/bin"
 # Added by Antigravity CLI installer
 add_to_front_of_path "$HOME/.local/bin"
 
-[[ -s "$HOME/.avn/bin/avn.sh" ]] && source "$HOME/.avn/bin/avn.sh" # load avn
 
 # `ignorespace` is a cool setting that allows you to run a command you don't want to
 # be saved to history. Just start your command with whitespace.

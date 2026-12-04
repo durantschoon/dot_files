@@ -175,3 +175,10 @@ fi
 if [[ -z "$RAD_HOME" && -d /data/durant/.radicle ]]; then
     export RAD_HOME=/data/durant/.radicle
 fi
+
+# mise (2026-12-04, replaced nvm + avn): read the .nvmrc / .node-version files
+# projects already pin node with -- mise ignores them unless told.  An env var,
+# not ~/.config/mise/config.toml, because mise refuses a global config that is
+# a symlink into this repo (or a Guix store path) until `mise trust'ed.
+# .python-version stays uv's.  Harmless where mise is absent (Guix System).
+export MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS=node

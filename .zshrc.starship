@@ -142,8 +142,13 @@ add_to_front_of_path "$HOME/.console-ninja/.bin"
 add_to_front_of_path "$HOME/.local/bin"
 add_to_front_of_path "$HOME/bin"
 
-# AVN (if available)
-[[ -s "$HOME/.avn/bin/avn.sh" ]] && source "$HOME/.avn/bin/avn.sh"
+# mise: per-directory node versions (.nvmrc, .node-version, mise.toml);
+# replaced nvm + avn.  After the PATH lines above, since the Linux installer
+# puts it in ~/.local/bin.  Absent on Guix System by design (bin/install-mise.sh),
+# where direnv's `use guix' does this job.
+if (( $+commands[mise] )); then
+    eval "$(mise activate zsh)"
+fi
 
 
 # Tab title (if not in Emacs)
