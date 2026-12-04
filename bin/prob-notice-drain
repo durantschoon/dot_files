@@ -18,6 +18,13 @@ READ-MOSTLY. It never edits or deletes a notice -- the record that a message
 was sent is the point. Its only write is an empty marker under .seen/, so a
 notice is injected ONCE per session instead of on every prompt.
 
+IMPORTS. A stand-in session on another machine pushes an entry onto ITS OWN
+stack with `- For: <host>` when <host> was unreachable (one writer per file).
+When a central-command session on <host> next submits a prompt, this hook
+tells it which such entries are not yet on <host>'s stack, once per session
+per entry, so it can run prob-import. It never imports anything itself: a hook
+that commits would be a second writer of the stack file.
+
 SILENCE IS THE COMMON CASE. No notices, no central-command, no session id,
 malformed JSON: print nothing and exit 0. A hook that chatters on every prompt
 gets turned off, and a hook that fails loudly breaks every prompt.
@@ -25,6 +32,8 @@ gets turned off, and a hook that fails loudly breaks every prompt.
 
 import json
 import os
+import re
+import socket
 import sys
 
 # Same resolution order as the prob-push skill: the repo may be renamed from
@@ -46,12 +55,68 @@ def central_repo():
     return None
 
 
-def session_id():
-    """The session id from the hook payload, or None if unreadable."""
+def hook_payload():
+    """Claude Code's hook JSON from stdin, or {} if unreadable."""
     try:
-        return (json.load(sys.stdin) or {}).get("session_id") or None
+        return json.load(sys.stdin) or {}
     except Exception:
-        return None
+        return {}
+
+
+def inside(path, root):
+    """True when `path` is `root` or below it (worktrees of central included)."""
+    try:
+        path, root = os.path.realpath(path), os.path.realpath(root)
+    except (TypeError, OSError):
+        return False
+    return path == root or path.startswith(root + os.sep)
+
+
+ENTRY = re.compile(r"^#{3,4} (?:\[\d+\] )?(ps-[0-9a-z]{4}) · (.*)")
+FOR = re.compile(r"^- For: `?([A-Za-z0-9._-]+)")
+
+
+def pending_imports(stack_dir, host):
+    """(machine, slug, title) for open entries elsewhere marked `For: host`
+    whose slug is not yet anywhere in host's own stack file."""
+    try:
+        names = sorted(n for n in os.listdir(stack_dir)
+                       if n.endswith(".md") and n != "README.md")
+    except OSError:
+        return []
+    own, wanted = set(), []
+    for name in names:
+        machine = name[:-3]
+        try:
+            with open(os.path.join(stack_dir, name), encoding="utf-8") as fh:
+                lines = fh.read().split("\n")
+        except OSError:
+            continue
+        section, entry = None, None
+        for line in lines:
+            if line.startswith("## "):
+                section = line[3:].strip().lower()
+                entry = None
+                continue
+            m = ENTRY.match(line)
+            if m:
+                if machine == host:
+                    own.add(m.group(1))
+                entry = m.groups() if section and section.startswith("sessions") else None
+                continue
+            m = FOR.match(line)
+            if m and entry and machine != host and m.group(1) == host:
+                wanted.append((machine, entry[0], entry[1].strip()))
+    return [w for w in wanted if w[1] not in own]
+
+
+def render_imports(imports, host):
+    lines = [f"PROBLEM-STACK IMPORT -- entries pushed on other machines `For: {host}`, "
+             f"not yet on {host}.md:", ""]
+    lines += [f"  {slug} on {machine}: {title}" for machine, slug, title in imports]
+    lines += ["", "Run prob-import (prob-push skill) to copy them onto this session's "
+              "stack, keeping each slug. Pull central-command first; re-read the files."]
+    return "\n".join(lines)
 
 
 def pending_notices(notice_dir, seen_dir, session):
@@ -117,7 +182,8 @@ def mark_seen(seen_dir, session, paths):
 
 
 def main():
-    session = session_id()
+    payload = hook_payload()
+    session = payload.get("session_id") or None
     central = central_repo()
     if not session or not central:
         return 0
@@ -125,7 +191,22 @@ def main():
     notice_dir = os.path.join(central, "logs", "prob-notices")
     seen_dir = os.path.join(notice_dir, ".seen")
     pending = pending_notices(notice_dir, seen_dir, session)
-    if not pending:
+    parts, seen = [], []
+    if pending:
+        parts.append(render([n for _, n in pending]))
+        seen += [p for p, _ in pending]
+
+    # Imports go only to sessions working in central-command, the ones that
+    # may write the stack, and each entry is mentioned once per session.
+    if inside(payload.get("cwd") or "", central):
+        host = os.environ.get("PROB_HOST") or socket.gethostname()
+        imports = [i for i in pending_imports(os.path.join(central, "docs", "problem-stack"), host)
+                   if not os.path.exists(os.path.join(seen_dir, f"{session}-import-{i[0]}-{i[1]}"))]
+        if imports:
+            parts.append(render_imports(imports, host))
+            seen += [f"import-{machine}-{slug}" for machine, slug, _ in imports]
+
+    if not parts:
         return 0
 
     print(
@@ -133,13 +214,13 @@ def main():
             {
                 "hookSpecificOutput": {
                     "hookEventName": "UserPromptSubmit",
-                    "additionalContext": render([n for _, n in pending]),
+                    "additionalContext": "\n\n".join(parts),
                 },
                 "suppressOutput": True,
             }
         )
     )
-    mark_seen(seen_dir, session, [p for p, _ in pending])
+    mark_seen(seen_dir, session, seen)
     return 0
 
 

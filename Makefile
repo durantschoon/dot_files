@@ -2848,6 +2848,13 @@ setup-claude-skill-links: warn-dotfiles-home guard-native-over-guix
 check-claude-skill-links:
 	@sh tests/claude/skill-links-smoke.sh
 
+# The problem-stack scripts (bin/prob-mark, bin/prob-tree, bin/prob-notice-drain)
+# on scratch stack files.  Hermetic, so kept out of `make check'.
+.PHONY: check-prob-tests
+check-prob-tests:
+	@sh tests/prob/mark-smoke.sh
+	@sh tests/prob/import-smoke.sh
+
 .PHONY: check-radicle-tests
 check-radicle-tests:
 	@sh tests/radicle-smoke.sh

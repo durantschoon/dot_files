@@ -9,6 +9,11 @@ the prob-push skill and docs/problem-stack/README.md in the central repo.
 
   --all       also list closed sessions and resolved entries (prob-tree-all)
   --session   the calling session's id (default: $CLAUDE_SESSION_ID)
+
+An open entry with `- For: HOST` was pushed by a stand-in session because HOST
+was unreachable.  It shows as "moved to HOST" once its slug is on HOST's own
+stack (prob-import copied it there), and as "awaiting import" until then.
+PROB_HOST overrides this machine's name (tests).
 """
 import glob
 import json
@@ -256,6 +261,22 @@ def entry_line(e, host_is_me, machine):
     return f"[{e['n']}]{star} {e['slug']} · {e['title']}{note}"
 
 
+def slugs_of(stack):
+    """Every slug a stack file holds, open or resolved: the import test."""
+    out = {e["slug"] for r in stack["roots"] for e in r["entries"]}
+    for x in stack["resolved"]:
+        m = re.match(r"(ps-[0-9a-z]{4})\b", x["head"])
+        if m:
+            out.add(m.group(1))
+    return out
+
+
+def for_host(e):
+    """The machine an entry was pushed for (`- For: minius`), or ''."""
+    v = first(e["fields"], "For")
+    return v.split()[0].strip("`") if v else ""
+
+
 def tilde(p):
     return "~" + p[len(HOME):] if p.startswith(HOME) else p
 
@@ -275,11 +296,12 @@ def main():
     if not central:
         print("central-command repo not cloned on this machine")
         return 1
-    host = socket.gethostname()
+    host = os.environ.get("PROB_HOST") or socket.gethostname()
     sdir = os.path.join(central, "docs", "problem-stack")
     files = sorted(f for f in glob.glob(os.path.join(sdir, "*.md"))
                    if os.path.basename(f) != "README.md")
     stacks = {os.path.basename(f)[:-3]: (f, parse_stack(f)) for f in files}
+    held = {m: slugs_of(st) for m, (f, st) in stacks.items()}
     out = []
 
     # liveness for this machine's roots
@@ -333,7 +355,7 @@ def main():
             out += [("└── " if i == len(rows) - 1 else "├── ") + r for i, r in enumerate(rows)]
             out.append("")
 
-    waiting, orphans, limit_hit, hidden = [], [], [], []
+    waiting, orphans, limit_hit, hidden, awaiting = [], [], [], [], []
     for m, (f, st) in stacks.items():
         if narrow and not any(matches(m, r) for r in st["roots"]) and narrow != m:
             continue
@@ -372,7 +394,16 @@ def main():
                 out.append(f"{cw}└── (no open problems)")
             for ei, e in enumerate(ents):
                 ew = "└── " if ei == len(ents) - 1 else "├── "
-                out.append(f"{cw}{ew}{entry_line(e, m == host, m)}")
+                target = for_host(e)
+                moved = target and target != m and e["slug"] in held.get(target, ())
+                hand = ""
+                if target and target != m:
+                    hand = f"   → moved to {target}" if moved else f"   → for {target}, awaiting import"
+                    if not moved:
+                        awaiting.append((target, f"{e['slug']} ({label}/{r['handle']}) · {shorten(e['title'], 90)}"))
+                out.append(f"{cw}{ew}{entry_line(e, m == host, m)}{hand}")
+                if moved:
+                    continue
                 if me and first(e["fields"], "Next action"):
                     out.append(f"{cw}{'    ' if ei == len(ents) - 1 else '│   '}    next: {shorten(first(e['fields'], 'Next action'), 140)}")
                 b = first(e["fields"], "Blocked on")
@@ -389,6 +420,17 @@ def main():
             hidden.append((label, len(st["closed"]), len(st["resolved"])))
         out.append("")
 
+    if awaiting:
+        here = [a for t, a in awaiting if t == host]
+        there = [f"{a} -> {t}" for t, a in awaiting if t != host]
+        if here:
+            out.append(f"**To import here** (pushed elsewhere `For: {host}`; run prob-import from a central-command session)")
+            out += [f"- {a}" for a in here]
+            out.append("")
+        if there:
+            out.append("**Awaiting import on their machine**")
+            out += [f"- {a}" for a in there]
+            out.append("")
     if waiting:
         out.append("**Waiting on the user**")
         out += waiting
