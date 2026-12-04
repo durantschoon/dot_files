@@ -26,6 +26,7 @@ alias cs_size='claude-sessions --sort=size --desc'
 alias cx='chmod +x'
 alias dfh='df -h .'
 alias dm='docker-machine'
+alias fpdev='$HOME/dot_files/bin/fpdev' # dev Freeplane build; see the script header
 alias dot='cd ~/dot_files/'
 alias ds='echo -e "\e[3mExample: use +2 to switch to the directory 2 down\e[0m"; dirs -v'
 alias dush="\

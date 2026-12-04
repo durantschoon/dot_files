@@ -1,0 +1,8 @@
+#!/bin/sh
+# fpdev-make-launcher -- build ~/Applications/"Freeplane Dev.app" so Spotlight
+# can start the dev build. The app just runs bin/fpdev; rerun after moving dot_files.
+set -eu
+app="$HOME/Applications/Freeplane Dev.app"
+[ -e "$app" ] && { echo "exists: $app (remove it first to rebuild)" >&2; exit 1; }
+osacompile -o "$app" -e "do shell script \"$HOME/dot_files/bin/fpdev\""
+echo "built $app"

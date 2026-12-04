@@ -1,0 +1,14 @@
+#!/bin/sh
+# fpdev -- launch the dev Freeplane build (clojure-plugin fork) in the background.
+#
+# Usage: fpdev [map.mm ...]     (default map: ~/MindMaps/proton_era/ProtonMetaMap.mm)
+# Log:   /tmp/fp.log            (look there for "Clojure nREPL server on 127.0.0.1:<port>")
+# Profile: ~/.config/freeplane/1.12.x (NOT the installed app's ~/.freeplane/1.12.x).
+# Needs a built tree: cd ~/Repos/others/freeplane && ./gradlew build -x test
+# JAVA_HOME is set here because the Spotlight launcher (fpdev-make-launcher)
+# starts with no shell environment.
+FP_HOME="${FP_HOME:-$HOME/Repos/others/freeplane}"
+export JAVA_HOME="${JAVA_HOME:-$HOME/.sdkman/candidates/java/current}"
+[ $# -eq 0 ] && set -- "$HOME/MindMaps/proton_era/ProtonMetaMap.mm"
+cd "$FP_HOME/BIN" || { echo "fpdev: no build at $FP_HOME/BIN" >&2; exit 1; }
+nohup ./freeplane.sh "$@" > /tmp/fp.log 2>&1 &
