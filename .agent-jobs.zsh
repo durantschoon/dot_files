@@ -1267,7 +1267,10 @@ job-revive() {
     (( waited % 30 == 0 )) && print -r -- "  $#missing agent(s) not back yet ..."
     sleep 5; (( waited += 5 ))
   done
-  print -r -- "  $(( ${#${(M)rows:#*${T}agent${T}*}} - $#missing )) of ${#${(M)rows:#*${T}agent${T}*}} recorded agent(s) back on their own"
+  # Counted through an array: nested inside quotes, ${#...} gives the length
+  # of the joined rows in characters.
+  local -a recorded; recorded=(${(M)rows:#*${T}agent${T}*})
+  print -r -- "  $(( $#recorded - $#missing )) of $#recorded recorded agent(s) back on their own"
 
   _job_stage $((++n)) $total "restart the saved jobs (tmux-revive)"
   for h in "${hosts[@]}"; do

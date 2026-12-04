@@ -118,6 +118,7 @@ tmux kill-server 2>/dev/null; CT tmux kill-server 2>/dev/null
 OUT=$(JOB_REVIVE_SETTLE=2 job-revive 2>&1); RC=$?
 assert "job-revive reports a problem (c2 cannot come back)" test $RC -eq 1
 has "it numbers its stages"                  "$OUT" "=== stage 1 of 7: wait for every host"
+has "it counts recorded agents, not characters" "$OUT" " of 3 recorded agent(s) back on their own"
 has "… through to Herdr"                     "$OUT" "=== stage 7 of 7: reopen Herdr tabs"
 assert "the local job is back"               tmux has-session -t "=repo-srv"
 assert "… and the container's"               CT tmux has-session -t "=repo-cjob"
