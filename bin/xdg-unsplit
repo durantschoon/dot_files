@@ -1,6 +1,6 @@
 #!/bin/sh
 # bin/xdg-unsplit -- undo the split that `export XDG_CONFIG_HOME=~/Library/Application Support/'
-# in .aliases caused: the body of `just xdg-unsplit'.
+# in .aliases caused: the body of `make xdg-unsplit'.
 #
 # The export lives in .aliases, which only interactive shells load, so on this
 # Mac two config trees grew side by side: interactive shells wrote XDG-aware
@@ -20,8 +20,8 @@
 # Then it removes the export (and its two comment lines) from .aliases in the
 # repo, so new shells stop pointing at Application Support.
 #
-# Without an argument it only prints the plan. `apply' does it. `--force'
-# copies even when ~/.config looks newer. Tools can be overridden:
+# Without an argument it only prints the plan. `apply' (make: APPLY=1) does it.
+# `--force' (make: FORCE=1) copies even when ~/.config looks newer. Tools can be overridden:
 #   TOOLS="gh freeplane/1.12.x" bin/xdg-unsplit apply
 #
 # Not touched: espanso (on macOS it uses Application Support whatever the
@@ -125,7 +125,7 @@ fi
 
 if [ "$mode" = plan ]; then
 	say ""
-	say "Plan only. Run 'just xdg-unsplit apply' to do it."
+	say "Plan only. Run 'make xdg-unsplit APPLY=1' to do it."
 else
 	say ""
 	say "Done ($copied tool(s) copied; previous ~/.config copies in $BACKUP)."

@@ -413,6 +413,10 @@ help-text:
 	@echo "  make check-home-ownership-tests - Run the bin/check-home-ownership smoke test (fake HOME in a temp dir)"
 	@echo ""
 	@echo "Misc and Platform Notes:"
+	@echo "  make xdg-unsplit   - Plan the undo of the XDG_CONFIG_HOME split (macOS): which configs under"
+	@echo "                       ~/Library/Application Support would move to ~/.config, and the .aliases"
+	@echo "                       lines that would go. APPLY=1 does it (FORCE=1 copies even when ~/.config"
+	@echo "                       looks newer); then open a new shell. Details: bin/xdg-unsplit --help"
 	@echo "  make wsl           - Show WSL setup instructions"
 	@echo "  make help          - Show this help message"
 	@echo ""
@@ -1389,6 +1393,15 @@ check-gpg:
 
 check-gpg-tests:
 	@"$(CURDIR)/tests/gpg/check-gpg-smoke.sh"
+
+# Undo the XDG_CONFIG_HOME split that .aliases caused on macOS: interactive
+# shells kept XDG tools' config under ~/Library/Application Support, scripts and
+# agent sessions under ~/.config, so gh, github-copilot and the Freeplane source
+# build had two configs each. Plan by default; APPLY=1 copies the live copies
+# over ~/.config (old ones backed up) and drops the export from .aliases.
+.PHONY: xdg-unsplit
+xdg-unsplit:
+	@"$(CURDIR)/bin/xdg-unsplit" $(if $(APPLY),apply) $(if $(FORCE),--force)
 
 # Is the gpg-ssh-agent layer actually usable from THIS shell?  Walks the chain
 # a `git push' depends on, in order, and prints the fix at the first broken
