@@ -15,6 +15,8 @@
 #   remindme -c <topic> <N>   Copy the code blocks of section N to the clipboard
 #   remindme -r <topic> <N>   Print the code blocks of section N, verbatim
 #   remindme                  Open glow's interactive TUI in REMINDME_DIR
+#
+# REMINDME_WIDTH sets glow's wrap width (default: terminal width; 0 = no wrap).
 
 set -u
 
@@ -144,14 +146,27 @@ copy_to_clipboard() {
     fi
 }
 
+# Wrap width for glow: REMINDME_WIDTH if set, else the terminal's width.
+# Without -w, glow wraps at glow.yml's `width' (80 on minius, and that file is
+# not in dot_files), so wide code lines and tables wrapped in a wide terminal.
+# 0 means glow does not wrap at all.
+glow_width() {
+    if [ -n "${REMINDME_WIDTH:-}" ]; then
+        printf '%s\n' "$REMINDME_WIDTH"
+    else
+        tput cols 2>/dev/null || printf '0\n'
+    fi
+}
+
 render_file() {
     file=$1
     pager_flag=$2
     if command -v glow >/dev/null 2>&1; then
+        width=$(glow_width)
         if [ -n "$pager_flag" ]; then
-            exec glow -s "$REMINDME_GLOW_STYLE" -p "$file"
+            exec glow -s "$REMINDME_GLOW_STYLE" -w "$width" -p "$file"
         else
-            exec glow -s "$REMINDME_GLOW_STYLE" "$file"
+            exec glow -s "$REMINDME_GLOW_STYLE" -w "$width" "$file"
         fi
     else
         printf '%s: warning: glow not found on PATH; falling back to cat\n' "$PROG" >&2

@@ -74,16 +74,16 @@ else
 fi
 
 print "==> 3. remindme ewm (and ewm.md) renders via glow"
-out=$("$SCRIPT_UNDER_TEST" ewm 2>&1)
+out=$(REMINDME_WIDTH=123 "$SCRIPT_UNDER_TEST" ewm 2>&1)
 rc=$?
-if (( rc == 0 )) && [[ "$out" == *"GLOW_ARGS:-s dark $SCRATCH/notes/ewm.md"* ]] \
+if (( rc == 0 )) && [[ "$out" == *"GLOW_ARGS:-s dark -w 123 $SCRATCH/notes/ewm.md"* ]] \
    && [[ "$out" == *"make ewm-launch"* ]]; then
-    ok "remindme ewm calls glow -s dark on ewm.md"
+    ok "remindme ewm calls glow -s dark -w REMINDME_WIDTH on ewm.md"
 else
     fail "remindme ewm unexpected: rc=$rc out=$out"
 fi
 
-out_md=$("$SCRIPT_UNDER_TEST" ewm.md 2>&1)
+out_md=$(REMINDME_WIDTH=123 "$SCRIPT_UNDER_TEST" ewm.md 2>&1)
 if [[ "$out_md" == "$out" ]]; then
     ok "remindme ewm.md strips .md extension cleanly"
 else
@@ -91,8 +91,8 @@ else
 fi
 
 print "==> 4. remindme -p ewm passes -p to glow"
-out=$("$SCRIPT_UNDER_TEST" -p ewm 2>&1)
-if [[ "$out" == *"GLOW_ARGS:-s dark -p $SCRATCH/notes/ewm.md"* ]]; then
+out=$(REMINDME_WIDTH=123 "$SCRIPT_UNDER_TEST" -p ewm 2>&1)
+if [[ "$out" == *"GLOW_ARGS:-s dark -w 123 -p $SCRATCH/notes/ewm.md"* ]]; then
     ok "remindme -p ewm passes -p to glow"
 else
     fail "remindme -p ewm unexpected: $out"
