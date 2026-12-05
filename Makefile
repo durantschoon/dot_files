@@ -263,6 +263,7 @@ help-text:
 	@echo "  make install-uv     - Install uv on non-Guix hosts (idempotent; Guix gets it from make apply)"
 	@echo "  make install-mise   - Install mise (per-directory node versions; skipped on Guix System)"
 	@echo "  make install-agy    - Install agy, Google's Antigravity CLI (idempotent; loader wrapper on Guix System)"
+	@echo "  make install-grok   - Install grok, xAI's Grok Build CLI (idempotent; native build under Rosetta; no shell-profile edits)"
 	@echo "  make install-herdr  - Install herdr, the AI agent multiplexer (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
 	@echo "  make install-julia  - Install Julia via juliaup (idempotent; Homebrew on macOS, ~/.juliaup/bin + ~/.local/bin on Linux)"
 	@echo "  make install-bazel  - Install bazel as bazelisk (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
@@ -376,6 +377,7 @@ help-text:
 	@echo "  make check-tailscale - Start and verify Tailscale on Termux; verify the macOS daemon"
 	@echo "  make check-tailscale-tests - Run the bin/check-tailscale smoke test (stubs; mac and Termux branches)"
 	@echo "  make check-agent-resume-tests - Run the bin/agent-resume smoke test (fixture stack; never launches an agent)"
+	@echo "  make check-grok-install-tests - Run the bin/install-grok.sh smoke test (fake curl and HOME; no network)"
 	@echo "  make check-agent-repo-rename-tests - Run the bin/agent-repo-rename smoke test (fixture registry; touches no session)"
 	@echo "  make check-launchd-login-ls-tests - Run the bin/launchd-login-ls smoke test (fixture plists; touches no agent)"
 	@echo "  make setup-orbstack - Make OrbStack the sole startup container runtime (mac only;"
@@ -456,7 +458,7 @@ endif
 
 all: setup-native
 
-setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-herdr install-julia install-bazel install-glow install-radicle setup-sshd-for-ingress
+setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok install-herdr install-julia install-bazel install-glow install-radicle setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory check-cloud-dirs
 
 .PHONY: install-shellcheck check-shellcheck
@@ -575,6 +577,24 @@ else ifeq ($(flavor),$(FLAVOR_TERMUX))
 		echo "  Termux: agy has no native Android binary"
 else
 	@bash bin/install-agy.sh
+endif
+
+# grok (xAI's Grok Build CLI) everywhere: it is not packaged in Guix, so this
+# also runs from apply/apply-wayland/update, like install-agy.  Idempotent;
+# bin/install-grok.sh keeps the official ~/.grok layout but skips the
+# official installer's shell-profile edits, asks the kernel (not uname) for
+# the architecture, and checks the download against the release bucket's MD5.
+.PHONY: install-grok
+install-grok:
+ifeq ($(os),$(OS_WINDOWS))
+	@echo "Native Windows: install grok from Git Bash (Git for Windows / MSYS2) with:"
+	@echo "  curl -fsSL https://x.ai/cli/install.sh | bash"
+	@echo "(from WSL, run 'make install-grok' in the WSL shell instead)"
+else ifeq ($(flavor),$(FLAVOR_TERMUX))
+	@command -v grok >/dev/null 2>&1 && echo "  grok found ($$(which grok))" || \
+		echo "  Termux: grok is not installed here (its Linux build is untested on Android)"
+else
+	@bash bin/install-grok.sh
 endif
 
 # herdr (AI agent multiplexer) everywhere: it is not packaged in Guix, so
@@ -1778,6 +1798,8 @@ apply: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory install-claude
 	@echo "==> ensuring agy (Antigravity CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
+	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
+	@$(MAKE) --no-print-directory install-grok || echo "warning: install-grok failed; re-run 'make install-grok' later"
 	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
@@ -1857,6 +1879,8 @@ apply-wayland: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory install-claude
 	@echo "==> ensuring agy (Antigravity CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
+	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
+	@$(MAKE) --no-print-directory install-grok || echo "warning: install-grok failed; re-run 'make install-grok' later"
 	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
@@ -3204,6 +3228,10 @@ check-tailscale:
 check-tailscale-tests:
 	@"$(CURDIR)/tests/tailscale/check-smoke.sh"
 
+.PHONY: check-grok-install-tests
+check-grok-install-tests:
+	@bash "$(CURDIR)/tests/grok/install-smoke.sh"
+
 .PHONY: check-agent-resume-tests
 check-agent-resume-tests:
 	@"$(CURDIR)/tests/agent-resume/smoke.sh"
@@ -3236,6 +3264,8 @@ update: warn-dotfiles-home
 	@$(MAKE) --no-print-directory install-claude
 	@echo "==> ensuring agy (Antigravity CLI) is installed (idempotent; re-wraps if broken)"
 	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
+	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
+	@$(MAKE) --no-print-directory install-grok || echo "warning: install-grok failed; re-run 'make install-grok' later"
 	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
