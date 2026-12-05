@@ -1738,12 +1738,50 @@ call, so extensions never collide; only genuine double ownership does."
       (simple-service 'gemini-files home-files-service-type
                       (append
                        (list
-                        `(".gemini/GEMINI.md" ,(local-file "../gemini/GEMINI.md"))
                         `(".gemini/config/hooks.json" ,(local-file "../gemini/hooks.json"))
                         `(".gemini/config/scripts" ,(local-file "../gemini/scripts"
                                                                 "gemini-scripts"
                                                                 #:recursive? #t)))
-                       %gemini-skill-entries))))))
+                       %gemini-skill-entries))
+      ;; GEMINI.md: Gemini's memory feature appends to it, so it cannot be a
+      ;; store symlink, but the repo's copy is the shared one.  Same scheme as
+      ;; CLAUDE.md in the claude layer: follow the repo while the local file
+      ;; is untouched (.GEMINI.md.seeded is the repo copy this machine last
+      ;; installed); a locally edited file is never overwritten.
+      (simple-service 'gemini-writable-config home-activation-service-type
+                      #~(let* ((gemini (string-append (getenv "HOME") "/.gemini"))
+                               (slurp (lambda (f)
+                                        (call-with-input-file f
+                                          (lambda (p)
+                                            (let lp ((acc '()))
+                                              (let ((c (read-char p)))
+                                                (if (eof-object? c)
+                                                    (list->string (reverse acc))
+                                                    (lp (cons c acc)))))))))
+                               (src #$(local-file "../gemini/GEMINI.md"))
+                               (dest (string-append gemini "/GEMINI.md"))
+                               (seeded (string-append gemini "/.GEMINI.md.seeded"))
+                               (install (lambda ()
+                                          (when (file-exists? dest) (delete-file dest))
+                                          (copy-file src dest)
+                                          (chmod dest #o644)))
+                               (record (lambda ()
+                                         (when (file-exists? seeded) (delete-file seeded))
+                                         (copy-file src seeded)
+                                         (chmod seeded #o644))))
+                          (unless (file-exists? gemini) (mkdir gemini))
+                          (cond
+                           ((not (file-exists? dest)) (install) (record))
+                           ((string=? (slurp dest) (slurp src)) (record))
+                           ((and (file-exists? seeded)
+                                 (string=? (slurp dest) (slurp seeded)))
+                            (install) (record)
+                            (display "gemini: ~/.gemini/GEMINI.md updated from the repo\n"))
+                           (else
+                            (display (string-append
+                                      "gemini: ~/.gemini/GEMINI.md differs from the repo and "
+                                      "was edited here; not overwritten.  Merge by hand: diff "
+                                      src " " dest "\n"))))))))))
 
 ;; homebase: the scheduled hygiene jobs (bin/homebase -- mr-hygiene hourly,
 ;; media-announce autosave).  The timer is declared on every machine, but each
