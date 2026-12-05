@@ -53,6 +53,10 @@ The repository contains a unified job runner abstraction for `tmux`, `launchd`, 
 
 When a worktree task ends with nothing to ship (research, an inquiry, a dropped experiment), follow [the worktree-cleanup skill](claude/skills/worktree-cleanup/SKILL.md). It asks before discarding uncommitted files or unmerged commits, closes the Herdr workspace that `worktree-start` opened, and removes the worktree and branch.
 
+### Reconciling skills across agents (`bin/skill-provenance`)
+
+When skills or agents under `~/.claude`, `~/.codex`, `~/.agents` or `~/.cursor` may have drifted from this repo, run `make check-skill-provenance` (read-only; lists anything that does not come from the repo; known third-party names go in `.skill-provenance-allow`). Record every reconcile run in `~/Repos/AGENTS/skill-reconcile/`: a dated `REPORT-<date>.md` for the inventory and `FINAL-REPORT-<date>.md` for what was done and what is left, committed there. Machine copies set aside go to `~/Repos/AGENTS/SAVED/` with a `SAVED-FROM.md`. The reports name private projects and paths: never copy them into this public repo.
+
 ### Getting the user's attention (`herdr-notify`)
 
 When you are stuck, blocked (a merge conflict, a question only the user can answer) or have finished a long-running task, do not just print it to the terminal: read [the herdr-notify skill](skills/herdr-notify/SKILL.md) and push a notification to the Herdr UI with `herdr notification show "<Title>" --body "<what you need>"` (`--sound request` when you need the user to proceed, `--sound done` when only reporting completion). This applies to every model family and needs no relay through another agent.
