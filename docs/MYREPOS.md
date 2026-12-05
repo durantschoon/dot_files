@@ -241,6 +241,43 @@ mr-push-ahead              # do it
 
 Arguments pass straight to `git push`.
 
+#### When a rebase or merge stops: the recovery job
+
+A stopped rebase or merge is undone, so the repo is safe and still unpushed.
+At the end of a run (not a dry run) `mr-push-ahead` calls
+`push-recovery start`, which opens one agent job per such repo:
+
+- a tmux session `push-recovery-<repo>` you can attach to, running Claude
+  Code in a temporary worktree under `~/Repos/AGENTS/push-recovery/worktrees/`
+  on a temporary branch at your unpushed tip. The checkout itself is not
+  touched, so other sessions there are not disturbed;
+- the agent merges the remote in (never a rebase, so the checkout can
+  fast-forward to the result), resolves the conflicts, runs the repo's quick
+  checks, and pushes only a fast-forward. It never forces, skips hooks or
+  skips signing. Afterwards the checkout is behind the remote and a `git pull`
+  brings it forward;
+- one record per attempt, `~/Repos/AGENTS/push-recovery/<date>-<time>-<repo>.md`:
+  the state found, each command, each conflict and how it was resolved, and a
+  last line `Outcome: FIXED ...` or `Outcome: BLOCKED ...`;
+- when it cannot finish, or writes no outcome within the time limit (60
+  minutes), you get a Herdr notification and a loose end
+  `**Push blocked (<repo>):**` with the question, and the agent waits in its
+  session. A later success removes the loose end.
+
+A repo is tried once per commit. Rows from the unattended run (`diverged`,
+`submodule`) start no job: run `mr-push-ahead` for those. A repo Claude Code
+has never been opened in shows its folder-trust question first, and the job
+waits there for you.
+
+```sh
+push-recovery ls                       # attempts and outcomes, newest first
+tmux attach -t push-recovery-<repo>    # watch or answer the agent
+PUSH_RECOVERY=0 mr-push-ahead          # push without starting jobs
+```
+
+Knobs and the agent's full instructions: `push-recovery --help`,
+`push-recovery prompt RECORD`. Tests: `make check-mr-tests`.
+
 #### The unattended run: private repos, every ten minutes
 
 Private repos are pushed after every commit (decided 2026-12-05). Agents do

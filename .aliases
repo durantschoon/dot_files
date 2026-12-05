@@ -160,8 +160,19 @@ EOF
 # Push only the repos that are ahead of upstream (the ^N column of
 # mr-brief); everything else stays silent.  Arguments go to git push, so
 # `mr-push-ahead --dry-run' previews.  See `pushahead' in .mrconfig.
+# A rebase or merge that stopped is undone and recorded by the action; this
+# then starts one agent job per such repo (bin/push-recovery; PUSH_RECOVERY=0
+# turns that off).  Not on a dry run.
 mr-push-ahead() {
-    mr -d / -m pushahead "$@"
+    local failures="${XDG_STATE_HOME:-$HOME/.local/state}/mr-push-ahead/failures.tsv"
+    local recorded=0 rc=0 arg
+    [ -f "$failures" ] && recorded=$(wc -l < "$failures")
+    mr -d / -m pushahead "$@" || rc=$?
+    for arg in "$@"; do
+        case $arg in --dry-run|-n) return $rc ;; esac
+    done
+    command -v push-recovery >/dev/null 2>&1 && push-recovery start --from-line "$((recorded + 1))"
+    return $rc
 }
 mr-brief() {
     # decided here, not inside $(...), where fd 1 is the capture pipe

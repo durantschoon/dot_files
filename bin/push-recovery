@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+# push-recovery -- an agent job for a repo `mr-push-ahead' could not push.
+#
+# `pushahead' (.mrconfig) undoes a rebase or merge that stops on a conflict
+# and records the failure.  That leaves the repo safe and still unpushed.
+# This script starts one agent per such repo, in a tmux session you can
+# attach to, to bring the remote and the local commits together.  Each
+# attempt leaves a record, and asks for attention when it cannot finish.
+#
+# Usage:
+#   push-recovery start [--from-line N] [--dry-run]
+#         one job per repo whose failure-log line (from line N on; default:
+#         the whole log) has the step `rebase' or `merge'.  `mr-push-ahead'
+#         calls this at the end of a run with the first line that run wrote.
+#         A repo is tried once per commit: a record for the same repo and
+#         commit, or a session still open for the repo, means no new job.
+#   push-recovery ls                 the records, newest first, with outcomes
+#   push-recovery prompt RECORD      print the instructions the agent gets
+#   push-recovery blocked RECORD     the agent could not finish: a Herdr
+#         notification, and a loose end `**Push blocked (<repo>):**'
+#   push-recovery fixed RECORD       the push went through: a notification,
+#         and that loose end is removed
+#   push-recovery agent RECORD       what the job's first window runs: the
+#         agent command with the instructions as its last argument
+#   push-recovery watch RECORD       what the job's second window runs: after
+#         the time limit, `blocked' unless the record has an Outcome line
+#
+# What the agent may do is in the prompt (see `prompt'): it works in a
+# temporary worktree and never in the checkout, merges (never rebases, so the
+# checkout can fast-forward to the result), pushes only a fast-forward, and
+# never forces, skips hooks or skips signing.
+#
+# Knobs:
+#   PUSH_RECOVERY=0               `start' does nothing
+#   PUSH_RECOVERY_DIR             records and worktrees
+#                                 (default ~/Repos/AGENTS/push-recovery)
+#   PUSH_RECOVERY_LIMIT_MINUTES   time limit for one attempt (default 60)
+#   PUSH_RECOVERY_AGENT           the agent command; the prompt is appended
+#                                 (default: claude --permission-mode auto)
+#   PUSH_RECOVERY_QUEUE           loose-ends queue directory (default: the
+#                                 central-command checkout's logs/loose-ends-queue)
+#   PUSH_RECOVERY_NOTIFY=0        no Herdr notification (the tests use it)
+set -uo pipefail
+
+export PATH="$HOME/bin:$HOME/.local/bin:$HOME/.guix-home/profile/bin:$HOME/.guix-profile/bin:/opt/homebrew/bin:/usr/local/bin${PATH:+:$PATH}"
+
+records_dir=${PUSH_RECOVERY_DIR:-$HOME/Repos/AGENTS/push-recovery}
+failure_log=${XDG_STATE_HOME:-$HOME/.local/state}/mr-push-ahead/failures.tsv
+limit_minutes=${PUSH_RECOVERY_LIMIT_MINUTES:-60}
+agent_command=${PUSH_RECOVERY_AGENT:-claude --permission-mode auto}
+
+say() { printf 'push-recovery: %s\n' "$*"; }
+die() { printf 'push-recovery: %s\n' "$*" >&2; exit 1; }
+
+# slug_of PATH: the last path component, lowercased, safe as a session name.
+slug_of() { basename "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-'; }
+
+# field RECORD KEY: the value of the first `- KEY: value' line of a record.
+field() { sed -n "s/^- $2: //p" "$1" | head -n 1; }
+
+# queue_dir: where loose-end operations go; empty when there is no checkout.
+queue_dir() {
+  local central
+  if [ -n "${PUSH_RECOVERY_QUEUE:-}" ]; then printf '%s\n' "$PUSH_RECOVERY_QUEUE"; return 0; fi
+  for central in "$HOME/Repos/ds/central-command" "$HOME/Repos/ds/media-announce"; do
+    [ -d "$central/.git" ] && { printf '%s\n' "$central/logs/loose-ends-queue"; return 0; }
+  done
+  return 1
+}
+
+# enqueue JSON: hand one operation to the loose-ends applier.  Written under a
+# temporary name and renamed, as docs/LOOSE-ENDS-WRITERS.md asks.
+enqueue() {
+  local dir name
+  dir=$(queue_dir) || { say "no central-command checkout; loose end not queued"; return 0; }
+  mkdir -p "$dir" || return 0
+  name=$(date '+%Y%m%dT%H%M%S')-push-recovery-$$
+  printf '%s\n' "$1" >"$dir/$name.tmp" && mv "$dir/$name.tmp" "$dir/$name.json"
+}
+
+# json_string TEXT: TEXT as a JSON string literal.
+json_string() { python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$1"; }
+
+notify() {  # TITLE BODY SOUND
+  [ "${PUSH_RECOVERY_NOTIFY:-1}" = 1 ] || return 0
+  command -v herdr >/dev/null 2>&1 || return 0
+  herdr notification show "$1" --body "$2" --sound "$3" >/dev/null 2>&1 || true
+}
+
+# ---------------------------------------------------------------------------
+# The instructions
+
+prompt() {
+  local record=$1 repo branch worktree local_tip remote_tip session temp_branch self
+  [ -f "$record" ] || die "no record at $record"
+  # The agent's shell may not have ~/bin on PATH: name this script in full.
+  self=$(command -v push-recovery || printf '%s' "$0")
+  repo=$(field "$record" Repo); branch=$(field "$record" Branch)
+  temp_branch=$(field "$record" 'Temporary branch')
+  worktree=$(field "$record" Worktree); session=$(field "$record" Session)
+  local_tip=$(field "$record" 'Local tip'); remote_tip=$(field "$record" 'Remote tip')
+  cat <<EOF
+You are a one-attempt recovery job started by push-recovery. \`mr-push-ahead\` could not push $repo (branch $branch): bringing the remote in stopped, and was undone. Read the record at $record first, and append to it as you go.
+
+Where you are: a temporary worktree of that repo at $worktree, on a temporary branch that starts at the unpushed local tip $local_tip. The remote's tip was $remote_tip.
+
+Rules, none of which you may relax:
+- Work only in this worktree. Do not edit, reset, stash, check out or pull in $repo itself: other sessions and Durant are working there.
+- Never force-push, never --no-verify, never --no-gpg-sign. If a commit cannot be signed, stop: that is a BLOCKED outcome.
+- Do not drop, squash or rewrite commits. Merge; do not rebase, so that the checkout can later fast-forward to your result.
+- Do not take one side of a conflicted file wholesale without writing in the record which side and why.
+
+Steps:
+1. \`git fetch\`, then \`git merge -m "Merge origin/$branch into $branch (push-recovery)" origin/$branch\`.
+2. Resolve each conflict by reading what both sides meant to do. If you cannot tell which is right, stop: BLOCKED.
+3. Run the repo's quick checks if it has any (README, Makefile, justfile). A failure the merge caused is BLOCKED; a failure that is also on origin/$branch is recorded and does not block.
+4. Push with \`git push origin HEAD:$branch\`. It must be a fast-forward of the remote. If it is refused, fetch and merge once more; if it is refused again, BLOCKED.
+5. After a successful push, remove this worktree and its temporary branch, with \`git -C $repo\`: delete untracked files your checks left here, then \`git worktree unlock\`, \`git worktree remove\` (no --force), \`git branch -u origin/$branch $temp_branch\` and \`git branch -d $temp_branch\`. The upstream is set first because the checkout is behind the remote, so -d would refuse without it; never use -D. Leave the checkout's own branch alone: an ordinary \`git pull\` there will fast-forward it.
+
+The record: append every command that changed something, each conflict and how you resolved it, the checks you ran and their result, and the commits before and after. End it with one line starting \`Outcome: FIXED\` or \`Outcome: BLOCKED\`, followed by one sentence.
+- FIXED: then run \`$self fixed $record\`.
+- BLOCKED: push nothing, leave this worktree as it is, put the exact question for Durant after \`Outcome: BLOCKED\`, run \`$self blocked $record\`, and wait in this session ($session) for him.
+
+You have $limit_minutes minutes. If you are not done by then, that is BLOCKED.
+EOF
+}
+
+# ---------------------------------------------------------------------------
+# Attention
+
+blocked() {
+  local record=$1 repo outcome session text
+  [ -f "$record" ] || die "no record at $record"
+  repo=$(field "$record" Repo); session=$(field "$record" Session)
+  outcome=$(grep '^Outcome: ' "$record" | tail -n 1)
+  [ -n "$outcome" ] || outcome="Outcome: BLOCKED no outcome was written within $limit_minutes minutes"
+  text="**Push blocked ($(basename "$repo")):** ${outcome#Outcome: }. Record: \`$record\`; session: \`tmux attach -t $session\`."
+  enqueue "{\"op\": \"upsert_by_prefix\", \"writer\": \"push-recovery\", \"prefix\": $(json_string "**Push blocked ($(basename "$repo")):**"), \"text\": $(json_string "$text")}"
+  notify "Push blocked: $(basename "$repo")" "${outcome#Outcome: } (tmux attach -t $session)" request
+  say "blocked: $repo; loose end queued, record $record"
+}
+
+fixed() {
+  local record=$1 repo
+  [ -f "$record" ] || die "no record at $record"
+  repo=$(field "$record" Repo)
+  enqueue "{\"op\": \"remove_by_prefix\", \"writer\": \"push-recovery\", \"prefix\": $(json_string "**Push blocked ($(basename "$repo")):**")}"
+  notify "Push recovered: $(basename "$repo")" "Merged with the remote and pushed. Record: $record" "done"
+  say "fixed: $repo; record $record"
+}
+
+# run_agent RECORD: become the agent, with the instructions as its last argument.
+run_agent() {
+  local record=$1 instructions
+  instructions=$(prompt "$record") || exit 1
+  # $agent_command is a command line, split on purpose.
+  # shellcheck disable=SC2086
+  exec $agent_command "$instructions"
+}
+
+watch() {
+  local record=$1
+  [ -f "$record" ] || die "no record at $record"
+  sleep "$((limit_minutes * 60))"
+  grep -q '^Outcome: ' "$record" || blocked "$record"
+}
+
+# ---------------------------------------------------------------------------
+# Starting jobs
+
+# start_one REPO BRANCH STEP MESSAGE COMMIT DRY_RUN
+start_one() {
+  local repo=$1 branch=$2 step=$3 message=$4 commit=$5 dry_run=$6
+  local slug session stamp record worktree temp_branch local_tip remote_tip self
+  local -a knobs
+  slug=$(slug_of "$repo"); session=push-recovery-$slug
+  [ -e "$repo/.git" ] || { say "skipped $repo: not a git checkout here"; return 0; }
+  [ "$branch" != detached ] || { say "skipped $repo: detached HEAD"; return 0; }
+  local_tip=$(git -C "$repo" rev-parse --short -q --verify "refs/heads/$branch") \
+    || { say "skipped $repo: no branch $branch"; return 0; }
+  [ -z "$commit" ] || [ "$commit" = "$local_tip" ] \
+    || { say "skipped $repo: $branch has moved since the failure ($commit, now $local_tip)"; return 0; }
+  remote_tip=$(git -C "$repo" rev-parse --short -q --verify "$branch@{u}") \
+    || { say "skipped $repo: $branch has no upstream"; return 0; }
+  if [ "$(git -C "$repo" rev-list --count "$branch@{u}..$branch")" -eq 0 ] \
+    || [ "$(git -C "$repo" rev-list --count "$branch..$branch@{u}")" -eq 0 ]; then
+    say "skipped $repo: $branch and its upstream have not both moved any more"; return 0
+  fi
+  if grep -l -s -x -- "- Repo: $repo" "$records_dir"/*.md 2>/dev/null \
+      | xargs -r grep -l -s -x -- "- Local tip: $local_tip" 2>/dev/null | grep -q .; then
+    say "skipped $repo: already tried at $local_tip (push-recovery ls)"; return 0
+  fi
+  if tmux has-session -t "=$session" 2>/dev/null; then
+    say "skipped $repo: session $session is still open (tmux attach -t $session)"; return 0
+  fi
+  stamp=$(date '+%Y-%m-%d-%H%M%S')
+  record=$records_dir/$stamp-$slug.md
+  worktree=$records_dir/worktrees/$slug-$stamp
+  temp_branch=push-recovery/$stamp
+  if [ "$dry_run" -eq 1 ]; then
+    say "would start $session for $repo ($branch at $local_tip, remote at $remote_tip)"; return 0
+  fi
+  mkdir -p "$records_dir/worktrees" || return 1
+  git -C "$repo" worktree add -q -b "$temp_branch" "$worktree" "$branch" \
+    || { say "FAILED for $repo: could not make a worktree at $worktree"; return 1; }
+  git -C "$repo" worktree lock --reason "push-recovery on $(hostname); the other side of a shared checkout sees it as missing" "$worktree" 2>/dev/null || true
+  cat >"$record" <<EOF
+# Push recovery: $(basename "$repo"), $stamp
+
+- Repo: $repo
+- Branch: $branch
+- Local tip: $local_tip
+- Remote tip: $remote_tip
+- Unpushed commits: $(git -C "$repo" rev-list --count "$branch@{u}..$branch")
+- New on the remote: $(git -C "$repo" rev-list --count "$branch..$branch@{u}")
+- Failed step: $step
+- Message: $message
+- Worktree: $worktree
+- Temporary branch: $temp_branch
+- Session: $session
+- Time limit: $limit_minutes minutes
+
+## What the agent did
+
+EOF
+  self=$(command -v push-recovery || printf '%s' "$0")
+  # tmux runs a command line through the server's shell, with the server's
+  # environment.  So the windows get this script's knobs spelled out, and the
+  # many-line prompt is built inside the window (`agent'), not quoted here.
+  knobs=(env "PUSH_RECOVERY_DIR=$records_dir" "PUSH_RECOVERY_LIMIT_MINUTES=$limit_minutes" "PUSH_RECOVERY_AGENT=$agent_command")
+  [ -z "${PUSH_RECOVERY_QUEUE:-}" ] || knobs+=("PUSH_RECOVERY_QUEUE=$PUSH_RECOVERY_QUEUE")
+  [ -z "${PUSH_RECOVERY_NOTIFY:-}" ] || knobs+=("PUSH_RECOVERY_NOTIFY=$PUSH_RECOVERY_NOTIFY")
+  tmux new-session -d -s "$session" -n agent -c "$worktree" "$(printf '%q ' "${knobs[@]}" "$self" agent "$record")" \
+    || { say "FAILED for $repo: could not start tmux session $session (worktree left at $worktree)"; return 1; }
+  tmux new-window -d -t "=$session" -n watch -c "$worktree" "$(printf '%q ' "${knobs[@]}" "$self" watch "$record")" \
+    || say "warning: no time-limit watcher for $session"
+  say "started $session for $repo; attach: tmux attach -t $session; record: $record"
+}
+
+start() {
+  local from_line=1 dry_run=0 rc=0 seen=$'\n'
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --from-line) from_line=${2:?--from-line needs a number}; shift 2 ;;
+      --dry-run|-n) dry_run=1; shift ;;
+      *) die "start: unknown argument $1" ;;
+    esac
+  done
+  [ "${PUSH_RECOVERY:-1}" = 1 ] || return 0
+  [ -f "$failure_log" ] || return 0
+  command -v tmux >/dev/null 2>&1 || { say "no tmux on PATH; no job started"; return 1; }
+  # time, repo, branch, step, message, commit.  Tabs keep empty fields apart
+  # only with a non-whitespace separator, so they are turned into \x1f first.
+  while IFS=$'\x1f' read -r _ repo branch step message commit; do
+    case $step in rebase|merge) ;; *) continue ;; esac
+    case $seen in *$'\n'"$repo"$'\n'*) continue ;; esac
+    seen+=$repo$'\n'
+    start_one "$repo" "$branch" "$step" "$message" "${commit:-}" "$dry_run" || rc=1
+  done < <(tail -n "+$from_line" "$failure_log" | tr '\t' '\037')
+  return $rc
+}
+
+list() {
+  local record outcome
+  [ -d "$records_dir" ] || return 0
+  # Record names start with their date, so a reverse sort is newest first.
+  find "$records_dir" -maxdepth 1 -name '*.md' 2>/dev/null | sort -r | while IFS= read -r record; do
+    outcome=$(grep '^Outcome: ' "$record" | tail -n 1)
+    printf '%s  %s\n    %s\n' "$(basename "$record" .md)" "$(field "$record" Repo)" "${outcome:-no outcome yet (session $(field "$record" Session))}"
+  done
+}
+
+case ${1-} in
+  start) shift; start "$@" ;;
+  ls) list ;;
+  prompt) prompt "${2:?usage: push-recovery prompt RECORD}" ;;
+  blocked) blocked "${2:?usage: push-recovery blocked RECORD}" ;;
+  fixed) fixed "${2:?usage: push-recovery fixed RECORD}" ;;
+  agent) run_agent "${2:?usage: push-recovery agent RECORD}" ;;
+  watch) watch "${2:?usage: push-recovery watch RECORD}" ;;
+  -h|--help|help|'') sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command: $1 (try --help)" ;;
+esac
