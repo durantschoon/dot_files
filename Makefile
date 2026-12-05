@@ -2861,6 +2861,10 @@ check-agent-permissions:
 check-link-dotfile:
 	@sh tests/link-dotfile-smoke.sh
 
+.PHONY: check-skill-provenance
+check-skill-provenance:
+	@$(CURDIR)/bin/skill-provenance "$(CURDIR)"
+
 .PHONY: check-codex-skills
 check-codex-skills:
 	@sh tests/codex/skills-smoke.sh

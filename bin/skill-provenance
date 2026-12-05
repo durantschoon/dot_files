@@ -1,0 +1,53 @@
+#!/bin/sh
+# skill-provenance -- READ-ONLY: list skills and agents under ~/.claude,
+# ~/.codex, ~/.agents and ~/.cursor that do not come from this repo.
+#
+# Usage: skill-provenance [DOTFILES_DIR]        (default ~/dot_files)
+#   ALLOW=name,name  skip those entry names (also: one name per line in
+#                    DOTFILES_DIR/.skill-provenance-allow)
+#
+# An entry is fine when it is a symlink resolving into DOTFILES_DIR (or a Guix
+# store link named claude-skill-* / gemini-skill-*).  Anything else prints
+# "ORPHAN <path> (<why>)" plus the mv that would set it aside (never run).
+# Exit 1 when there is any orphan.  Never writes, moves or deletes.
+set -u
+dot=${1:-$HOME/dot_files}
+allow=",${ALLOW:-},"
+[ -f "$dot/.skill-provenance-allow" ] && \
+    allow="$allow$(tr '\n' ',' < "$dot/.skill-provenance-allow")"
+orphans=0
+
+# generated agent files carry this marker instead of being links
+generated() { grep -q 'GENERATED FILE' "$1" 2>/dev/null; }
+
+check_root() {
+    root=$1
+    [ -d "$root" ] || return 0
+    for p in "$root"/* "$root"/.[!.]*; do
+        [ -e "$p" ] || [ -L "$p" ] || continue
+        name=$(basename "$p")
+        case "$name" in synced|.trash|.backups|.system|agent-templates|skills-cursor) continue ;; esac
+        case "$allow" in *",$name,"*) continue ;; esac
+        if [ -L "$p" ]; then
+            dest=$(readlink "$p")
+            case "$dest" in
+                "$dot"/*|/gnu/store/*-claude-skill-*|/gnu/store/*-gemini-skill-*) continue ;;
+            esac
+            if [ ! -e "$p" ]; then why="dangling link -> $dest"; else why="foreign link -> $dest"; fi
+        elif [ -d "$p" ]; then why="real dir"
+        else
+            generated "$p" && continue
+            why="real file"
+        fi
+        orphans=$((orphans + 1))
+        echo "ORPHAN $p ($why)"
+        echo "  set aside: mv '$p' '$p.native_BAK'   # or SAVED/ with SAVED-FROM.md"
+    done
+}
+
+for r in "$HOME/.claude/skills" "$HOME/.claude/agents" "$HOME/.codex/skills" \
+         "$HOME/.agents/skills" "$HOME/.cursor/skills" "$HOME/.cursor/agents"; do
+    check_root "$r"
+done
+echo "skill-provenance: $orphans orphan(s)"
+[ "$orphans" -eq 0 ]

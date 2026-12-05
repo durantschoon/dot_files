@@ -182,3 +182,10 @@ fi
 # a symlink into this repo (or a Guix store path) until `mise trust'ed.
 # .python-version stays uv's.  Harmless where mise is absent (Guix System).
 export MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS=node
+
+# Branching-stages calibration ledger (2026-12-05): ONE file shared by every
+# agent (claude, codex, agy, grok-build/cursor) so predictions accumulate in a
+# single place.  horizons.csv is always read/written beside it.  Read by every
+# zsh, interactive or not, so agent sessions inherit it.  A value already in
+# the environment wins.
+export BRANCHING_STAGES_LEDGER="${BRANCHING_STAGES_LEDGER:-$HOME/Repos/AGENTS/branching-stages/ledger.csv}"
