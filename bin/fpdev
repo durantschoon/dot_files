@@ -9,6 +9,11 @@
 # starts with no shell environment.
 FP_HOME="${FP_HOME:-$HOME/Repos/others/freeplane}"
 export JAVA_HOME="${JAVA_HOME:-$HOME/.sdkman/candidates/java/current}"
+# freeplane.sh passes -Xdock:icon=BIN/freeplane256.png, which macOS upscales
+# blurrily in the cmd-tab switcher. freeplane.sh puts the caller's JAVA_OPTS
+# after its own flags, so this 512px icon (from the source tree) wins.
+FP_ICON="$FP_HOME/freeplane/src/editor/resources/images/Freeplane_frame_icon_512x512.png"
+[ -f "$FP_ICON" ] && export JAVA_OPTS="-Xdock:icon=$FP_ICON ${JAVA_OPTS:-}"
 [ $# -eq 0 ] && set -- "$HOME/MindMaps/proton_era/ProtonMetaMap.mm"
 cd "$FP_HOME/BIN" || { echo "fpdev: no build at $FP_HOME/BIN" >&2; exit 1; }
 nohup ./freeplane.sh "$@" > /tmp/fp.log 2>&1 &
