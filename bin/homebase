@@ -13,6 +13,12 @@
 #                          worktrees.last) and never deletes anything.
 #   autosave-worktrees.sh  media-announce's snapshot of uncommitted work to
 #                          origin wip/<name>/<label>, every tick (10 min)
+#   priorities_server.py --drain
+#                          media-announce's loose-ends queue into
+#                          LOOSE-ENDS.md, every tick.  Periodic drains of
+#                          local queues belong here, not inside a report
+#                          such as mr-hygiene.  Calendar events are not
+#                          drained here: only the Mac holds that credential
 #   mr-agents --refresh    update the editable Org activity table every tick;
 #                          preserve PAUSED and notes, never restart agents
 #
@@ -200,6 +206,23 @@ run_mr_hygiene() {
   fi
 }
 
+# The queue's applier is the only writer of LOOSE-ENDS.md; this only asks it to
+# run.  A quiet queue logs nothing, so the log shows drains that did something.
+run_loose_ends_drain() {
+  local applier=$autosave_repo/scripts/priorities_server.py output notable
+  [ -f "$applier" ] || { log "drain: $applier missing; skipped"; return 0; }
+  command -v python3 >/dev/null 2>&1 || { log "drain: no python3 on PATH; skipped"; return 1; }
+  if ! output=$(python3 "$applier" --drain 2>&1); then
+    log "drain: FAILED: $(printf '%s' "$output" | tail -n 1)"
+    return 1
+  fi
+  printf '%s\n' "$output" >>"$state_dir/drain.out"
+  # Log anything else it said, such as a commit that failed after applying.
+  notable=$(printf '%s\n' "$output" | grep -v -e '^applied 0, rejected 0$' -e '^rejected pile:')
+  [ -z "$notable" ] || log "drain: $(printf '%s' "$notable" | tr '\n' ' ')"
+  return 0
+}
+
 run_agent_census() {
   local census="$(dirname "$0")/mr-agents"
   if "$census" --refresh >>"$state_dir/mr-agents.out" 2>&1; then
@@ -223,6 +246,7 @@ tick() {
   # Exported for the whole tick: mr-hygiene's queue drain runs autosave too.
   export AUTOSAVE_HOST=${name:-$(default_name)}
   run_autosave "$AUTOSAVE_HOST" || rc=1
+  run_loose_ends_drain || rc=1
   run_agent_census || rc=1
   run_mr_hygiene "$force" || rc=1
   rmdir "$tick_lock" 2>/dev/null

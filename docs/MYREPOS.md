@@ -284,8 +284,15 @@ It runs unattended on the **homebase** only -- the one machine where the
 agents live. `bin/homebase` owns that: a 10-minute timer (shepherd
 `homebase-tick` from the Guix Home `homebase` layer; a LaunchAgent on macOS)
 runs `homebase tick`, which does nothing unless `homebase on` was said on
-this machine, and otherwise runs media-announce's autosave and, hourly,
+this machine, and otherwise runs media-announce's autosave, drains its
+loose-ends queue, refreshes the `mr-agents` table and, hourly, runs
 `mr-hygiene --quiet`.
+
+**Periodic drains belong to the tick**, not to `mr-hygiene`: a drain should not
+wait an hour or depend on a repo scan succeeding. (`mr-hygiene` still drains
+right after filing its own items.) Calendar events are not drained by the tick;
+`make calendar-drain` runs on the Mac, which holds the credential.
+`make check-homebase` tests the drain step.
 
 ```sh
 homebase               # status: is this the homebase, timer, last runs

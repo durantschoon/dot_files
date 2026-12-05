@@ -398,6 +398,7 @@ help-text:
 	@echo "                       to Claude Code, Codex, and the Cursor CLI (agy has no allowlist)"
 	@echo "  make check-agent-permissions - Smoke-test that grant and report gaps (part of make check)"
 	@echo "  make check-worktrees - Classify abandoned worktrees in scratch repos (part of make check)"
+	@echo "  make check-homebase - The tick's loose-ends drain, with a stub applier (part of make check)"
 	@echo "  make check-shell   - Shellcheck the sh/bash/dash scripts in bin/ (fails on errors, prints warnings; part of make check)"
 	@echo ""
 	@echo "Emacs Remote Server:"
@@ -2900,6 +2901,10 @@ check-prob-tests:
 check-radicle-tests:
 	@sh tests/radicle-smoke.sh
 
+.PHONY: check-homebase
+check-homebase:
+	@bash tests/homebase/drain.sh
+
 .PHONY: check-worktrees
 check-worktrees:
 	@python3 tests/hygiene/worktrees.py
@@ -3529,7 +3534,7 @@ check-home-ownership-tests:
 # check-agent-permissions reads the grant files and runs a scratch-HOME smoke
 # test; it writes nothing.  check-worktrees classifies scratch git repos.
 # check-shell runs shellcheck over bin/ and writes nothing.
-check: check-link-dotfile check-gemini-links check-claude-skill-links check-radicle-tests check-timezone check-system check-session-coupling check-shellcheck $(if $(filter $(FLAVOR_TERMUX),$(flavor)),check-tailscale-status,check-tailscale) check-orbstack check-protondrive check-espanso-windows check-home-ownership check-cloud-dirs check-radicle check-agent-permissions check-worktrees check-shell
+check: check-link-dotfile check-gemini-links check-claude-skill-links check-radicle-tests check-timezone check-system check-session-coupling check-shellcheck $(if $(filter $(FLAVOR_TERMUX),$(flavor)),check-tailscale-status,check-tailscale) check-orbstack check-protondrive check-espanso-windows check-home-ownership check-cloud-dirs check-radicle check-agent-permissions check-worktrees check-homebase check-shell
 	@echo "==> all checks passed"
 
 check-system: check-system-hosts check-keyd-sync check-channels-sync check-system-secrets
