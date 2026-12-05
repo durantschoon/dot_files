@@ -38,6 +38,10 @@ SCRIPT_UNDER_TEST="${0:A:h}/../../bin/cloud-dirs.sh"
 SCRATCH="${TMPDIR:-/tmp}/clouddirs-$$"
 trap 'rm -rf "$SCRATCH"' EXIT INT TERM HUP
 
+# The suite may itself run inside orb-guix, where the script says "not
+# applicable"; every case but the one about that models an ordinary machine.
+unset JOB_CONTAINER_SELF
+
 typeset -i FAILED=0
 ok()   { print "  ok: $1" }
 fail() { print -u2 "  FAIL: $1"; FAILED=$(( FAILED + 1 )) }
@@ -120,6 +124,19 @@ OUT=$(HOME="$H5" PROTON_DRIVE_DIR="$C5" bash "$SCRIPT_UNDER_TEST" check 2>&1)
     && ok "read the location from ~/.HOME" || fail "did not honour ~/.HOME"
 OUT=$(HOME="$H5" PROTON_DRIVE_DIR="$C5" bash "$SCRIPT_UNDER_TEST" setup 2>&1)
 [[ -L "$H5/Org/home" ]] && ok "sentinel drove the Org link" || fail "no Org link from sentinel"
+
+print "=== 7. orb-guix: not applicable, and nothing is touched ==="
+H6=$(new_home container); C6="$SCRATCH/container/cloud"
+for MODE in setup "check --strict"; do
+    OUT=$(JOB_CONTAINER_SELF=orb-guix run "$H6" "$C6" ${=MODE}) \
+        && ok "$MODE exits 0" || fail "$MODE failed in orb-guix"
+    [[ "$OUT" == "cloud dirs: not applicable"* ]] \
+        && ok "$MODE says not applicable" || fail "$MODE: unexpected output: $OUT"
+done
+[[ -z "$(ls -A "$H6")" ]] && ok "home left empty" || fail "something was created in orb-guix"
+OUT=$(JOB_CONTAINER_SELF=other run "$H6" "$C6" check)
+[[ "$OUT" == "cloud dirs ("* ]] && ok "another container is still checked" \
+    || fail "another container was skipped"
 
 print ""
 if (( FAILED )); then

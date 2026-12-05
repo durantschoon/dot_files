@@ -31,6 +31,13 @@
 # protondrive backend (two-way, via rclone bisync).  Everything below this line
 # is then platform-independent: the links do not care what ~/ProtonDrive is.
 #
+# WHERE IT DOES NOT APPLY.  The orb-guix container has no cloud dirs of its
+# own: what it needs of the Mac's is mounted in (compose.guix.yaml), so a
+# directory such as ~/MindMaps is real there on purpose.  Both modes say "not
+# applicable" and touch nothing.  The container is recognised by the
+# JOB_CONTAINER_SELF compose declares, not by its OrbStack kernel, which other
+# OrbStack machines share.
+#
 # WHAT THIS NEVER DOES.  It does not create a link whose target is absent -- a
 # dangling ~/Org/home is worse than none, because org-agenda then fails on
 # every file in it.  It does not delete or move anything that is not a symlink
@@ -193,6 +200,13 @@ rclone_report() {
         return 1
     fi
     printf '%srclone remote "%s" configured, bisync baseline present\n' "$prefix" "$CLOUD_RCLONE_REMOTE"
+    return 0
+}
+
+# Why cloud dirs do not apply to this machine; empty when they do.
+not_applicable_reason() {
+    [[ "${JOB_CONTAINER_SELF:-}" == orb-guix ]] \
+        && printf 'orb-guix gets what it needs through mounts from its host\n'
     return 0
 }
 
@@ -447,6 +461,15 @@ main() {
             *) die "unknown option: $arg" ;;
         esac
     done
+    local reason
+    reason=$(not_applicable_reason)
+    case "$mode" in
+        check|setup)
+            if [[ -n "$reason" ]]; then
+                log "cloud dirs: not applicable -- $reason"
+                return 0
+            fi ;;
+    esac
     case "$mode" in
         check) check_mode "$strict" ;;
         setup) setup_mode ;;
