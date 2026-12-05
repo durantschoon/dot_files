@@ -861,6 +861,12 @@ endif
 	@# in the claude/ submodule's git status.
 	@mkdir -p ~/.claude
 	@$(CURDIR)/bin/link-dotfile ~/dot_files/claude/CLAUDE.md ~/.claude/CLAUDE.md
+	@# Global Codex and Gemini instructions (the same rules as claude/CLAUDE.md,
+	@# where they apply).  Guix Home links these through the codex and gemini
+	@# layers (home/common.scm).
+	@mkdir -p ~/.codex ~/.gemini
+	@$(CURDIR)/bin/link-dotfile ~/dot_files/codex/AGENTS.md ~/.codex/AGENTS.md
+	@$(CURDIR)/bin/link-dotfile ~/dot_files/gemini/GEMINI.md ~/.gemini/GEMINI.md
 	@# Codex writes its own config.toml, so merge the repo's keys in rather
 	@# than linking it (Guix Home does the same at activation)
 	$(CURDIR)/bin/codex-defaults

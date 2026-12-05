@@ -1135,6 +1135,8 @@ call, so extensions never collide; only genuine double ownership does."
                          (error "agent-permissions activation failed")))
       (service home-files-service-type
                (list `(".aliases" ,(local-file "../.aliases" "aliases"))
+                     ;; Global Codex instructions.  Codex does not write this file.
+                     `(".codex/AGENTS.md" ,(local-file "../codex/AGENTS.md" "codex-agents.md"))
                      `(".tmux.conf" ,(local-file "../.tmux.conf" "tmux.conf"))
                      ;; Bazel limits: server heap, idle timeout, half the
                      ;; CPUs/RAM for local actions.  An unbounded build
@@ -1736,6 +1738,7 @@ call, so extensions never collide; only genuine double ownership does."
       (simple-service 'gemini-files home-files-service-type
                       (append
                        (list
+                        `(".gemini/GEMINI.md" ,(local-file "../gemini/GEMINI.md"))
                         `(".gemini/config/hooks.json" ,(local-file "../gemini/hooks.json"))
                         `(".gemini/config/scripts" ,(local-file "../gemini/scripts"
                                                                 "gemini-scripts"
