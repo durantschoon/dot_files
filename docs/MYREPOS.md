@@ -274,6 +274,12 @@ skipped. The one-line count goes to `LOOSE-ENDS.md` through the same queue.
 Fetch failures are named in the section; the classification then uses the
 refs already on disk.
 
+Every full run also names envelope checkouts (`~/Repos/enveloped/e*`) that
+no mr config lists, so `mr-brief` never looks at them: nothing registers a
+new one automatically. The report holds the sections to paste into
+`dot_files/private/mrconfig`, and a one-line item goes to `LOOSE-ENDS.md`.
+An entry in this host's `~/.mrconfig.local` counts as listed here.
+
 It runs unattended on the **homebase** only -- the one machine where the
 agents live. `bin/homebase` owns that: a 10-minute timer (shepherd
 `homebase-tick` from the Guix Home `homebase` layer; a LaunchAgent on macOS)

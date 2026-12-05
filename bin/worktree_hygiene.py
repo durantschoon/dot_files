@@ -62,6 +62,57 @@ def is_envelope_worktree(path: Path, envelope_root: Path) -> bool:
     return resolved.parent == root and resolved.name.startswith("e") and len(resolved.name) > 1
 
 
+def unlisted_envelope_checkouts(listed: list[str], envelope_root: Path | None = None) -> list[dict]:
+    """Envelope checkouts (envelope_root/e*) on disk that `mr ls' did not list.
+
+    Reads the directory, not `git worktree list': on a shared checkout the
+    worktree records may hold the other machine's paths.
+    """
+    root = envelope_root or (Path.home() / "Repos" / "enveloped")
+    known = {Path(p).resolve() for p in listed}
+    found: list[dict] = []
+    for path in sorted(root.glob("e*")):
+        if not (path / ".git").exists() or path.resolve() in known:
+            continue
+        branch = git(path, "symbolic-ref", "--short", "-q", "HEAD").stdout.strip()
+        # a linked worktree has a .git FILE; a clone of its own has a directory
+        found.append({"path": str(path), "name": path.name, "branch": branch,
+                      "linked": (path / ".git").is_file()})
+    return found
+
+
+def unlisted_markdown(found: list[dict]) -> str:
+    """Report section with paste-ready sections for dot_files/private/mrconfig."""
+    if not found:
+        return ""
+    lines = [
+        f"## 📋 Envelope Checkouts Missing From mr ({len(found)})",
+        "",
+        "`mr-brief` and `mr-hygiene` never look at these. Add them to `dot_files/private/mrconfig`:",
+        "",
+        "```ini",
+    ]
+    for item in found:
+        lines.append(f"[Repos/enveloped/{item['name']}]")
+        if item["linked"] and item["branch"]:
+            lines.append('checkout = git -C "$MR_REPO/../ENVELOPE_MAIN" worktree add '
+                         f"\"$MR_REPO\" '{item['branch']}'")
+        else:
+            reason = "detached HEAD" if item["linked"] else "a clone of its own, not a worktree"
+            lines.append(f"# {reason}: write the checkout line by hand")
+        lines.append("")
+    lines[-1] = "```"
+    return "\n".join(lines) + "\n"
+
+
+def unlisted_item(found: list[dict]) -> str | None:
+    """The one-line LOOSE-ENDS item, or None when everything is listed."""
+    if not found:
+        return None
+    names = ", ".join(item["name"] for item in found)
+    return f"**Repo Hygiene (mr config):** {len(found)} envelope checkout(s) not listed in mr: {names}"
+
+
 def git_common_dir(path: Path) -> str | None:
     res = git(path, "rev-parse", "--git-common-dir")
     if res.returncode != 0:

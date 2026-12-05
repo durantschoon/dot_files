@@ -5,6 +5,7 @@ Walks all repositories configured in myrepos (`mr -d / ls`), inspects:
   - Stash piles (age, commit hash, message, diffstat)
   - Uncommitted changes (modified tracked, untracked)
   - Branch drift (ahead/behind upstream, missing upstream)
+  - Envelope checkouts (~/Repos/enveloped/e*) that no mr config lists
 
 Records state in:
   1. SQLite database (~/.config/repo-hygiene/hygiene.db) for historical tracking
@@ -373,7 +374,7 @@ def save_to_db(conn: sqlite3.Connection, repos: list[dict], duration: float, unm
 # -----------------------------------------------------------------------------
 
 def generate_markdown(repos: list[dict], duration: float, unmanaged_agents: list[dict] = None,
-                      worktree_markdown: str = "") -> str:
+                      worktree_markdown: str = "", unlisted_markdown: str = "") -> str:
     """Generate structured Markdown hygiene report."""
     now = datetime.datetime.now()
     now_str = format_dt(now)
@@ -403,6 +404,9 @@ def generate_markdown(repos: list[dict], duration: float, unmanaged_agents: list
         f"**Summary:** {' | '.join(summary_parts)}",
         "",
     ]
+    if unlisted_markdown:
+        lines.append(unlisted_markdown.rstrip())
+        lines.append("")
     if worktree_markdown:
         lines.append(worktree_markdown.rstrip())
         lines.append("")
@@ -517,7 +521,7 @@ def enqueue_loose_ends(loose_ends_path: Path, payload: dict) -> tuple[bool, str]
 
 
 def sync_loose_ends(repos: list[dict], loose_ends_path: Path, unmanaged_agents: list[dict] = None,
-                    worktree_item: str | None = None) -> tuple[bool, str]:
+                    worktree_item: str | None = None, unlisted_item: str | None = None) -> tuple[bool, str]:
     """Hand the hygiene items to LOOSE-ENDS.md's one writer, the media-announce queue.
 
     Contract: media-announce docs/LOOSE-ENDS-WRITERS.md.  Nobody but the applier
@@ -544,6 +548,8 @@ def sync_loose_ends(repos: list[dict], loose_ends_path: Path, unmanaged_agents: 
         )
     if worktree_item:
         new_items.append(worktree_item)
+    if unlisted_item:
+        new_items.append(unlisted_item)
 
     return enqueue_loose_ends(loose_ends_path, {
         "op": "sync_prefix",
@@ -558,7 +564,7 @@ def sync_loose_ends(repos: list[dict], loose_ends_path: Path, unmanaged_agents: 
 # -----------------------------------------------------------------------------
 
 def print_terminal_summary(repos: list[dict], duration: float, verbose: bool, unmanaged_agents: list[dict] = None,
-                           worktree_summary: str | None = None):
+                           worktree_summary: str | None = None, unlisted: list[dict] = None):
     """Print colorized terminal summary."""
     is_tty = sys.stdout.isatty()
     B = "\033[1m" if is_tty else ""
@@ -580,6 +586,8 @@ def print_terminal_summary(repos: list[dict], duration: float, verbose: bool, un
     print(f"{'='*60}")
     if worktree_summary:
         print(f"{YL}Worktrees:{R} {worktree_summary}")
+    if unlisted:
+        print(f"{YL}Not listed in mr:{R} {', '.join(u['name'] for u in unlisted)} {D}(entries to paste are in the report){R}")
 
     if unmanaged_agents:
         print(f"{RD}{B}🤖 Unmanaged Agent Sessions Outside Tmux ({len(unmanaged_agents)} detected):{R}")
@@ -719,6 +727,9 @@ def main():
     worktree_item = worktrees.get("item") if worktrees else None
     worktree_summary = worktrees.get("summary") if worktrees else None
 
+    # Cheap, so every run: envelope checkouts that no mr config lists
+    unlisted = wt.unlisted_envelope_checkouts(paths)
+
     duration = time.time() - t0
 
     # Sort repos alphabetically
@@ -736,7 +747,8 @@ def main():
     if not args.no_md:
         try:
             args.md.parent.mkdir(parents=True, exist_ok=True)
-            md_content = generate_markdown(repos, duration, unmanaged_agents, worktree_markdown)
+            md_content = generate_markdown(repos, duration, unmanaged_agents, worktree_markdown,
+                                           wt.unlisted_markdown(unlisted))
             args.md.write_text(md_content, encoding="utf-8")
         except Exception as e:
             if not args.quiet:
@@ -744,7 +756,8 @@ def main():
 
     # 3. Update LOOSE-ENDS.md
     if not args.no_loose_ends and args.loose_ends.exists():
-        ok, msg = sync_loose_ends(repos, args.loose_ends, unmanaged_agents, worktree_item)
+        ok, msg = sync_loose_ends(repos, args.loose_ends, unmanaged_agents, worktree_item,
+                                  wt.unlisted_item(unlisted))
         if not ok:
             # Even --quiet reports this: a timer run logs stderr.
             print(f"[Note] {msg}", file=sys.stderr)
@@ -765,10 +778,11 @@ def main():
             "repos_count": len(repos),
             "unmanaged_agents": unmanaged_agents,
             "worktrees": worktree_summary,
+            "unlisted_envelope_checkouts": unlisted,
             "repos": repos
         }, indent=2))
     elif not args.quiet:
-        print_terminal_summary(repos, duration, args.verbose, unmanaged_agents, worktree_summary)
+        print_terminal_summary(repos, duration, args.verbose, unmanaged_agents, worktree_summary, unlisted)
         sweep_report = prob_sweep_report()
         if sweep_report:
             print("\nProblem-stack sessions that ran out of tokens:\n" + sweep_report)

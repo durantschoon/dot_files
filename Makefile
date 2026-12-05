@@ -2897,6 +2897,7 @@ check-radicle-tests:
 .PHONY: check-worktrees
 check-worktrees:
 	@python3 tests/hygiene/worktrees.py
+	@python3 tests/hygiene/unlisted.py
 	@sh tests/hygiene/prune-safe-smoke.sh
 
 # shellcheck over bin/.  Scripts are chosen by shebang, not extension, so a new
