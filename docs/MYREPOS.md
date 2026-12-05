@@ -199,8 +199,41 @@ runs the custom `pushahead` action: repos whose branch is ahead of upstream
 (the `^N` column of `mr-brief`) get a `git push`; the rest exit quietly and
 `-m` hides them.
 
+What it does before the push depends on the remote, after a `git fetch`:
+
+| Remote | Your unpushed commits | Action |
+| --- | --- | --- |
+| nothing new | any | push, no pull |
+| has new commits | linear | rebase onto the remote, then push |
+| has new commits | include a merge | merge the remote in, then push |
+
+It used to run `git pull --rebase --autostash` every time. With a merge among
+the unpushed commits that rebases even when the remote has nothing new: git
+flattens the merge and replays every commit it brought in. On 2026-12-05 that
+left two envelope checkouts stopped at pick 11 of 72 after a "Merge main into
+<branch>".
+
+A repo is never left half-done, and nothing is skipped silently:
+
+- A rebase or merge that stops (a conflict, or a commit that cannot be signed)
+  is aborted at once. The branch and your uncommitted changes are back as
+  they were, and nothing is pushed.
+- If your uncommitted changes do not re-apply after a rebase, git exits 0 and
+  leaves conflict markers. Nothing is pushed until `git status` is clean of
+  unresolved files; the changes are also in `git stash list`.
+- A repo already in the middle of a rebase, merge or cherry-pick is reported
+  on every run, and left alone. Before this it was skipped, because such a
+  repo has no upstream to compare with.
+- A refused push is tried once more, only if the remote moved in the meantime.
+- A submodule that fails stops the action before the superproject is pushed.
+
+Each failure is printed as `pushahead: <repo>: <what happened>` and appended
+to `${XDG_STATE_HOME:-~/.local/state}/mr-push-ahead/failures.tsv` (time, repo,
+branch, step, message; the steps are `stuck`, `upstream`, `fetch`, `rebase`,
+`merge`, `unmerged`, `push`). Tests: `make check-mr-tests`.
+
 ```sh
-mr-push-ahead --dry-run    # which repos would push, and what
+mr-push-ahead --dry-run    # which repos would push, and what (fetches; changes no branch)
 mr-push-ahead              # do it
 ```
 
@@ -209,8 +242,8 @@ Arguments pass straight to `git push`.
 **Radicle repos** (origin is `rad://...`, e.g. the `GIPS` submodule of
 `Repos/enveloped/eGIPS`) go through the same action, with two differences:
 
-- before the `pull --rebase`, `rad sync --fetch rad:<RID>` brings the peers'
-  refs into `~/.radicle/storage`, which is all `git pull` from a `rad://`
+- before the fetch, `rad sync --fetch rad:<RID>` brings the peers'
+  refs into `~/.radicle/storage`, which is all `git fetch` from a `rad://`
   remote ever reads. The RID is passed explicitly because bare `rad sync`
   looks for a remote *named* `rad` and fails ("Current directory is not a
   Radicle repository") when the Radicle remote is `origin`.

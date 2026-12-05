@@ -2897,6 +2897,13 @@ check-prob-tests:
 	@sh tests/prob/mark-smoke.sh
 	@sh tests/prob/import-smoke.sh
 
+# The `pushahead` action of .mrconfig against throwaway repos (no mr binary,
+# no network), and the `mr' wrapper in .aliases.
+.PHONY: check-mr-tests
+check-mr-tests:
+	@python3 tests/mr/pushahead.py
+	@python3 tests/mr/multiple-directories.py
+
 .PHONY: check-radicle-tests
 check-radicle-tests:
 	@sh tests/radicle-smoke.sh

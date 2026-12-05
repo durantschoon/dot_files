@@ -93,10 +93,13 @@ brief =
 # vanish from the output and `mr push' noise (and its failures on repos
 # that cannot push) is gone.  Extra arguments reach git push:
 #   mr-push-ahead --dry-run     (.aliases wrapper: mr -d / -m pushahead)
-# The pull before each push uses --rebase=merges: plain --rebase flattens
-# local merge commits (an envelope branch's "Merge main into X") into copies
-# of the merged commits, even when the upstream has not moved.
+# The remote is brought in only when it has something new, and a repo is
+# never left half-way through a rebase or merge: see pushahead_one in lib
+# and docs/MYREPOS.md.
 pushahead =
+    # A repo stopped in the middle of a rebase has no @{u}, so the ahead
+    # test below would skip it without a word.  Say so on every run.
+    pa_refuse_midop . || exit 1
     super_ahead=0
     if git rev-parse -q --verify '@{u}' >/dev/null 2>&1 && [ "$(git rev-list --count '@{u}..HEAD')" -gt 0 ]; then
         super_ahead=1
@@ -113,25 +116,17 @@ pushahead =
             break
         fi
     done
+    # Submodules first: a superproject pushed before them would point at
+    # commits no remote has.  A submodule that fails stops the action.
     if [ -n "$subs" ]; then
         for sub in $subs; do
             # Make the output bold cyan
             printf '\033[1;36mPushing submodule %s\033[0m\n' "$sub"
-            [ "$dry_run" -eq 1 ] || { rad_sync_fetch "$sub"; git -C "$sub" pull --rebase=merges --autostash; }
-            if [ "$dry_run" -eq 1 ] && is_rad "$sub"; then
-                echo "(dry run) rad remote: would push $(git -C "$sub" log --oneline HEAD --not --remotes | wc -l | tr -d ' ') commit(s)"
-            else
-                git -C "$sub" push "$@"
-            fi
+            pushahead_one "$sub" "$dry_run" "$@"
         done
     fi
     if [ "$super_ahead" -eq 1 ]; then
-        [ "$dry_run" -eq 1 ] || { rad_sync_fetch .; git pull --rebase=merges --autostash; }
-        if [ "$dry_run" -eq 1 ] && is_rad .; then
-            echo "(dry run) rad remote: would push $(git rev-list --count '@{u}..HEAD') commit(s)"
-        else
-            git push "$@"
-        fi
+        pushahead_one . "$dry_run" "$@"
     fi
 lib =
     # rad_sync_fetch DIR: for a Radicle repo (origin is rad://...), pull the
@@ -158,6 +153,142 @@ lib =
         rid=$(git -C "$1" remote get-url origin)
         rid=${rid#rad://}
         rad sync --fetch "rad:${rid%%/*}" || true
+    }
+    # pushahead_one DIR DRY_RUN [git push args]: push DIR's branch, bringing
+    # the remote in first only when the remote has commits DIR lacks.
+    #   remote has nothing new      -> push, no pull.  A `pull --rebase' here
+    #                                  would still rebase when the unpushed
+    #                                  commits include a merge, flatten it
+    #                                  and replay everything it brought in.
+    #   remote moved, linear range  -> rebase onto it
+    #   remote moved, merge in range-> merge it in.  A plain rebase would
+    #                                  flatten the merge; --rebase=merges
+    #                                  makes it again, and a merge that had
+    #                                  conflicts resolved conflicts again.
+    # A rebase or merge that stops is aborted at once, so the branch and any
+    # autostashed changes are back as they were.  Every failure is printed
+    # and appended to $XDG_STATE_HOME/mr-push-ahead/failures.tsv.
+    pushahead_one() {
+        pa_dir=$1
+        pa_dry=$2
+        shift 2
+        pa_refuse_midop "$pa_dir" || return 1
+        if [ "$pa_dry" -eq 1 ]; then
+            # git-remote-rad refuses --dry-run, so only count for rad
+            if is_rad "$pa_dir"; then
+                echo "(dry run) rad remote: would push $(git -C "$pa_dir" rev-list --count HEAD --not --remotes) commit(s)"
+                return 0
+            fi
+            # A fetch changes no branch; without it a moved remote would
+            # show as a refused push, which the real run does not get.
+            pa_behind=0
+            if git -C "$pa_dir" rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+                git -C "$pa_dir" fetch --quiet || true
+                pa_behind=$(git -C "$pa_dir" rev-list --count 'HEAD..@{u}')
+            fi
+            if [ "$pa_behind" -gt 0 ]; then
+                pa_how=rebase
+                if [ "$(git -C "$pa_dir" rev-list --count --merges '@{u}..HEAD')" -gt 0 ]; then
+                    pa_how=merge
+                fi
+                echo "(dry run) the remote has $pa_behind new commit(s): would $pa_how, then push $(git -C "$pa_dir" rev-list --count '@{u}..HEAD') commit(s)"
+            else
+                git -C "$pa_dir" push "$@"
+            fi
+            return 0
+        fi
+        if ! git -C "$pa_dir" rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+            pa_fail "$pa_dir" upstream "no upstream branch (detached HEAD?); not pushed"
+            return 1
+        fi
+        rad_sync_fetch "$pa_dir"
+        pa_try=1
+        while :; do
+            if ! git -C "$pa_dir" fetch --quiet; then
+                pa_fail "$pa_dir" fetch "fetch failed; nothing changed, not pushed"
+                return 1
+            fi
+            pa_integrate "$pa_dir" || return 1
+            if git -C "$pa_dir" push "$@"; then
+                return 0
+            fi
+            # Refused.  Try once more, and only when the remote moved while
+            # we were pushing; any other refusal would just repeat itself.
+            git -C "$pa_dir" fetch --quiet || true
+            if [ "$pa_try" -eq 1 ] && [ "$(git -C "$pa_dir" rev-list --count 'HEAD..@{u}')" -gt 0 ]; then
+                pa_try=2
+                echo "pushahead: the remote moved during the push; trying once more" >&2
+                continue
+            fi
+            pa_fail "$pa_dir" push "push refused; nothing changed locally"
+            return 1
+        done
+    }
+    # pa_integrate DIR: after a fetch, bring @{u} into DIR if it has commits
+    # DIR lacks.  Returns 1, with DIR as it was, when that cannot be done.
+    pa_integrate() {
+        if [ "$(git -C "$1" rev-list --count 'HEAD..@{u}')" -gt 0 ]; then
+            pa_rc=0
+            if [ "$(git -C "$1" rev-list --count --merges '@{u}..HEAD')" -gt 0 ]; then
+                pa_how=merge
+                git -C "$1" merge --no-edit --autostash '@{u}' || pa_rc=$?
+            else
+                pa_how=rebase
+                git -C "$1" rebase --autostash || pa_rc=$?
+            fi
+            if [ "$pa_rc" -ne 0 ]; then
+                case "$(pa_midop "$1")" in
+                    rebase) git -C "$1" rebase --abort || true ;;
+                    merge) git -C "$1" merge --abort || true ;;
+                esac
+                if [ -n "$(pa_midop "$1")" ]; then
+                    pa_fail "$1" "$pa_how" "$pa_how stopped and could not be aborted (git status); not pushed"
+                else
+                    pa_fail "$1" "$pa_how" "$pa_how onto the remote stopped (a conflict, or a commit that could not be signed); undone, the branch is as it was; not pushed"
+                fi
+                return 1
+            fi
+        fi
+        # Uncommitted changes that did not re-apply after a rebase leave
+        # conflict markers and exit 0.  Never push past unresolved files.
+        if [ -n "$(git -C "$1" ls-files --unmerged)" ]; then
+            pa_fail "$1" unmerged "files with unresolved conflicts (git status); if a rebase just ran, your uncommitted changes are also in git stash list; not pushed"
+            return 1
+        fi
+        return 0
+    }
+    # pa_midop DIR: print rebase, merge or cherry-pick when DIR is in the
+    # middle of one; nothing otherwise.
+    pa_midop() {
+        pa_git=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+        if [ -d "$pa_git/rebase-merge" ] || [ -d "$pa_git/rebase-apply" ]; then
+            echo rebase
+        elif [ -f "$pa_git/MERGE_HEAD" ]; then
+            echo merge
+        elif [ -f "$pa_git/CHERRY_PICK_HEAD" ]; then
+            echo cherry-pick
+        fi
+    }
+    pa_refuse_midop() {
+        pa_state=$(pa_midop "$1")
+        if [ -z "$pa_state" ]; then
+            return 0
+        fi
+        pa_fail "$1" stuck "in the middle of a $pa_state (git status); finish or abort it; not pushed"
+        return 1
+    }
+    # pa_fail DIR STEP MESSAGE: report on stderr and append one line
+    # (time, repo, branch, step, message; tab-separated) to the failure log.
+    pa_fail() {
+        pa_where=${MR_REPO:-$PWD}
+        pa_where=${pa_where%/}
+        if [ "$1" != . ]; then
+            pa_where="$pa_where/$1"
+        fi
+        echo "pushahead: $pa_where: $3" >&2
+        pa_log=${XDG_STATE_HOME:-$HOME/.local/state}/mr-push-ahead
+        mkdir -p "$pa_log" 2>/dev/null || return 0
+        printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$pa_where" "$(git -C "$1" symbolic-ref --short -q HEAD || echo detached)" "$2" "$3" >> "$pa_log/failures.tsv" 2>/dev/null || true
     }
     local_only() {
         [ ! -d "$MR_REPO" ] && return 0
