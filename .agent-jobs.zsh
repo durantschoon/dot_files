@@ -42,6 +42,10 @@
 #                                 (up, quiet); --apply removes all but idle after
 #                                 backing them up. Refuses right after a restart.
 # agent-prune --restore [STAMP]    list prune backups, or put one back.
+# agent-repair [--apply]           list the stored relaunch commands an engine's CLI
+#                                 no longer accepts (agy `continue', now `--continue');
+#                                 --apply rewrites them in place after backing them
+#                                 up. Changes nothing else and starts no session.
 # job-hibernate                    before a reboot, on this machine and its container
 #                                 hosts: snapshot work, save and stop plain jobs,
 #                                 record which agents are up. job-revive after it.
@@ -121,11 +125,41 @@ _agent_ended_at() {
   local stamp; stamp=$(<"$f"); print -r -- "${stamp:-unknown}"
 }
 
+# Failed exits. The same wrapper writes LABEL.failed when the agent exits with
+# any other status: the stamp, `exit N', and the last lines the pane showed.
+# The pane is where an agent's own complaint goes -- agy's `unexpected argument
+# "continue"', claude's `No conversation found to continue' -- and tmux closes
+# it with the session the moment the agent is gone, so without this file a
+# relaunch that died at once left nothing to read (2026-12-04: five agy agents
+# lost that way, silently). agent-relaunch removes the file before a kick and
+# prints it when the session does not stay; agent-run, agent-adopt, agent-rm
+# and agent-prune remove it. Mode 600: the lines can be conversation text.
+_agent_failed_file() { print -r -- "$(_agent_registry_dir)/$1.failed" }
+
 # _agent_wrap_cmd LABEL QUOTED_CMD: QUOTED_CMD (already sh-quoted) followed by
-# the clean-exit marker, as one sh command string for tmux new-session.
+# the clean-exit marker and the failed-exit note, as one sh command string for
+# tmux new-session. tmux is named by its full path because the note is written
+# from inside the pane, whose PATH is the tmux server's.
 _agent_wrap_cmd() {
-  local marker flag; marker=$(_agent_ended_file "$1"); flag=$(_agent_hibernating_file)
-  print -r -- "$2; rc=\$?; [ \"\$rc\" -eq 0 ] && [ ! -e ${(qq)flag} ] && date '+%Y-%m-%dT%H:%M:%S%z' > ${(qq)marker}; exit \"\$rc\""
+  local marker flag failed tmuxq
+  marker=$(_agent_ended_file "$1"); flag=$(_agent_hibernating_file)
+  failed=$(_agent_failed_file "$1"); tmuxq=${(qq)${commands[tmux]:-tmux}}
+  local stamp="date '+%Y-%m-%dT%H:%M:%S%z'"
+  local ok="[ -e ${(qq)flag} ] || $stamp > ${(qq)marker}"
+  local tail="$tmuxq capture-pane -p -t \"\$TMUX_PANE\" 2>/dev/null | sed '/^[[:space:]]*\$/d' | tail -n 6"
+  local bad="( umask 077; { $stamp; echo \"exit \$rc\"; $tail; } > ${(qq)failed} ) 2>/dev/null"
+  print -r -- "$2; rc=\$?; if [ \"\$rc\" -eq 0 ]; then $ok; else $bad; fi; exit \"\$rc\""
+}
+
+# _agent_failed_note LABEL: what LABEL.failed says, as `exit N at STAMP' in
+# REPLY and the pane lines in reply. Failure when there is no such file.
+_agent_failed_note() {
+  local f; f=$(_agent_failed_file "$1")
+  typeset -g REPLY=""; typeset -ga reply; reply=()
+  [[ -s $f ]] || return 1
+  local -a lines; lines=("${(@f)$(<"$f")}")
+  REPLY="${lines[2]:-exit ?} at ${lines[1]:-unknown}"
+  reply=("${(@)lines[3,-1]}")
 }
 
 # _agent_relaunch_guard LABEL ENGINE TASK: the prefix every stored relaunch
@@ -228,7 +262,7 @@ agent-run() {
   _agent_job_check_owner "$engine" "$task" || return
   local label; label=$(launchd-label "$task") || return
   # Starting or refreshing a task means it is wanted again.
-  command rm -f -- "$(_agent_ended_file "$label")"
+  command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
   # JOB_TASK / JOB_REPO in the session's environment, so that a recap skill
   # running inside this session can write logs/<task>.recap.md without
   # being told which task it is (.jobs.zsh, _job_tmux_env_flags; empty on a
@@ -898,6 +932,8 @@ agent-relaunch() {
   for wd in "${(k)chosen[@]}"; do
     label=$chosen[$wd]
     print -u2 "agent-relaunch: kickstarting $label ($nameof[$label]) in $wdof[$label]"
+    # A note from an earlier failure would be read back as this kick's.
+    command rm -f -- "$(_agent_failed_file "$label")"
     if [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )) && _launchd_loaded "$label"; then
       if launchctl kickstart "$(_launchd_domain)/$label" >/dev/null 2>&1; then
         kicked+=("$label")
@@ -916,23 +952,222 @@ agent-relaunch() {
 
   # What came back. Bounded poll, never a fixed sleep: a pane shell takes about
   # a second, and an agent that never comes back must be reported as such
-  # rather than waited on forever.
+  # rather than waited on forever. A failed-exit note ends the wait early: the
+  # session was there and is already gone.
   integer j
+  local -a back
   for label in "${kicked[@]}"; do
     name=$nameof[$label]
     for (( j = 1; j <= 20; j++ )); do
       tmux has-session -t "=$name" 2>/dev/null && break
+      [[ -e $(_agent_failed_file "$label") ]] && break
       sleep 0.5
     done
     if tmux has-session -t "=$name" 2>/dev/null; then
-      print -u2 "agent-relaunch: $name is back (tmux-go ${taskof[$label]} to attach)"
+      back+=("$label")
     else
       local log_hint="logs/${taskof[$label]}.latest.log"
       [[ $OSTYPE == darwin* ]] && log_hint="logs/${taskof[$label]}.launchd.log"
       print -u2 "agent-relaunch: $name did NOT come back -- agent-status $engine, then $log_hint in $wdof[$label]"
+      _agent_relaunch_why "$label" "$engine"
+    fi
+  done
+  # A session that exists is not yet an agent that stayed. tmux has the session
+  # the instant the kick returns, and an agent that rejects its arguments
+  # (`agy continue', 2026-12-04) or finds no conversation exits a moment later,
+  # taking the session with it: reported straight away, every one of those read
+  # "is back". So each is watched for AGENT_RELAUNCH_SETTLE seconds (default 3)
+  # first, in one shared window that ends early once none is left to watch.
+  # A bound, not a proof: an agent that dies later shows as MISSING in the
+  # status below and has its reason in the failed-exit note.
+  integer alive ticks=$(( ${AGENT_RELAUNCH_SETTLE:-3} * 2 ))
+  if (( $#back )); then
+    for (( j = 1; j <= ticks; j++ )); do
+      alive=0
+      for label in "${back[@]}"; do
+        tmux has-session -t "=$nameof[$label]" 2>/dev/null && (( alive++ ))
+      done
+      (( alive )) || break
+      sleep 0.5
+    done
+  fi
+  for label in "${back[@]}"; do
+    name=$nameof[$label]
+    if tmux has-session -t "=$name" 2>/dev/null; then
+      print -u2 "agent-relaunch: $name is back (tmux-go ${taskof[$label]} to attach)"
+    else
+      print -u2 "agent-relaunch: $name started and exited at once -- it is NOT back"
+      _agent_relaunch_why "$label" "$engine"
     fi
   done
   agent-status "$engine"
+}
+
+# _agent_relaunch_why LABEL ENGINE: after a kick that left no session, print
+# what is known about why -- the failed-exit note the session's wrapper wrote
+# (status and the pane's last lines), and whether the stored command is one
+# agent-repair would rewrite.
+_agent_relaunch_why() {
+  local label=$1 engine=$2 line
+  if _agent_failed_note "$label"; then
+    print -u2 "agent-relaunch:   $REPLY; the pane's last lines:"
+    for line in "${reply[@]}"; do print -u2 -r -- "agent-relaunch:   | $line"; done
+  fi
+  _agent_repair_cmd "$engine" "$(_agent_agent_relaunch_cmd "$label")"
+  [[ -n $REPLY ]] && print -u2 "agent-relaunch:   its stored command is out of date ($REPLY): agent-repair --apply rewrites it"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# agent-repair: stored relaunch commands an engine's CLI no longer accepts
+# ---------------------------------------------------------------------------
+# agent-run bakes the whole relaunch command into the agent's definition (the
+# registry conf, on macOS the launchd plist too, and the checkout's
+# logs/<task>.job record). A fix to how an engine is resumed therefore reaches
+# only agents registered after it: every older definition keeps failing the
+# way it did. This is the verb that carries such a fix to them.
+#
+# It is a rewrite of known-bad fragments, NOT a regeneration from the current
+# code. Regenerating would be simpler and would lose what each definition
+# baked in when it was made -- the permission mode, an executable override,
+# the tmux socket directory, the pinned conversation. So everything a repair
+# does not name stays byte for byte, and a definition written before a later
+# feature (the login gate, the exit notes) does not gain it here.
+#
+# One repair so far, in _agent_repair_cmd; add the next one beside it.
+
+# _agent_repair_cmd ENGINE CMD: reply=(CMD with every known-bad fragment
+# replaced), REPLY=what was replaced (empty when CMD needs nothing). Sets
+# rather than prints, so the caller gets both without a subshell.
+_agent_repair_cmd() {
+  local engine=$1 cmd=$2 sq=\'
+  typeset -g REPLY=""; typeset -ga reply
+  # One level of sh quoting deep, which is where the agent's own argv sits in
+  # a stored command: the word W is written  '\''W'\''.
+  local q="$sq\\$sq$sq"
+  case $engine in
+    agy)
+      # The bare word `continue' as an argument (see _agent_resume_args).
+      local old=" ${q}continue${q}" new=" ${q}--continue${q}"
+      if [[ $cmd == *"$old"* ]]; then
+        cmd=${cmd//"$old"/$new}
+        REPLY="agy continue -> agy --continue"
+      fi ;;
+  esac
+  reply=("$cmd")
+}
+
+# _agent_repair_write LABEL ENGINE NAME NEWCMD BACKUPDIR: store NEWCMD as
+# LABEL's relaunch command, wherever the old one is stored. On failure REPLY
+# says why. A repair is not a start, so neither thing agent-relaunch ranks a
+# checkout's agents by moves: the record's `at=' is carried over and the
+# definition keeps its mtime.
+_agent_repair_write() {
+  local label=$1 engine=$2 name=$3 new=$4 dir=$5
+  local task=${label##*.} wd conv conf plist at here
+  typeset -g REPLY=""
+  local -i darwin=0
+  [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )) && darwin=1
+  wd=$(_agent_agent_wd "$label")
+  [[ -n $wd && -d $wd ]] || { REPLY="its checkout ${wd:-(unknown)} is gone (agent-prune lists such rows)"; return 1 }
+  conv=$(_agent_agent_conversation "$label" 2>/dev/null)
+  conf=$(_agent_conf_file "$label"); plist=$(_launchd_plist "$label")
+  at=$(_agent_agent_at "$wd" "$task" 2>/dev/null)
+  if (( darwin )); then
+    # launchd-run names the plist from the directory it runs in, so the
+    # checkout must still name this agent as its definition does.
+    here=$(cd -q -- "$wd" && launchd-label "$task" 2>/dev/null)
+    [[ $here == "$label" ]] || { REPLY="its checkout $wd now names it ${here:-nothing} (agent-repo-rename moves a renamed repo's agents)"; return 1 }
+  fi
+
+  mkdir -p -- "$dir" || { REPLY="cannot create the backup directory $dir"; return 1 }
+  if [[ -f $conf ]]; then
+    command cp -p -- "$conf" "$dir/" || { REPLY="cannot back up $conf"; return 1 }
+  fi
+  if (( darwin )) && [[ -f $plist ]]; then
+    command cp -p -- "$plist" "$dir/" || { REPLY="cannot back up $plist"; return 1 }
+  fi
+
+  if [[ -f $conf ]]; then
+    _agent_conf_save "$label" "$engine" "$task" "$name" "$wd" "$new" "$conv" \
+      || { REPLY="cannot write $conf"; return 1 }
+    command touch -r "$dir/${conf:t}" -- "$conf" 2>/dev/null
+  fi
+  if (( darwin )); then
+    ( cd -q -- "$wd" && launchd-run "$task" --restart no -- /bin/sh -c "$new" ) 2>/dev/null \
+      || { REPLY="launchd would not reload it (launchd-status $task in $wd); the old plist is in $dir"; return 1 }
+    [[ -f $dir/${plist:t} ]] && command touch -r "$dir/${plist:t}" -- "$plist" 2>/dev/null
+    # launchd-run recorded at=now; the last at= is the one that counts.
+    [[ -n $at ]] && ( cd -q -- "$wd" && _job_record "$task" "at=$at" )
+  else
+    ( cd -q -- "$wd" && _job_record "$task" ${at:+"at=$at"} runner=registry "root=$wd" \
+        restart=no "cmd=$(_job_quote_argv /bin/sh -c "$new")" ) \
+      || { REPLY="rewrote $conf but could not append to $wd/logs/$task.job"; return 1 }
+  fi
+  return 0
+}
+
+# agent-repair [--apply]
+#
+# Every registered agent of every engine, in every checkout. With no argument
+# it lists the definitions that would change and changes nothing. --apply
+# copies each old definition into .repair-backup-<stamp>/ in the registry,
+# then rewrites the conf (and reloads the launchd agent on macOS) and appends
+# the new command to the checkout's job record.
+#
+# No session is started or stopped off macOS: agent-relaunch ENGINE or
+# herdr-revive brings the missing ones back afterwards. On macOS reloading a
+# launchd agent runs it once, as a login would, so a missing session that the
+# login rules allow comes back by itself. Agents that are not loaded there
+# are not listed by any agent-* verb and are not repaired either.
+agent-repair() {
+  _agent_job_guard || return
+  local usage="usage: agent-repair [--apply]"
+  local -i apply=0
+  case ${1-} in
+    "") ;;
+    --apply) apply=1; shift ;;
+    *) print -u2 "agent-repair: unknown argument '$1'"; print -u2 "$usage"; return 64 ;;
+  esac
+  (( $# )) && { print -u2 "$usage"; return 64 }
+
+  local -a labels; labels=(${(f)"$(_agent_job_labels)"})
+  local label name engine old new what dir
+  local -i found=0 rewrote=0 skipped=0
+  dir="$(_agent_registry_dir)/.repair-backup-$(command date '+%Y%m%d-%H%M%S')"
+  for label in "${labels[@]}"; do
+    [[ -n $label ]] || continue
+    name=$(_agent_agent_session "$label") || continue      # not an agent-run agent
+    engine=$(_agent_agent_engine "$label") || continue
+    old=$(_agent_agent_relaunch_cmd "$label") || continue
+    _agent_repair_cmd "$engine" "$old"; what=$REPLY; new=$reply[1]
+    [[ -n $what ]] || continue
+    (( found++ ))
+    if (( ! apply )); then
+      print -r -- "agent-repair: would rewrite $label ($name) -- $what"
+    elif _agent_repair_write "$label" "$engine" "$name" "$new" "$dir"; then
+      (( rewrote++ ))
+      print -r -- "agent-repair: rewrote $label ($name) -- $what"
+    else
+      (( skipped++ ))
+      print -u2 -r -- "agent-repair: SKIPPED $label ($name) -- $REPLY"
+    fi
+  done
+
+  if (( ! found )); then
+    print -r -- "agent-repair: nothing to repair -- every stored relaunch command is current"
+    return 0
+  fi
+  if (( ! apply )); then
+    print -r -- "agent-repair: $found definition(s) would be rewritten; nothing was changed (agent-repair --apply)"
+    return 0
+  fi
+  local tail=""; (( skipped )) && tail=", $skipped skipped"
+  print -r -- "agent-repair: $rewrote rewritten$tail"
+  (( rewrote )) && print -r -- "agent-repair: the old definitions are in $dir"
+  (( rewrote )) && print -r -- "agent-repair: no session was started -- agent-relaunch ENGINE or herdr-revive brings the missing ones back"
+  (( skipped )) && return 1
+  return 0
 }
 
 # _agent_herdr_tab WD TASK: find or make the Herdr tab for TASK in the
@@ -1352,7 +1587,7 @@ agent-rm() {
   label=$(launchd-label "$task") || return; name=$(job-name "$task") || return
   conf=$(_agent_conf_file "$label")
   [[ -f $conf ]] && command rm -f "$conf"
-  command rm -f -- "$(_agent_ended_file "$label")"
+  command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
   if [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )); then
     [[ -f $(_launchd_plist "$label") ]] && { launchd-rm "$task" || return }
   fi
@@ -1501,7 +1736,7 @@ _agent_prune_remove() {
       && command rm -rf -- "$support"
   fi
   [[ -f $conf ]] && command rm -f -- "$conf"
-  command rm -f -- "$(_agent_ended_file "$label")"
+  command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
   return 0
 }
 
@@ -1824,7 +2059,7 @@ agent-adopt() {
   root=$(job-root); bin=$(_agent_bin "$engine") || return; tmux_bin=${commands[tmux]:?tmux not on PATH}
   _agent_job_check_owner "$engine" "$task" || return
   local label; label=$(launchd-label "$task") || return
-  command rm -f -- "$(_agent_ended_file "$label")"
+  command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
 
   _agent_adopt_args "$engine" "$conv" || return
   local -a adopt; adopt=("${reply[@]}")
@@ -2188,7 +2423,11 @@ _agent_bin() {
 _agent_resume_args() {
   case $1 in
     claude) print -r -- "--permission-mode ${AGENT_JOB_MODE:-${CLAUDE_JOB_MODE:-auto}} --continue" ;;
-    agy)    print -r -- "continue" ;;
+    # --continue, the flag. agy has no `continue' subcommand: 1.5.24 answers
+    # the bare word with `unexpected argument "continue"' and exit 2, so every
+    # relaunch that used it died in its pane (2026-12-04). agent-repair rewrites
+    # definitions stored with the old form.
+    agy)    print -r -- "--continue" ;;
     grok)   print -r -- "--continue" ;;
     codex)  print -r -- "resume --last" ;;
   esac
@@ -2284,7 +2523,7 @@ agent-help() {
       # The all/any forms span engines, so a per-engine help (claude-help)
       # has no $e- spelling of them: drop each, with its indented lines.
       if ($e ne "agent") {
-        if (/^agent-(status|rm) (all|any)\b|^agent-prune\b|^job-(hibernate|revive)\b/) { $skip = 1; next }
+        if (/^agent-(status|rm) (all|any)\b|^agent-(prune|repair)\b|^job-(hibernate|revive)\b/) { $skip = 1; next }
         if ($skip && /^\s/) { next }
         $skip = 0;
         s/agent-(run|status|relaunch|herdr|adopt|conversations|rm|help)/$e-$1/g;

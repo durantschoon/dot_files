@@ -124,14 +124,21 @@ ln -sfn -- "$WT/bin/job-tee" "$FAKEBIN/job-tee"
 # the initial tmux pane command and the launchd -> tmux -> shell resume command.
 mkdir -p "$BASE/agent tools"
 typeset -g CODEX_FAKE="$BASE/agent tools/it's codex"
+#
+# The fake agy answers the bare word `continue' as agy 1.5.24 does: the
+# complaint on stderr and exit 2. agy never had that subcommand; the flag is
+# --continue (section 7(b)).
 for fake_engine in codex agy; do
   fake_path=$FAKEBIN/$fake_engine
   [[ $fake_engine == codex ]] && fake_path=$CODEX_FAKE
+  fake_reject=""
+  [[ $fake_engine == agy ]] && fake_reject='for a in "$@"; do if [ "$a" = continue ]; then echo "Error: unexpected argument \"continue\"." >&2; exit 2; fi; done'
   cat > "$fake_path" <<FAKE
 #!/bin/sh
 printf 'pwd=%s\n' "\$PWD" >> "$BASE/$fake_engine-argv.txt"
 printf '%s\n' "\$@" >> "$BASE/$fake_engine-argv.txt"
 printf -- '--\n' >> "$BASE/$fake_engine-argv.txt"
+$fake_reject
 exec sleep 300
 FAKE
   chmod +x "$fake_path"
@@ -163,6 +170,11 @@ refute() { local msg=$1; shift; if "$@" >/dev/null 2>&1; then fail "$msg"; else 
 # darwin, so the count says what was and was not measured.
 ld_assert() { local msg=$1; shift; (( HAS_LAUNCHD )) || { skip "$msg" "launchd-only"; return 0 }; assert "$msg" "$@" }
 ld_refute() { local msg=$1; shift; (( HAS_LAUNCHD )) || { skip "$msg" "launchd-only"; return 0 }; refute "$msg" "$@" }
+# The other way round, for what only holds where recovery is a typed verb:
+# reloading a launchd agent runs it once (RunAtLoad), so on darwin a rewritten
+# definition has already brought its session back by the time anything asks.
+reg_assert() { local msg=$1; shift; (( HAS_LAUNCHD )) && { skip "$msg" "registry-only: launchd reran the agent"; return 0 }; assert "$msg" "$@" }
+reg_refute() { local msg=$1; shift; (( HAS_LAUNCHD )) && { skip "$msg" "registry-only: launchd reran the agent"; return 0 }; refute "$msg" "$@" }
 
 # Where an agent's definition lives on this host, and what to call it. The
 # registry conf and the plist carry the same relaunch command, so every
@@ -265,6 +277,7 @@ cleanup() {
   cd "$REPO" 2>/dev/null && codex-rm cx >/dev/null 2>&1
   cd "$REPO" 2>/dev/null && codex-rm sx >/dev/null 2>&1
   cd "$REPO" 2>/dev/null && agy-rm ax >/dev/null 2>&1
+  [[ -n ${REPO5-} ]] && cd "$REPO5" 2>/dev/null && agy-rm rx >/dev/null 2>&1
   local l
   if (( HAS_LAUNCHD )); then
     for l in "$HOME_LOCAL"/Library/LaunchAgents/local.job.$JOB_LAUNCHD_SLUG.*.plist(N); do
@@ -828,6 +841,82 @@ sleep 0.5
 refute "a killed session is not marked ended"     test -e "$REG_DIR/$E1_LABEL.ended"
 claude-rm e2 >/dev/null 2>&1
 refute "claude-rm removes the mark with the row"  test -e "$REG_DIR/$E2_LABEL.ended"
+cd "$REPO" || exit 1
+
+# 7(b). A stored relaunch command the engine's CLI no longer accepts
+# (2026-12-04). agy-run used to store `agy continue'; agy has no such
+# subcommand and exits 2 on it, so every relaunch died in its pane, and
+# agent-relaunch -- which saw the session exist for a moment -- said it was
+# back. Three things are measured, in a checkout of their own:
+#   * a new definition resumes with --continue;
+#   * relaunching an OLD definition says the agent exited, with its status
+#     and its own words, and names the repair;
+#   * agent-repair rewrites the old definition and nothing else in it, after
+#     which the relaunch works.
+typeset -g REPO5=$HOME_LOCAL/Repos/Claude_Smoke5.$$
+mkdir -p -- "$REPO5" && git init -q -- "$REPO5"
+cd "$REPO5" || exit 1
+agy-run rx </dev/null >/dev/null 2>&1
+typeset -g RX_LABEL=local.job.$JOB_LAUNCHD_SLUG.rx RX_NAME; RX_NAME=$(job-name rx)
+typeset -g RX_CONF=$REG_DIR/$RX_LABEL.conf
+assert "agy-run starts rx"                               ptmux has-session -t "=$RX_NAME"
+assert "agy's stored relaunch resumes with --continue"   grep -qF -- "'--continue'" "$RX_CONF"
+refute "… not with the bare word agy rejects"            grep -qF -- "'continue'" "$RX_CONF"
+assert "agy-help names the same resume form"             grep -qx -- '  resume: agy --continue' <<<"$(agy-help 2>&1)"
+
+# Make it the definition an older agy-run wrote, everywhere it is stored.
+typeset -g RX_STALE; RX_STALE=$(_agent_agent_relaunch_cmd "$RX_LABEL")
+RX_STALE=${RX_STALE//--continue/continue}
+wait_agent_ran "$RX_LABEL" >/dev/null 2>&1
+_agent_conf_save "$RX_LABEL" agy rx "$RX_NAME" "$REPO5" "$RX_STALE"
+(( HAS_LAUNCHD )) && { launchd-run rx --restart no -- /bin/sh -c "$RX_STALE" >/dev/null 2>&1; wait_agent_ran "$RX_LABEL" >/dev/null 2>&1 }
+command touch -t 202601010000 -- "$RX_CONF"
+typeset -g RX_AT RX_MT; RX_AT=$(_agent_agent_at "$REPO5" rx); RX_MT=$(_agent_agent_mtime "$RX_LABEL")
+assert "the fixture has a start time to preserve"        test -n "$RX_AT"
+
+# The settle window is raised for the fixture's sake only: it ends as soon as
+# the session is gone, so this costs nothing here, and a slow pane shell on a
+# loaded machine cannot outlast it and turn the report into "is back".
+ptmux kill-session -t "=$RX_NAME"
+typeset -g RX_OUT; RX_OUT="$(AGENT_RELAUNCH_SETTLE=20 agy-relaunch rx 2>&1)"
+refute "relaunching the old definition does not report rx back" grep -q -- "$RX_NAME is back" <<<"$RX_OUT"
+assert "… it says the agent did not stay"                grep -Eq -- "$RX_NAME (started and exited at once|did NOT come back)" <<<"$RX_OUT"
+assert "… with its exit status"                          grep -q -- 'exit 2 at ' <<<"$RX_OUT"
+assert "… and its own words from the pane"               grep -q -- 'unexpected argument "continue"' <<<"$RX_OUT"
+assert "… and names the repair"                          grep -q -- 'agent-repair --apply' <<<"$RX_OUT"
+refute "… the session is not there"                      ptmux has-session -t "=$RX_NAME"
+assert "the failed-exit note is private"                 grep -q -- '^-rw-------' <<<"$(command ls -l -- "$REG_DIR/$RX_LABEL.failed" 2>&1)"
+print "  note agy-relaunch on a definition that still says \`agy continue':"
+print -r -- "$RX_OUT" | sed 's/^/       | /'
+
+rx_last_cmd() { grep -- '^cmd=' "$REPO5/logs/rx.job" | tail -n 1 }
+typeset -g RP_DRY; RP_DRY="$(agent-repair 2>&1)"; RC=$?
+assert "agent-repair exits 0"                            test $RC -eq 0
+assert "… lists rx and what would change"                grep -q -- "would rewrite $RX_LABEL ($RX_NAME) -- agy continue -> agy --continue" <<<"$RP_DRY"
+assert "… and changes nothing without --apply"           grep -qF -- "'continue'" "$RX_CONF"
+typeset -g RP_OUT; RP_OUT="$(agent-repair --apply 2>&1)"; RC=$?
+assert "agent-repair --apply exits 0"                    test $RC -eq 0
+assert "… rewrites the stored command"                   grep -qF -- "'--continue'" "$RX_CONF"
+refute "… leaving no bare continue"                      grep -qF -- "'continue'" "$RX_CONF"
+typeset -ga RP_BK; RP_BK=("$REG_DIR"/.repair-backup-*/"$RX_LABEL.conf"(N))
+assert "… backs the old definition up first"             grep -qF -- "'continue'" "${RP_BK[1]:-/nonexistent}"
+assert "… and changes nothing else in it" \
+  test "$(sed "s/'continue'/'--continue'/" "${RP_BK[1]:-/nonexistent}" 2>/dev/null)" = "$(<"$RX_CONF")"
+assert "… the job record's newest command is the new one" grep -qF -- "--continue" <<<"$(rx_last_cmd)"
+assert "… the task's start time is the one it had"       test "$(_agent_agent_at "$REPO5" rx)" = "$RX_AT"
+assert "… and so is the definition's mtime"              test "$(_agent_agent_mtime "$RX_LABEL")" = "$RX_MT"
+reg_refute "… and no session was started"                ptmux has-session -t "=$RX_NAME"
+assert "a second agent-repair finds nothing"             grep -q -- 'nothing to repair' <<<"$(agent-repair 2>&1)"
+refute "agent-repair takes no other argument"            agent-repair --all
+
+: > "$BASE/agy-argv.txt"
+typeset -g RX_OUT2; RX_OUT2="$(agy-relaunch rx 2>&1)"
+reg_assert "after the repair agy-relaunch brings rx back" grep -q -- "$RX_NAME is back" <<<"$RX_OUT2"
+assert "… the session stays"                             ptmux has-session -t "=$RX_NAME"
+reg_assert "… the relaunched agy got --continue"         wait_for_argv '--continue' "$BASE/agy-argv.txt"
+reg_refute "… and the old failed-exit note is gone"      test -e "$REG_DIR/$RX_LABEL.failed"
+agy-rm rx >/dev/null 2>&1
+refute "agy-rm removes rx"                               ptmux has-session -t "=$RX_NAME"
 cd "$REPO" || exit 1
 
 # 8. Definitions only launchd knows about (macOS). An agent with a plist but
