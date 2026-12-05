@@ -229,8 +229,10 @@ A repo is never left half-done, and nothing is skipped silently:
 
 Each failure is printed as `pushahead: <repo>: <what happened>` and appended
 to `${XDG_STATE_HOME:-~/.local/state}/mr-push-ahead/failures.tsv` (time, repo,
-branch, step, message; the steps are `stuck`, `upstream`, `fetch`, `rebase`,
-`merge`, `unmerged`, `push`). Tests: `make check-mr-tests`.
+branch, step, message, commit; the steps are `stuck`, `upstream`, `fetch`,
+`rebase`, `merge`, `unmerged`, `push`, and from the unattended run `diverged`
+and `submodule`). A failure is not appended again while the repo's branch,
+step and commit are those of its last line. Tests: `make check-mr-tests`.
 
 ```sh
 mr-push-ahead --dry-run    # which repos would push, and what (fetches; changes no branch)
@@ -238,6 +240,28 @@ mr-push-ahead              # do it
 ```
 
 Arguments pass straight to `git push`.
+
+#### The unattended run: private repos, every ten minutes
+
+Private repos are pushed after every commit (decided 2026-12-05). Agents do
+that as they commit; `homebase tick` sends what was left, by running
+`MR_PUSHAHEAD_UNATTENDED=1 mr -d / -m pushahead` on the homebase. In that
+mode the action is narrower than `mr-push-ahead`:
+
+| Case | Unattended run |
+| --- | --- |
+| repo not a section of `private/mrconfig` (every public repo, `~/.mrconfig.local`) | not looked at |
+| ahead, remote has nothing new | pushed |
+| ahead, remote has new commits | left as it is; recorded as `diverged` |
+| a submodule has unpushed commits | neither it nor the superproject is pushed; recorded as `submodule` |
+| branch with no upstream | left alone |
+
+It never rebases or merges, because a rebase in a checkout an agent is
+editing would move files under it. Submodules are held because nothing local
+says whether a submodule's remote is public. Run `mr-push-ahead` yourself for
+the recorded repos. `homebase tick` writes a line to its log only when the
+outcome changed, keeps the output in `~/.local/state/homebase/push-private.out`,
+and `HOMEBASE_PUSH_PRIVATE=0` turns the job off. Tests: `make check-homebase`.
 
 **Radicle repos** (origin is `rad://...`, e.g. the `GIPS` submodule of
 `Repos/enveloped/eGIPS`) go through the same action, with two differences:

@@ -96,7 +96,15 @@ brief =
 # The remote is brought in only when it has something new, and a repo is
 # never left half-way through a rebase or merge: see pushahead_one in lib
 # and docs/MYREPOS.md.
+#
+# Unattended (MR_PUSHAHEAD_UNATTENDED=1, set by `homebase tick'): only repos
+# on the private list are looked at, nothing is rebased or merged, and
+# submodules are not pushed, because nothing local says whether a submodule's
+# remote is public.  A repo that needs any of that is recorded and left.
 pushahead =
+    if [ -n "${MR_PUSHAHEAD_UNATTENDED:-}" ] && ! pa_private; then
+        exit 0
+    fi
     # A repo stopped in the middle of a rebase has no @{u}, so the ahead
     # test below would skip it without a word.  Say so on every run.
     pa_refuse_midop . || exit 1
@@ -109,6 +117,10 @@ pushahead =
         [ "$(git rev-list --count HEAD --not --remotes)" -gt 0 ] && echo "$displaypath"
         true' 2>/dev/null || true)
     [ "$super_ahead" -eq 1 ] || [ -n "$subs" ] || exit 0
+    if [ -n "${MR_PUSHAHEAD_UNATTENDED:-}" ] && [ -n "$subs" ]; then
+        pa_fail . submodule "unattended: unpushed commits in submodule(s) $(echo $subs); neither they nor this repo were pushed; run mr-push-ahead"
+        exit 1
+    fi
     dry_run=0
     for arg in "$@"; do
         if [ "$arg" = "--dry-run" ] || [ "$arg" = "-n" ]; then
@@ -227,7 +239,12 @@ lib =
     # pa_integrate DIR: after a fetch, bring @{u} into DIR if it has commits
     # DIR lacks.  Returns 1, with DIR as it was, when that cannot be done.
     pa_integrate() {
-        if [ "$(git -C "$1" rev-list --count 'HEAD..@{u}')" -gt 0 ]; then
+        pa_new=$(git -C "$1" rev-list --count 'HEAD..@{u}')
+        if [ "$pa_new" -gt 0 ] && [ -n "${MR_PUSHAHEAD_UNATTENDED:-}" ]; then
+            pa_fail "$1" diverged "unattended: the remote has $pa_new new commit(s); not rebased or merged, not pushed; run mr-push-ahead"
+            return 1
+        fi
+        if [ "$pa_new" -gt 0 ]; then
             pa_rc=0
             if [ "$(git -C "$1" rev-list --count --merges '@{u}..HEAD')" -gt 0 ]; then
                 pa_how=merge
@@ -277,8 +294,20 @@ lib =
         pa_fail "$1" stuck "in the middle of a $pa_state (git status); finish or abort it; not pushed"
         return 1
     }
+    # pa_private: is this repo a section of the private list?  The list is
+    # the definition of "private" for the unattended push; a repo that is
+    # not on it, or a list that cannot be read, means no.
+    pa_private() {
+        pa_rel=${MR_REPO:-$PWD}
+        pa_rel=${pa_rel%/}
+        pa_rel=${pa_rel#"$HOME"/}
+        grep -qxF "[$pa_rel]" "$HOME/dot_files/private/mrconfig" 2>/dev/null
+    }
     # pa_fail DIR STEP MESSAGE: report on stderr and append one line
-    # (time, repo, branch, step, message; tab-separated) to the failure log.
+    # (time, repo, branch, step, message, commit; tab-separated) to the
+    # failure log.  The line is not appended when the last one recorded for
+    # this repo has the same branch, step and commit, so a run every ten
+    # minutes records a blocked repo once, not 144 times a day.
     pa_fail() {
         pa_where=${MR_REPO:-$PWD}
         pa_where=${pa_where%/}
@@ -288,7 +317,13 @@ lib =
         echo "pushahead: $pa_where: $3" >&2
         pa_log=${XDG_STATE_HOME:-$HOME/.local/state}/mr-push-ahead
         mkdir -p "$pa_log" 2>/dev/null || return 0
-        printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$pa_where" "$(git -C "$1" symbolic-ref --short -q HEAD || echo detached)" "$2" "$3" >> "$pa_log/failures.tsv" 2>/dev/null || true
+        pa_branch=$(git -C "$1" symbolic-ref --short -q HEAD || echo detached)
+        pa_head=$(git -C "$1" rev-parse --short -q --verify HEAD 2>/dev/null || echo none)
+        pa_last=$(awk -F '\t' -v repo="$pa_where" '$2 == repo { last = $3 "|" $4 "|" $6 } END { print last }' "$pa_log/failures.tsv" 2>/dev/null || true)
+        if [ "$pa_last" = "$pa_branch|$2|$pa_head" ]; then
+            return 0
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$pa_where" "$pa_branch" "$2" "$3" "$pa_head" >> "$pa_log/failures.tsv" 2>/dev/null || true
     }
     local_only() {
         [ ! -d "$MR_REPO" ] && return 0

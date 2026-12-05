@@ -307,6 +307,63 @@ class PushAhead(unittest.TestCase):
         self.assertEqual(self.remote_tip(), super_before, "the superproject must not be pushed past a failed submodule")
         self.assertEqual(self.failures(), [(str(self.work) + "/sub", "main", "rebase")])
 
+    # ------------------------------------------- unattended (homebase tick)
+
+    def unattended(self, private=True, listed=True):
+        """Run the action as `homebase tick` does.  `private` puts work on the
+        private list; `listed=False` leaves the list file out altogether."""
+        listing = self.top / "dot_files" / "private" / "mrconfig"
+        if listed:
+            listing.parent.mkdir(parents=True, exist_ok=True)
+            sections = ["elsewhere", "work-other"] + (["work"] if private else [])
+            listing.write_text("".join("[%s]\ncheckout = true\n" % name for name in sections))
+        return subprocess.run(["sh", "-c", ACTION, "sh"], cwd=self.work, capture_output=True, text=True,
+                              env=dict(self.env, MR_REPO=str(self.work), MR_PUSHAHEAD_UNATTENDED="1"))
+
+    def test_unattended_pushes_a_private_repo(self):
+        ours = self.commit(self.work, "g", "ours\n", "we edit g")
+        result = self.unattended()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.remote_tip(), ours)
+
+    def test_unattended_leaves_a_repo_off_the_private_list(self):
+        before = self.remote_tip()
+        self.commit(self.work, "g", "ours\n", "we edit g")
+        for result in (self.unattended(private=False), self.unattended(listed=False)):
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual(self.remote_tip(), before)
+        self.assertEqual(self.failures(), [])
+
+    def test_unattended_does_not_rebase_or_merge(self):
+        ours = self.commit(self.work, "g", "ours\n", "we edit g")
+        theirs = self.remote_moves("h", "theirs\n")
+        result = self.unattended()
+        self.assertNotEqual(result.returncode, 0)
+        self.assert_untouched(ours)
+        self.assertEqual(self.remote_tip(), theirs)
+        self.assertEqual(self.failures(), [(str(self.work), "main", "diverged")])
+
+    def test_unattended_does_not_push_submodules(self):
+        sub, sub_remote, _ = self.superproject()
+        sub_before, super_before = self.remote_tip(sub_remote), self.remote_tip()
+        self.commit(sub, "s", "local\n", "sub local edits s")
+        self.git(self.work, "add", "sub")
+        self.git(self.work, "commit", "-q", "-m", "bump sub")
+        result = self.unattended()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.remote_tip(sub_remote), self.remote_tip()), (sub_before, super_before))
+        self.assertEqual(self.failures(), [(str(self.work), "main", "submodule")])
+
+    def test_same_failure_is_recorded_once(self):
+        self.commit(self.work, "g", "ours\n", "we edit g")
+        self.remote_moves("h", "theirs\n")
+        for _ in range(3):
+            self.assertIn("the remote has 1 new commit", self.unattended().stderr)
+        self.assertEqual(self.failures(), [(str(self.work), "main", "diverged")])
+        self.commit(self.work, "g", "more\n", "we edit g again")
+        self.unattended()
+        self.assertEqual(len(self.failures()), 2, "a new commit is a new state, recorded again")
+
 
 if __name__ == "__main__":
     unittest.main()

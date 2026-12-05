@@ -21,6 +21,12 @@
 #                          drained here: only the Mac holds that credential
 #   mr-agents --refresh    update the editable Org activity table every tick;
 #                          preserve PAUSED and notes, never restart agents
+#   mr pushahead, unattended
+#                          push what private repos have committed and not
+#                          pushed, every tick.  Only repos on the private
+#                          list (private/mrconfig); public repos are never
+#                          pushed from here.  Nothing is rebased or merged:
+#                          a repo that needs that is recorded and left.
 #
 # The scheduler is declared everywhere -- a shepherd timer from the Guix Home
 # `homebase' layer on Linux, a LaunchAgent that `homebase on' writes on macOS
@@ -44,7 +50,8 @@
 #
 # Knobs: HOMEBASE_STATE (default ~/.local/state/homebase),
 #        HOMEBASE_HYGIENE_MINUTES (default 55; the tick itself is 10 min),
-#        HOMEBASE_AUTOSAVE_REPO (default ~/Repos/ds/central-command).
+#        HOMEBASE_AUTOSAVE_REPO (default ~/Repos/ds/central-command),
+#        HOMEBASE_PUSH_PRIVATE (default 1; 0 turns the tick's push off).
 set -uo pipefail
 
 # Timers start with whatever environment their scheduler has; give the jobs
@@ -223,6 +230,29 @@ run_loose_ends_drain() {
   return 0
 }
 
+# Private repos are pushed after every commit (decision of 2026-12-05 in
+# central-command); this sends the commits nobody pushed, the applier's among
+# them.  Which repos, and what is refused, is decided by pushahead's
+# unattended mode in .mrconfig, not here.  A repo that could not be pushed is
+# a state of that repo, already recorded in the failure log, so it does not
+# fail the tick.  The log gets a line only when the outcome changed.
+run_push_private() {
+  local output last=$state_dir/push-private.last
+  [ "${HOMEBASE_PUSH_PRIVATE:-1}" = 1 ] || return 0
+  command -v mr >/dev/null 2>&1 || { log "push-private: no mr on PATH; skipped"; return 1; }
+  # A deployed .mrconfig from before the unattended mode ignores the variable
+  # and would run the full push: public repos, rebases and all.  Never call it.
+  grep -q 'MR_PUSHAHEAD_UNATTENDED' "$HOME/.mrconfig" 2>/dev/null \
+    || { log "push-private: ~/.mrconfig has no unattended pushahead (run make apply); skipped"; return 0; }
+  output=$(cd "$HOME" && MR_PUSHAHEAD_UNATTENDED=1 mr -d / -m pushahead 2>&1) || true
+  [ "$output" = "$(cat "$last" 2>/dev/null)" ] && return 0
+  printf '%s\n' "$output" >"$last"
+  [ -n "$output" ] || { log "push-private: nothing left to push"; return 0; }
+  { date '+%Y-%m-%dT%H:%M:%S%z'; printf '%s\n' "$output"; } >>"$state_dir/push-private.out"
+  log "push-private: $(printf '%s\n' "$output" | grep -c '^mr pushahead: /') repo(s) tried, $(printf '%s\n' "$output" | grep -c '^pushahead: ') not pushed (see $state_dir/push-private.out)"
+  return 0
+}
+
 run_agent_census() {
   local census="$(dirname "$0")/mr-agents"
   if "$census" --refresh >>"$state_dir/mr-agents.out" 2>&1; then
@@ -247,6 +277,7 @@ tick() {
   export AUTOSAVE_HOST=${name:-$(default_name)}
   run_autosave "$AUTOSAVE_HOST" || rc=1
   run_loose_ends_drain || rc=1
+  run_push_private || rc=1   # after the drain, so the applier's commit goes too
   run_agent_census || rc=1
   run_mr_hygiene "$force" || rc=1
   rmdir "$tick_lock" 2>/dev/null

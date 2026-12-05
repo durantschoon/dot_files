@@ -400,7 +400,7 @@ help-text:
 	@echo "                       to Claude Code, Codex, and the Cursor CLI (agy has no allowlist)"
 	@echo "  make check-agent-permissions - Smoke-test that grant and report gaps (part of make check)"
 	@echo "  make check-worktrees - Classify abandoned worktrees in scratch repos (part of make check)"
-	@echo "  make check-homebase - The tick's loose-ends drain, with a stub applier (part of make check)"
+	@echo "  make check-homebase - The tick's loose-ends drain and private-repo push, with stubs (part of make check)"
 	@echo "  make check-shell   - Shellcheck the sh/bash/dash scripts in bin/ (fails on errors, prints warnings; part of make check)"
 	@echo ""
 	@echo "Emacs Remote Server:"
@@ -2935,6 +2935,7 @@ check-radicle-tests:
 .PHONY: check-homebase
 check-homebase:
 	@bash tests/homebase/drain.sh
+	@bash tests/homebase/push-private.sh
 
 .PHONY: check-worktrees
 check-worktrees:
