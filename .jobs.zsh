@@ -980,7 +980,10 @@ _job_tmux_attach() {
   local host=$1 name=$2 mode=${3:-take} flag=-d
   [[ $mode == ro ]] && flag=-r
   local engine=""
-  engine=$(_job_tmux "$host" show-options -qv -t "=$name" @agent-job-engine 2>/dev/null)
+  # `=name:' with the colon: tmux 3.8 answers `-t =name' (exact match, no colon)
+  # for show-options with nothing, which left engine empty, so no Herdr report
+  # and no `exec -a ENGINE' (found on minius 2026-12-05).
+  engine=$(_job_tmux "$host" show-options -qv -t "=$name:" @agent-job-engine 2>/dev/null)
   if [[ -n $HERDR_ENV && -n $HERDR_PANE_ID && -n $engine ]] && (( $+commands[herdr] )); then
     herdr pane report-agent "$HERDR_PANE_ID" --source "agent-jobs:$engine" --agent "$engine" --state idle >/dev/null 2>&1
   fi
