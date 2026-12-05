@@ -1,11 +1,11 @@
 ---
-name: prep-shop-close
+name: prep-session-close
 description: Close out or hand off the current session by saving its work, settling its problem stack, capturing loose ends, and accounting for worktrees. Use when asked to close up shop, end or wrap up a session, or hand it to another agent.
 ---
 
-# prep-shop-close
+# prep-session-close
 
-Use the shared procedure at `~/dot_files/claude/skills/prep-shop-close/SKILL.md` as the source of truth. Read it when invoked, including its handoff variant when requested. Creating this skill does not run the procedure.
+Use the shared procedure at `~/dot_files/claude/skills/prep-session-close/SKILL.md` as the source of truth. Read it when invoked, including its handoff variant when requested. Creating this skill does not run the procedure.
 
 Adapt its Claude-specific instructions for Codex:
 
