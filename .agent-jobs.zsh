@@ -72,6 +72,9 @@
 # on Linux, agent-relaunch recovers sessions. TASK names your unit of work and
 # PROMPT starts it. Use tmux-go TASK to attach, C-b d to detach.
 #
+# Every tmux session's creation and close is logged, one line each, in
+# ~/.local/state/agent-jobs/sessions.log (see _agent_sessions_log).
+#
 # AGENT_JOB_CONFIRM=no skips the reminder-and-Enter before a new session.
 # It is also skipped when stdin is not a terminal. Other knobs and commands
 # are shown below for the selected engine; default is each CLI's own config.
@@ -171,6 +174,74 @@ _agent_relaunch_guard() {
   local tmpdir="" checker="${_AGENT_JOBS_FILE:h}/bin/agent-login-check"
   [[ -n $TMUX_TMPDIR ]] && tmpdir="export TMUX_TMPDIR=${(qq)TMUX_TMPDIR}; "
   print -r -- "${tmpdir}[ -e ${(qq)$(_agent_ended_file "$1")} ] && exit 0; ${(qq)checker} ${(qq)2} ${(qq)3} || exit 0; "
+}
+
+# ---------------------------------------------------------------------------
+# The tmux server agents live on: what it inherits, and what it records
+# ---------------------------------------------------------------------------
+# A tmux server keeps the environment of whichever command started it, and
+# hands that to every pane of every session afterwards. Whatever the first
+# `tmux new-session' after a boot had exported is therefore in every agent and
+# every shell on that server until it dies.
+#
+# Measured 2026-12-05 on orb-guix: the container's start-up revive ran
+# `AGENT_JOB_CONFIRM=no zsh -l -c "... agent-relaunch ..."', its first kick
+# started the server, and `tmux show-environment -g' held AGENT_JOB_CONFIRM=no
+# and JOB_AGENT_ENGINE=claude from then on. In every pane, with no terminal --
+# which is every agent -- `agent-rm any' and agent-prune's worktree step took
+# that as the permission they are written to refuse without. (It also failed
+# 27 assertions of tests/jobs/claude-smoke.zsh run from an agent's shell.)
+#
+# Two controls, because either alone leaves a gap. _agent_tmux_new and the
+# shadow in agent-relaunch keep the confirm override out of the environment a
+# new server would be born with. _agent_tmux_tend removes it, and the
+# per-session job variables, from a server that already has them -- including
+# JOB_AGENT_ENGINE, which a stored relaunch command exports itself.
+
+# _agent_tmux_new ARGS...: `tmux new-session ARGS', without this shell's
+# confirm override in the environment. The locals shadow the globals for this
+# call only (zsh takes a shadowed parameter out of the environment too).
+_agent_tmux_new() {
+  local AGENT_JOB_CONFIRM CLAUDE_JOB_CONFIRM
+  unset AGENT_JOB_CONFIRM CLAUDE_JOB_CONFIRM
+  tmux new-session "$@"
+}
+
+# Every session's creation and close, one line each: `STAMP created NAME',
+# `STAMP closed NAME'. tmux writes it (see _agent_tmux_tend), so it covers
+# sessions of every kind and every way of ending: the agent quit, it failed,
+# or the session was killed. Read with the exit notes it says how an agent
+# went: closed and LABEL.ended is a quit, closed and LABEL.failed a failure,
+# closed and neither a kill -- or a definition from before the notes existed.
+# A session with no `closed' line that is not running went down with the
+# server: the hook runs in the server and cannot outlive it.
+#
+# Why it exists: on 2026-12-04 obsidian-drift-fable was up at 18:22 and gone
+# by 19:12, and nothing of ours said when or how. The answer (18:33:03, its
+# Herdr pane exiting 0) had to be pieced together from Herdr's log, its layout
+# snapshots and a transcript's mtime.
+_agent_sessions_log() {
+  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/agent-jobs"
+  [[ -d $dir ]] || mkdir -p -- "$dir" 2>/dev/null
+  print -r -- "$dir/sessions.log"
+}
+
+# _agent_tmux_tend: bring the running server in line. Safe to repeat and
+# silent when there is no server. The hooks use slot 42 of each hook array, so
+# a session-created or session-closed hook of the user's own is left alone.
+_agent_tmux_tend() {
+  tmux has-session 2>/dev/null || return 0
+  local v
+  for v in AGENT_JOB_CONFIRM CLAUDE_JOB_CONFIRM JOB_AGENT_ENGINE JOB_TASK JOB_REPO; do
+    tmux set-environment -gu "$v" 2>/dev/null
+  done
+  local log event; log=$(_agent_sessions_log)
+  for event in created closed; do
+    # ${event}, braced: zsh reads a bare $event[42] as a subscript.
+    tmux set-hook -g "session-${event}[42]" \
+      "run-shell \"date '+%Y-%m-%dT%H:%M:%S%z $event #{hook_session_name}' >> ${(qq)log}\"" 2>/dev/null
+  done
+  return 0
 }
 
 _agent_conf_get() {
@@ -298,7 +369,11 @@ agent-run() {
     # inside them zsh would join the array into one word before (qq) applies
     # (the same trap tmux-run documents).
     local quoted_cmd=${(j: :)${(qq)cmd}}
-    tmux new-session -d -s "$name" -n "$engine" -c "$root" "${cenv[@]}" "$(_agent_wrap_cmd "$label" "$quoted_cmd")" || return
+    # Before, so a server that already carries a leak does not hand it to this
+    # session; after, for the server this call may just have started.
+    _agent_tmux_tend
+    _agent_tmux_new -d -s "$name" -n "$engine" -c "$root" "${cenv[@]}" "$(_agent_wrap_cmd "$label" "$quoted_cmd")" || return
+    _agent_tmux_tend
     tmux set-option -t "$name" @agent-job-engine "$engine" || return
     [[ $engine == agy ]] && tmux set-option -t "$name" mouse on 2>/dev/null
     print -u2 "agent-run: started '$name' at $root  ($bin $start_args${@:+ + prompt})"
@@ -929,11 +1004,21 @@ agent-relaunch() {
   # as a query, not a declaration). That leaked the whole relaunch command into
   # the output as soon as one call could kick more than one agent.
   local rcmd sh_bin=${commands[sh]:-/bin/sh}
+  # A kick may be what starts the tmux server, which then keeps this
+  # environment for good (see _agent_tmux_new). Nothing from here to the end
+  # of this function asks for confirmation, so the override is shadowed for
+  # the rest of it.
+  local AGENT_JOB_CONFIRM CLAUDE_JOB_CONFIRM
+  unset AGENT_JOB_CONFIRM CLAUDE_JOB_CONFIRM
   for wd in "${(k)chosen[@]}"; do
     label=$chosen[$wd]
     print -u2 "agent-relaunch: kickstarting $label ($nameof[$label]) in $wdof[$label]"
     # A note from an earlier failure would be read back as this kick's.
     command rm -f -- "$(_agent_failed_file "$label")"
+    # Before each kick as well as after the last: the stored command exports
+    # JOB_AGENT_ENGINE itself, so the kick that started the server left it in
+    # the global environment for the next session to inherit.
+    _agent_tmux_tend
     if [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )) && _launchd_loaded "$label"; then
       if launchctl kickstart "$(_launchd_domain)/$label" >/dev/null 2>&1; then
         kicked+=("$label")
@@ -950,6 +1035,7 @@ agent-relaunch() {
     fi
   done
 
+  _agent_tmux_tend
   # What came back. Bounded poll, never a fixed sleep: a pane shell takes about
   # a second, and an agent that never comes back must be reported as such
   # rather than waited on forever. A failed-exit note ends the wait early: the
@@ -2078,7 +2164,11 @@ agent-adopt() {
     [[ $engine == agy ]] && tmux set-option -t "=$name" mouse on 2>/dev/null
   else
     job-init || return
-    tmux new-session -d -s "$name" -n "$engine" -c "$root" "${cenv[@]}" "$quoted_cmd" || return
+    # Before, so a server that already carries a leak does not hand it to this
+    # session; after, for the server this call may just have started.
+    _agent_tmux_tend
+    _agent_tmux_new -d -s "$name" -n "$engine" -c "$root" "${cenv[@]}" "$quoted_cmd" || return
+    _agent_tmux_tend
     tmux set-option -t "$name" @agent-job-engine "$engine" || return
     [[ $engine == agy ]] && tmux set-option -t "$name" mouse on 2>/dev/null
     print -u2 "agent-adopt: adopted $engine conversation $conv as '$name' at $root"

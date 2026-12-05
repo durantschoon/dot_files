@@ -153,6 +153,17 @@ export HOME=$HOME_LOCAL
 # Guix host left local.job.claudesmoke.t3.conf in ~/.local/share/agent-jobs.
 # So it is redirected explicitly, and asserted below.
 export XDG_DATA_HOME=$HOME_LOCAL/.local/share
+# The same for XDG_STATE_HOME, which Guix also sets: it holds the mr-agents
+# pause table every agent-relaunch consults (so the suite was reading the
+# USER'S table, and its result depended on it) and the session log the tmux
+# hooks write.
+export XDG_STATE_HOME=$HOME_LOCAL/.local/state
+# Run from an agent's shell, the suite inherits that session's job variables.
+# AGENT_JOB_CONFIRM=no is the one that mattered: it is the permission the
+# "refuses without a terminal" cases assert is missing, and with it 27 of them
+# failed (measured 2026-12-04 from a session on orb-guix, whose tmux server
+# had it in its global environment).
+unset AGENT_JOB_CONFIRM CLAUDE_JOB_CONFIRM JOB_TASK JOB_REPO JOB_AGENT_ENGINE
 export TMUX_TMPDIR=$BASE/tmux
 export PATH=$FAKEBIN:$PATH
 export CLAUDE_JOB_BIN=$FAKEBIN/claude
@@ -684,7 +695,7 @@ if (( HAS_LAUNCHD )); then
   done
 fi
 : > "$ARGV_FILE"; : > "$BASE/codex-argv.txt"; : > "$BASE/agy-argv.txt"
-export HOME=$HOME2 XDG_DATA_HOME=$HOME2/.local/share
+export HOME=$HOME2 XDG_DATA_HOME=$HOME2/.local/share XDG_STATE_HOME=$HOME2/.local/state
 agent-stash-pop --dry-run "$ST_FILE" 2>"$BASE/pop-dry.err"
 assert "a dry-run pop says it would take over the homebase" grep -q 'would make this machine the homebase' "$BASE/pop-dry.err"
 refute "… without turning it on" grep -qx on "$HB_LOG"
@@ -712,7 +723,7 @@ assert "with no Herdr server it says how to open the tabs later" grep -q 'herdr-
 assert "the pop makes the new machine the homebase" grep -qx on "$HB_LOG"
 print "  note agent-stash-pop on a different \$HOME:"
 sed 's/^/       | /' "$BASE/pop.err"
-export HOME=$HOME_LOCAL XDG_DATA_HOME=$HOME_LOCAL/.local/share
+export HOME=$HOME_LOCAL XDG_DATA_HOME=$HOME_LOCAL/.local/share XDG_STATE_HOME=$HOME_LOCAL/.local/state
 command rm -f -- "$FAKEBIN/herdr"; rehash
 unset AGENT_HOMEBASE_BIN
 
@@ -741,7 +752,12 @@ for t in p1 p2 p3; do
 done
 command rm -rf -- "$REPO3"
 print -r -- "at=2000-01-01T00:00:00+0000" >> "$REPO2/logs/p2.job"
-touch -t 200001010000 -- "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.p2.conf" \
+# -c: backdate what exists, create nothing. Without it this made an empty
+# p2.plist on hosts with no launchd, where agent-prune backs a plist up but
+# does not remove one, so --restore found p2 "registered again" and left its
+# conf out: one assertion failed on every Linux run since the fixture was
+# written (2026-11-13).
+touch -c -t 200001010000 -- "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.p2.conf" \
   "$HOME_LOCAL/Library/LaunchAgents/local.job.$JOB_LAUNCHD_SLUG.p2.plist" 2>/dev/null
 cd "$REPO" || exit 1
 
@@ -917,6 +933,54 @@ reg_assert "… the relaunched agy got --continue"         wait_for_argv '--cont
 reg_refute "… and the old failed-exit note is gone"      test -e "$REG_DIR/$RX_LABEL.failed"
 agy-rm rx >/dev/null 2>&1
 refute "agy-rm removes rx"                               ptmux has-session -t "=$RX_NAME"
+cd "$REPO" || exit 1
+
+# 7(c). The tmux server agents live on: what it inherits and what it records
+# (2026-12-05). A server keeps the environment of the command that started it
+# and gives it to every pane, so a confirm override exported by one caller
+# became every agent's; and nothing recorded when a session closed.
+cd "$REPO5" || exit 1
+typeset -g SESS_LOG=$XDG_STATE_HOME/agent-jobs/sessions.log
+assert "the session log is inside the scratch home"      test "${SESS_LOG#$HOME_LOCAL/}" != "$SESS_LOG"
+assert "the server logs each session's close"            grep -qF -- "session-closed[42]" <<<"$(ptmux show-hooks -g 2>&1)"
+assert "… and its creation"                              grep -qF -- "session-created[42]" <<<"$(ptmux show-hooks -g 2>&1)"
+assert "… into the session log"                          grep -qF -- "$SESS_LOG" <<<"$(ptmux show-hooks -g 2>&1)"
+wait_log() { local i; for i in {1..40}; do grep -qx -- "[0-9T:+-]* $1" "$SESS_LOG" 2>/dev/null && return 0; sleep 0.25; done; return 1 }
+ptmux new-session -d -s "$SLUG-logprobe" 'sleep 30'
+assert "a new session is logged as created"              wait_log "created $SLUG-logprobe"
+ptmux kill-session -t "=$SLUG-logprobe"
+assert "a killed session is logged as closed"            wait_log "closed $SLUG-logprobe"
+
+# The override never reaches a child that could start the server ...
+typeset -g TN_OUT; TN_OUT="$(
+  export AGENT_JOB_CONFIRM=no CLAUDE_JOB_CONFIRM=no
+  tmux() { sh -c 'printf "%s %s" "${AGENT_JOB_CONFIRM-unset}" "${CLAUDE_JOB_CONFIRM-unset}"' }
+  _agent_tmux_new -d -s x; print -r -- " / $AGENT_JOB_CONFIRM")"
+assert "_agent_tmux_new hides the confirm override from tmux" test "${TN_OUT% / *}" = "unset unset"
+assert "… and the caller's shell keeps it"               test "${TN_OUT#* / }" = no
+
+# ... including the one agent-relaunch kicks. The fixture is a definition
+# whose stored command writes down what it was handed, then starts a session.
+typeset -g ENVP_LABEL=local.job.$JOB_LAUNCHD_SLUG.envp ENVP_NAME; ENVP_NAME=$(job-name envp)
+_agent_conf_save "$ENVP_LABEL" claude envp "$ENVP_NAME" "$REPO5" \
+  "printf '%s' \"\${AGENT_JOB_CONFIRM-unset}\" > '$BASE/envp.txt'; '${commands[tmux]}' new-session -d -s '$ENVP_NAME' 'sleep 30'"
+if (( HAS_LAUNCHD )); then
+  skip "agent-relaunch hides the confirm override from the command it kicks" "registry-only: launchd runs the plist, with its own environment"
+else
+  ( export AGENT_JOB_CONFIRM=no; claude-relaunch envp ) >/dev/null 2>&1
+  assert "agent-relaunch hides the confirm override from the command it kicks" test "$(cat "$BASE/envp.txt" 2>/dev/null)" = unset
+fi
+ptmux kill-session -t "=$ENVP_NAME" >/dev/null 2>&1
+command rm -f -- "$REG_DIR/$ENVP_LABEL.conf"
+
+# A server that already carries the leak is cleaned by the next agent verb.
+ptmux set-environment -g AGENT_JOB_CONFIRM no
+ptmux set-environment -g JOB_AGENT_ENGINE claude
+agy-run rx </dev/null >/dev/null 2>&1
+refute "a leaked confirm override is removed from the server" grep -q -- '^AGENT_JOB_CONFIRM=' <<<"$(ptmux show-environment -g 2>&1)"
+refute "… and so is another session's engine marker"     grep -q -- '^JOB_AGENT_ENGINE=' <<<"$(ptmux show-environment -g 2>&1)"
+agy-rm rx >/dev/null 2>&1
+assert "the removed session's close is in the log too"   wait_log "closed $RX_NAME"
 cd "$REPO" || exit 1
 
 # 8. Definitions only launchd knows about (macOS). An agent with a plist but
