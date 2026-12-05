@@ -31,7 +31,9 @@
 # protondrive backend (two-way, via rclone bisync).  Everything below this line
 # is then platform-independent: the links do not care what ~/ProtonDrive is.
 #
-# WHERE IT DOES NOT APPLY.  The orb-guix container has no cloud dirs of its
+# WHERE IT DOES NOT APPLY.  Android (Termux, which is razrfold) does not use
+# cloud dirs; it is recognised the way the Makefile picks its termux flavor.
+# The orb-guix container has no cloud dirs of its
 # own: what it needs of the Mac's is mounted in (compose.guix.yaml), so a
 # directory such as ~/MindMaps is real there on purpose.  Both modes say "not
 # applicable" and touch nothing.  The container is recognised by the
@@ -205,9 +207,11 @@ rclone_report() {
 
 # Why cloud dirs do not apply to this machine; empty when they do.
 not_applicable_reason() {
-    [[ "${JOB_CONTAINER_SELF:-}" == orb-guix ]] \
-        && printf 'orb-guix gets what it needs through mounts from its host\n'
-    return 0
+    if [[ "${JOB_CONTAINER_SELF:-}" == orb-guix ]]; then
+        printf 'orb-guix gets what it needs through mounts from its host\n'
+    elif [[ -n "${TERMUX_VERSION:-}" || -d /data/data/com.termux ]]; then
+        printf 'Android (Termux) does not use cloud dirs\n'
+    fi
 }
 
 # --- check ---------------------------------------------------------------

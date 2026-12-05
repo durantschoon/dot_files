@@ -40,7 +40,7 @@ trap 'rm -rf "$SCRATCH"' EXIT INT TERM HUP
 
 # The suite may itself run inside orb-guix, where the script says "not
 # applicable"; every case but the one about that models an ordinary machine.
-unset JOB_CONTAINER_SELF
+unset JOB_CONTAINER_SELF TERMUX_VERSION
 
 typeset -i FAILED=0
 ok()   { print "  ok: $1" }
@@ -125,7 +125,7 @@ OUT=$(HOME="$H5" PROTON_DRIVE_DIR="$C5" bash "$SCRIPT_UNDER_TEST" check 2>&1)
 OUT=$(HOME="$H5" PROTON_DRIVE_DIR="$C5" bash "$SCRIPT_UNDER_TEST" setup 2>&1)
 [[ -L "$H5/Org/home" ]] && ok "sentinel drove the Org link" || fail "no Org link from sentinel"
 
-print "=== 7. orb-guix: not applicable, and nothing is touched ==="
+print "=== 7. orb-guix and Termux: not applicable, and nothing is touched ==="
 H6=$(new_home container); C6="$SCRATCH/container/cloud"
 for MODE in setup "check --strict"; do
     OUT=$(JOB_CONTAINER_SELF=orb-guix run "$H6" "$C6" ${=MODE}) \
@@ -134,6 +134,10 @@ for MODE in setup "check --strict"; do
         && ok "$MODE says not applicable" || fail "$MODE: unexpected output: $OUT"
 done
 [[ -z "$(ls -A "$H6")" ]] && ok "home left empty" || fail "something was created in orb-guix"
+OUT=$(TERMUX_VERSION=0.118 run "$H6" "$C6" setup) \
+    && [[ "$OUT" == "cloud dirs: not applicable -- Android"* ]] \
+    && ok "Termux says not applicable" || fail "Termux: unexpected output: $OUT"
+[[ -z "$(ls -A "$H6")" ]] && ok "Termux home left empty" || fail "something was created on Termux"
 OUT=$(JOB_CONTAINER_SELF=other run "$H6" "$C6" check)
 [[ "$OUT" == "cloud dirs ("* ]] && ok "another container is still checked" \
     || fail "another container was skipped"
