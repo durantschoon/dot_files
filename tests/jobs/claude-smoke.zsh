@@ -81,6 +81,7 @@ typeset -g PT_DEFAULT_DIR=${TMUX_TMPDIR:-/tmp}
 ptmux() { PRIVATE_TMUX_DIR=$BASE/tmux "$PT" "$@" }
 pt_default_sessions() { PRIVATE_TMUX_DEFAULT_DIR=$PT_DEFAULT_DIR "$PT" --default-ls }
 typeset -g CS_DEFAULT_BEFORE="$(pt_default_sessions)"
+typeset -g CS_STARTED="$(command date '+%Y-%m-%dT%H:%M:%S%z')"
 typeset -g CS_SOCK="$(PRIVATE_TMUX_DIR=$BASE/tmux "$PT" --print-socket)"
 [[ -n $CS_SOCK ]] || exit 1
 
@@ -267,6 +268,16 @@ cs_default_guard() {
   print "  FAIL the user's default tmux server CHANGED across this suite"
   print "       before: [${CS_DEFAULT_BEFORE//$'\n'/, }]"
   print "       after:  [${now//$'\n'/, }]"
+  # Which, and when this run was: the server is the user's live one, so a
+  # session someone else started or closed meanwhile fails this too, and the
+  # names with the window are what tell the two apart (2026-12-05: another
+  # agent's self-test started `push-recovery-selftest' mid-run; its creation
+  # time, from tmux list-sessions -F '#{t:session_created}', was inside the
+  # window and its directory was not this suite's).
+  local -a was is appeared vanished; was=("${(@f)CS_DEFAULT_BEFORE}"); is=("${(@f)now}")
+  appeared=(${is:|was}); vanished=(${was:|is})     # not nested: ${(j..)${a:|b}} does not subtract
+  print "       appeared: [${(j:, :)appeared}]  vanished: [${(j:, :)vanished}]"
+  print "       this run: $CS_STARTED to $(command date '+%Y-%m-%dT%H:%M:%S%z')"
   return 1
 }
 
@@ -289,6 +300,8 @@ cleanup() {
   cd "$REPO" 2>/dev/null && codex-rm sx >/dev/null 2>&1
   cd "$REPO" 2>/dev/null && agy-rm ax >/dev/null 2>&1
   [[ -n ${REPO5-} ]] && cd "$REPO5" 2>/dev/null && agy-rm rx >/dev/null 2>&1
+  [[ -n ${REPO5-} ]] && cd "$REPO5" 2>/dev/null && claude-rm g2 >/dev/null 2>&1
+  [[ -n ${REPO6-} ]] && cd "$REPO6" 2>/dev/null && claude-rm g0 >/dev/null 2>&1
   local l
   if (( HAS_LAUNCHD )); then
     for l in "$HOME_LOCAL"/Library/LaunchAgents/local.job.$JOB_LAUNCHD_SLUG.*.plist(N); do
@@ -981,6 +994,128 @@ refute "a leaked confirm override is removed from the server" grep -q -- '^AGENT
 refute "… and so is another session's engine marker"     grep -q -- '^JOB_AGENT_ENGINE=' <<<"$(ptmux show-environment -g 2>&1)"
 agy-rm rx >/dev/null 2>&1
 assert "the removed session's close is in the log too"   wait_log "closed $RX_NAME"
+cd "$REPO" || exit 1
+
+# 7(d). Exit notes for definitions written before them (2026-12-05).
+# agent-repair's second rule. A definition keeps the session command it was
+# registered with, so one older than the exit wrapper never records how its
+# agent went: obsidian-drift-fable closed on 2026-12-04 and whether it quit or
+# was killed could not be told. Three old forms are rebuilt from definitions
+# agent-run writes today:
+#   g0  bare: no wrapper, no ended check, no login gate
+#   g2  the wrapper that marks a clean exit only
+#   g3  a wrapper nothing here ever wrote (conf only)
+# and measured: the first two become today's form with nothing else changed
+# (g0 without the login gate, which a repair does not add), g3 is named and
+# left alone, and a session started from the repaired g0 leaves the notes.
+typeset -g REPO6=$HOME_LOCAL/Repos/Claude_Smoke6.$$
+mkdir -p -- "$REPO6" && git init -q -- "$REPO6"
+login_gate() { print -r -- "${(qq):-${_AGENT_JOBS_FILE:h}/bin/agent-login-check} 'claude' ${(qq)1} || exit 0; " }
+# old_generation KIND LABEL TASK CMD: CMD, as an older agent-run stored it.
+old_generation() {
+  local kind=$1 label=$2 task=$3 cmd=$4 token argv pane
+  _agent_pane_token "$cmd" || return 1
+  token=$REPLY; argv=${${(Q)token}%%'; rc=$?; '*}
+  case $kind in
+    bare)    pane=$argv; cmd=${cmd/"$(_agent_ended_guard "$label")$(login_gate "$task")"/} ;;
+    marker)  pane="$argv; rc=\$?; [ \"\$rc\" -eq 0 ] && [ ! -e ${(qq):-$REG_DIR/.hibernating} ] && date '+%Y-%m-%dT%H:%M:%S%z' > ${(qq):-$REG_DIR/$label.ended}; exit \"\$rc\"" ;;
+    unknown) pane="$argv; rc=\$?; echo \"\$rc\" >/dev/null; exit \"\$rc\"" ;;
+  esac
+  print -r -- "${cmd/"$token"/${(qq)pane}}"
+}
+wait_file() { local i; for i in {1..40}; do [[ -s $1 ]] && return 0; sleep 0.25; done; return 1 }
+
+cd "$REPO6" || exit 1
+: > "$BASE/claude-exit-on-g0"
+claude-run g0 "exit-notes fixture" >/dev/null 2>&1
+typeset -g G0_LABEL=local.job.$JOB_LAUNCHD_SLUG.g0 G0_NAME; G0_NAME=$(job-name g0)
+wait_agent_ran "$G0_LABEL" >/dev/null 2>&1
+typeset -g G0_NOW G0_BARE G0_GATE; G0_NOW=$(_agent_agent_relaunch_cmd "$G0_LABEL"); G0_GATE=$(login_gate g0)
+G0_BARE=$(old_generation bare "$G0_LABEL" g0 "$G0_NOW")
+assert "today's definition has the notes wrapper"        grep -qF -- "$G0_LABEL.failed" <<<"$G0_NOW"
+assert "… and the login gate"                            grep -qF -- "$G0_GATE" <<<"$G0_NOW"
+refute "the bare fixture has no wrapper"                 grep -qF -- 'rc=$?' <<<"$G0_BARE"
+refute "… no ended check"                                grep -qF -- '.ended' <<<"$G0_BARE"
+refute "… and no login gate"                             grep -qF -- 'agent-login-check' <<<"$G0_BARE"
+_agent_conf_save "$G0_LABEL" claude g0 "$G0_NAME" "$REPO6" "$G0_BARE"
+(( HAS_LAUNCHD )) && { launchd-run g0 --restart no -- /bin/sh -c "$G0_BARE" >/dev/null 2>&1; wait_agent_ran "$G0_LABEL" >/dev/null 2>&1 }
+command touch -t 202601010000 -- "$REG_DIR/$G0_LABEL.conf"
+typeset -g G0_AT G0_MT; G0_AT=$(_agent_agent_at "$REPO6" g0); G0_MT=$(_agent_agent_mtime "$G0_LABEL")
+
+# The gap, measured: a session started from the bare definition fails and
+# nothing is written.
+ptmux kill-session -t "=$G0_NAME"; wait_gone "$G0_NAME"
+claude-relaunch g0 >/dev/null 2>&1
+reg_assert "a session starts from the bare definition"   ptmux has-session -t "=$G0_NAME"
+print 3 > "$BASE/claude-exit-now-g0"
+assert "… its agent fails and the session closes"        wait_gone "$G0_NAME"
+sleep 0.5
+reg_refute "… and no failed-exit note is left: the gap"  test -e "$REG_DIR/$G0_LABEL.failed"
+command rm -f -- "$BASE/claude-exit-now-g0"
+
+cd "$REPO5" || exit 1
+claude-run g2 >/dev/null 2>&1
+typeset -g G2_LABEL=local.job.$JOB_LAUNCHD_SLUG.g2 G2_NAME; G2_NAME=$(job-name g2)
+wait_agent_ran "$G2_LABEL" >/dev/null 2>&1
+typeset -g G2_NOW G2_OLD; G2_NOW=$(_agent_agent_relaunch_cmd "$G2_LABEL")
+G2_OLD=$(old_generation marker "$G2_LABEL" g2 "$G2_NOW")
+assert "the marker fixture marks a clean exit"           grep -qF -- "&& [ ! -e " <<<"$G2_OLD"
+refute "… and records no failed one"                     grep -qF -- '.failed' <<<"$G2_OLD"
+_agent_conf_save "$G2_LABEL" claude g2 "$G2_NAME" "$REPO5" "$G2_OLD"
+(( HAS_LAUNCHD )) && { launchd-run g2 --restart no -- /bin/sh -c "$G2_OLD" >/dev/null 2>&1; wait_agent_ran "$G2_LABEL" >/dev/null 2>&1 }
+typeset -g G3_LABEL=local.job.$JOB_LAUNCHD_SLUG.g3 G3_CMD; G3_CMD=$(old_generation unknown "$G2_LABEL" g2 "$G2_NOW")
+_agent_conf_save "$G3_LABEL" claude g3 "$(job-name g3)" "$REPO5" "$G3_CMD"
+
+typeset -g GN_DRY; GN_DRY="$(agent-repair 2>&1)"
+assert "agent-repair lists the bare definition" \
+  grep -qF -- "would rewrite $G0_LABEL ($G0_NAME) -- exit notes added, with the check that leaves a quit agent down" <<<"$GN_DRY"
+assert "… and the one with the old wrapper" \
+  grep -qF -- "would rewrite $G2_LABEL ($G2_NAME) -- exit notes updated (a failed exit is recorded too)" <<<"$GN_DRY"
+reg_assert "… and names the one it cannot read"          grep -qF -- "LEFT ALONE $G3_LABEL " <<<"$GN_DRY"
+assert "… changing nothing without --apply"              test "$(_agent_agent_relaunch_cmd "$G0_LABEL")" = "$G0_BARE"
+typeset -g GN_OUT; GN_OUT="$(agent-repair --apply 2>&1)"; RC=$?
+assert "agent-repair --apply exits 0"                    test $RC -eq 0
+assert "the old wrapper becomes exactly what agent-run writes today" \
+  test "$(_agent_agent_relaunch_cmd "$G2_LABEL")" = "$G2_NOW"
+assert "the bare definition becomes the same, less the login gate" \
+  test "$(_agent_agent_relaunch_cmd "$G0_LABEL")" = "${G0_NOW/"$G0_GATE"/}"
+refute "… which a repair does not add"                   grep -qF -- 'agent-login-check' <<<"$(_agent_agent_relaunch_cmd "$G0_LABEL")"
+assert "… the result is valid sh"                        /bin/sh -n -c "$(_agent_agent_relaunch_cmd "$G0_LABEL")"
+reg_assert "the definition it cannot read is as it was"  test "$(_agent_agent_relaunch_cmd "$G3_LABEL")" = "$G3_CMD"
+typeset -ga GN_BK; GN_BK=("$REG_DIR"/.repair-backup-*/"$G0_LABEL.conf"(N))
+assert "… the bare definition is backed up first"        grep -qF -- "relaunch=$G0_BARE" "${GN_BK[-1]:-/nonexistent}"
+assert "… the task's start time is the one it had"       test "$(_agent_agent_at "$REPO6" g0)" = "$G0_AT"
+assert "… and so is the definition's mtime"              test "$(_agent_agent_mtime "$G0_LABEL")" = "$G0_MT"
+assert "… it says when a rewrite takes effect"           grep -q -- 'takes effect at its next relaunch' <<<"$GN_OUT"
+refute "a second agent-repair has nothing to rewrite"    grep -q -- 'would rewrite' <<<"$(agent-repair 2>&1)"
+print "  note agent-repair over a bare, an old and an unreadable definition:"
+print -r -- "$GN_DRY" | sed 's/^/       | /'
+
+# What the repair is for: the next session started from g0 leaves the notes.
+cd "$REPO6" || exit 1
+claude-relaunch g0 >/dev/null 2>&1
+reg_assert "after the repair g0 relaunches"              ptmux has-session -t "=$G0_NAME"
+print 3 > "$BASE/claude-exit-now-g0"
+assert "… its agent fails and the session closes"        wait_gone "$G0_NAME"
+reg_assert "… and this time a failed-exit note is left"  wait_file "$REG_DIR/$G0_LABEL.failed"
+reg_assert "… with the agent's status"                   grep -qx -- 'exit 3' "$REG_DIR/$G0_LABEL.failed"
+command rm -f -- "$BASE/claude-exit-now-g0"
+claude-relaunch g0 >/dev/null 2>&1
+reg_assert "g0 relaunches again"                         ptmux has-session -t "=$G0_NAME"
+print 0 > "$BASE/claude-exit-now-g0"
+assert "… its agent quits and the session closes"        wait_gone "$G0_NAME"
+reg_assert "… and the quit is marked"                    wait_file "$REG_DIR/$G0_LABEL.ended"
+# The check the repair put in front: with no exit pending, a session started
+# now would stay, so its absence is the check's doing.
+command rm -f -- "$BASE/claude-exit-now-g0"
+/bin/sh -c "$(_agent_agent_relaunch_cmd "$G0_LABEL")" >/dev/null 2>&1
+reg_refute "the repaired command leaves a quit agent down" ptmux has-session -t "=$G0_NAME"
+
+claude-rm g0 >/dev/null 2>&1
+cd "$REPO5" || exit 1
+claude-rm g2 >/dev/null 2>&1
+command rm -f -- "$REG_DIR/$G3_LABEL.conf" "$BASE/claude-exit-on-g0" "$BASE/claude-exit-now-g0"
+refute "claude-rm removes g0 and g2"                     grep -q -- "^$G0_NAME\$\|^$G2_NAME\$" <<<"$(ptmux list-sessions -F '#S' 2>&1)"
 cd "$REPO" || exit 1
 
 # 8. Definitions only launchd knows about (macOS). An agent with a plist but

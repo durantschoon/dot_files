@@ -664,7 +664,8 @@ wrappers supply the engine. Codex starts with `codex PROMPT` and recovers with
 `codex resume --last`; AGY starts with `agy -i PROMPT` and recovers with
 `agy --continue`. (Definitions registered before 2026-12-04 stored `agy continue`,
 which agy rejects: `agent-repair` lists them and `agent-repair --apply` rewrites
-them in place.) A `grok` engine (xAI's Grok Build CLI, `grok --continue` /
+them in place. It also brings a definition from before the exit notes up to
+date, so its next session records a quit or a failure like a new agent's.) A `grok` engine (xAI's Grok Build CLI, `grok --continue` /
 `grok --resume ID`) is also accepted through the generic `agent-*` verbs. Set `CODEX_JOB_BIN`, `AGY_JOB_BIN`, `GROK_JOB_BIN`, or
 `AGENT_JOB_BIN` (Claude; `CLAUDE_JOB_BIN` still works) to choose an executable.
 

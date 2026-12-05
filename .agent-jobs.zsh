@@ -51,10 +51,14 @@
 #                                 (up, quiet); --apply removes all but idle after
 #                                 backing them up. Refuses right after a restart.
 # agent-prune --restore [STAMP]    list prune backups, or put one back.
-# agent-repair [--apply]           list the stored relaunch commands an engine's CLI
-#                                 no longer accepts (agy `continue', now `--continue');
-#                                 --apply rewrites them in place after backing them
-#                                 up. Changes nothing else and starts no session.
+# agent-repair [--apply]           list the stored relaunch commands that are out of
+#                                 date: an argument the engine's CLI no longer
+#                                 accepts (agy `continue', now `--continue'), or a
+#                                 session command from before the exit notes, which
+#                                 records neither a quit nor a failure. --apply
+#                                 rewrites them in place after backing them up.
+#                                 Changes nothing else and starts no session; a
+#                                 running one gains the notes at its next relaunch.
 # agent-assign-ids [--apply]       list the registered agents that have no id yet;
 #                                 --apply gives each one, in its record, its
 #                                 relaunch command and its running session.
@@ -185,7 +189,14 @@ _agent_failed_note() {
 _agent_relaunch_guard() {
   local tmpdir="" checker="${_AGENT_JOBS_FILE:h}/bin/agent-login-check"
   [[ -n $TMUX_TMPDIR ]] && tmpdir="export TMUX_TMPDIR=${(qq)TMUX_TMPDIR}; "
-  print -r -- "${tmpdir}[ -e ${(qq)$(_agent_ended_file "$1")} ] && exit 0; ${(qq)checker} ${(qq)2} ${(qq)3} || exit 0; "
+  print -r -- "${tmpdir}$(_agent_ended_guard "$1")${(qq)checker} ${(qq)2} ${(qq)3} || exit 0; "
+}
+
+# _agent_ended_guard LABEL: part (2) of that prefix by itself. It is the other
+# half of the clean-exit marker _agent_wrap_cmd writes, so agent-repair adds it
+# to a definition that gains the wrapper.
+_agent_ended_guard() {
+  print -r -- "[ -e ${(qq)$(_agent_ended_file "$1")} ] && exit 0; "
 }
 
 # ---------------------------------------------------------------------------
@@ -1269,7 +1280,7 @@ _agent_relaunch_why() {
     print -u2 "agent-relaunch:   $REPLY; the pane's last lines:"
     for line in "${reply[@]}"; do print -u2 -r -- "agent-relaunch:   | $line"; done
   fi
-  _agent_repair_cmd "$engine" "$(_agent_agent_relaunch_cmd "$label")"
+  _agent_repair_cmd "$label" "$engine" "$(_agent_agent_relaunch_cmd "$label")"
   [[ -n $REPLY ]] && print -u2 "agent-relaunch:   its stored command is out of date ($REPLY): agent-repair --apply rewrites it"
   return 0
 }
@@ -1287,16 +1298,109 @@ _agent_relaunch_why() {
 # code. Regenerating would be simpler and would lose what each definition
 # baked in when it was made -- the permission mode, an executable override,
 # the tmux socket directory, the pinned conversation. So everything a repair
-# does not name stays byte for byte, and a definition written before a later
-# feature (the login gate, the exit notes) does not gain it here.
+# does not name stays byte for byte.
 #
-# One repair so far, in _agent_repair_cmd; add the next one beside it.
+# Two repairs so far, both applied by _agent_repair_cmd; add the next one
+# beside them:
+#   1. agy's resume flag (in _agent_repair_cmd itself);
+#   2. the exit notes (_agent_repair_exit_notes).
+#
+# NOT repaired, on purpose: the login gate (agent-login-check, 2026-12-02). A
+# definition older than it starts at login whatever PAUSED says. Adding it is
+# not a rewrite of something broken but a change to what starts, and the gate
+# answers from the directory the command is run in -- so it waits until every
+# caller of a stored command runs it from the agent's checkout.
 
-# _agent_repair_cmd ENGINE CMD: reply=(CMD with every known-bad fragment
-# replaced), REPLY=what was replaced (empty when CMD needs nothing). Sets
-# rather than prints, so the caller gets both without a subshell.
+# _agent_pane_token CMD: REPLY=the word of stored command CMD that tmux
+# new-session is given as the session's command -- the last word before the
+# `;' that ends the new-session clause -- exactly as it is written in CMD.
+# Failure when CMD has no such clause.
+_agent_pane_token() {
+  local -a words; words=("${(@z)1}")
+  typeset -g REPLY=""
+  local -i start=${words[(i)new-session]} i
+  for (( i = start + 2; i <= $#words; i++ )); do
+    [[ $words[i] == ";" ]] || continue
+    REPLY=$words[i-1]; return 0
+  done
+  return 1
+}
+
+# _agent_all_quoted TEXT: success when TEXT is nothing but words written by
+# zsh's (qq) -- what an agent's argv is in a session command. A `;', a
+# redirection or an unbalanced quote fails it.
+_agent_all_quoted() {
+  local word; local -a words; words=("${(@z)1}")
+  (( $#words )) || return 1
+  for word in "${words[@]}"; do
+    [[ $word == \'*\' && ${(qq)${(Q)word}} == "$word" ]] || return 1
+  done
+  return 0
+}
+
+# _agent_repair_exit_notes LABEL CMD: the second repair. The session command
+# inside CMD gets the wrapper _agent_wrap_cmd writes today, so that the next
+# session started from CMD leaves LABEL.ended on a quit and LABEL.failed (the
+# status and the pane's last lines) on a failure. reply=(new CMD), REPLY=what
+# changed, and reply[2]=why the session command could not be read, if so.
+#
+# Three generations are in the registries (orb-guix, 2026-12-05: 12, 12 and 6
+# of 30 definitions):
+#   bare     AGENT ARGV                         (before 0dd7fa8, 2026-11-24)
+#   marker   AGENT ARGV; rc=$?; [ "$rc" -eq 0 ] && ... > LABEL.ended; exit "$rc"
+#   notes    AGENT ARGV; rc=$?; if [ "$rc" -eq 0 ]; then ...; fi; exit "$rc"
+# The first two are rewritten to the third; the agent's own argv is carried
+# over untouched. A bare definition also gains the `already ended' check in
+# front, without which launchd would restart at login an agent whose marker
+# says it was quit. Why it matters: obsidian-drift-fable closed on 2026-12-04
+# and whether it quit or was killed could not be told -- its definition was
+# bare, so no marker was ever going to be written.
+#
+# Anything else is left alone and reported: a session command this does not
+# recognise is not one it can rewrite without guessing.
+_agent_repair_exit_notes() {
+  local label=$1 cmd=$2 token pane argv tail what sep='; rc=$?; '
+  typeset -g REPLY=""; typeset -ga reply; reply=("$cmd")
+  local unread="its session command is not in a form agent-repair knows; no exit notes added"
+  _agent_pane_token "$cmd" || { reply=("$cmd" "$unread"); return 0 }
+  token=$REPLY; REPLY=""; pane=${(Q)token}
+  # Written by (qq) and present once: otherwise replacing it is a guess.
+  [[ ${(qq)pane} == "$token" && ${cmd/"$token"/} != *"$token"* ]] \
+    || { reply=("$cmd" "$unread"); return 0 }
+
+  if [[ $pane == *"$sep"* ]]; then
+    argv=${pane%%"$sep"*}; tail=${pane#*"$sep"}
+    case $tail in
+      'if [ "$rc" -eq 0 ]; then '*'.failed'*'fi; exit "$rc"') return 0 ;;      # notes: current
+      '[ "$rc" -eq 0 ] && '*' > '*'; exit "$rc"') what="exit notes updated (a failed exit is recorded too)" ;;
+      *) reply=("$cmd" "$unread"); return 0 ;;
+    esac
+  else
+    argv=$pane; what="exit notes added"
+  fi
+  _agent_all_quoted "$argv" || { reply=("$cmd" "$unread"); return 0 }
+
+  cmd=${cmd/"$token"/${(qq)$(_agent_wrap_cmd "$label" "$argv")}}
+  if [[ $cmd != *"[ -e '"*".ended' ] && exit 0; "* ]]; then
+    # In front of the has-session clause, where _agent_relaunch_guard puts it.
+    local -a words; words=("${(@z)cmd}")
+    local -i at=${words[(i)has-session]}
+    if (( at > 1 && at <= $#words )); then
+      local clause="$words[at-1] has-session "
+      cmd=${cmd/"$clause"/$(_agent_ended_guard "$label")$clause}
+      what+=", with the check that leaves a quit agent down"
+    fi
+  fi
+  reply=("$cmd"); REPLY=$what
+}
+
+# _agent_repair_cmd LABEL ENGINE CMD: reply=(CMD with every repair applied),
+# REPLY=what was changed (empty when CMD needs nothing), and reply[2]=what
+# could not be read, if anything. Sets rather than prints, so the caller gets
+# them without a subshell.
 _agent_repair_cmd() {
-  local engine=$1 cmd=$2 sq=\'
+  local label=$1 engine=$2 cmd=$3 sq=\'
+  local -a did
   typeset -g REPLY=""; typeset -ga reply
   # One level of sh quoting deep, which is where the agent's own argv sits in
   # a stored command: the word W is written  '\''W'\''.
@@ -1307,10 +1411,13 @@ _agent_repair_cmd() {
       local old=" ${q}continue${q}" new=" ${q}--continue${q}"
       if [[ $cmd == *"$old"* ]]; then
         cmd=${cmd//"$old"/$new}
-        REPLY="agy continue -> agy --continue"
+        did+=("agy continue -> agy --continue")
       fi ;;
   esac
-  reply=("$cmd")
+  _agent_repair_exit_notes "$label" "$cmd"
+  [[ -n $REPLY ]] && did+=("$REPLY")
+  reply=("$reply[1]" ${reply[2]:+"$reply[2]"})
+  REPLY=${(j:; :)did}
 }
 
 # _agent_repair_write LABEL ENGINE NAME NEWCMD BACKUPDIR [ID]: store NEWCMD as
@@ -1372,6 +1479,11 @@ _agent_repair_write() {
 # then rewrites the conf (and reloads the launchd agent on macOS) and appends
 # the new command to the checkout's job record.
 #
+# A session that is running keeps the command it was started with: what a
+# repair changes is what the NEXT relaunch runs. So an agent gains its exit
+# notes at its next relaunch, not now. A definition whose session command is
+# in no form this knows is named on stderr and left alone.
+#
 # No session is started or stopped off macOS: agent-relaunch ENGINE or
 # herdr-revive brings the missing ones back afterwards. On macOS reloading a
 # launchd agent runs it once, as a login would, so a missing session that the
@@ -1390,14 +1502,18 @@ agent-repair() {
 
   local -a labels; labels=(${(f)"$(_agent_job_labels)"})
   local label name engine old new what dir
-  local -i found=0 rewrote=0 skipped=0
+  local -i found=0 rewrote=0 skipped=0 unread=0
   dir="$(_agent_registry_dir)/.repair-backup-$(command date '+%Y%m%d-%H%M%S')"
   for label in "${labels[@]}"; do
     [[ -n $label ]] || continue
     name=$(_agent_agent_session "$label") || continue      # not an agent-run agent
     engine=$(_agent_agent_engine "$label") || continue
     old=$(_agent_agent_relaunch_cmd "$label") || continue
-    _agent_repair_cmd "$engine" "$old"; what=$REPLY; new=$reply[1]
+    _agent_repair_cmd "$label" "$engine" "$old"; what=$REPLY; new=$reply[1]
+    if [[ -n ${reply[2]-} ]]; then
+      (( unread++ ))
+      print -u2 -r -- "agent-repair: LEFT ALONE $label ($name) -- $reply[2]"
+    fi
     [[ -n $what ]] || continue
     (( found++ ))
     if (( ! apply )); then
@@ -1412,7 +1528,11 @@ agent-repair() {
   done
 
   if (( ! found )); then
-    print -r -- "agent-repair: nothing to repair -- every stored relaunch command is current"
+    if (( unread )); then
+      print -r -- "agent-repair: nothing to repair in the definitions it could read ($unread left alone, above)"
+    else
+      print -r -- "agent-repair: nothing to repair -- every stored relaunch command is current"
+    fi
     return 0
   fi
   if (( ! apply )); then
@@ -1423,6 +1543,7 @@ agent-repair() {
   print -r -- "agent-repair: $rewrote rewritten$tail"
   (( rewrote )) && print -r -- "agent-repair: the old definitions are in $dir"
   (( rewrote )) && print -r -- "agent-repair: no session was started -- agent-relaunch ENGINE or herdr-revive brings the missing ones back"
+  (( rewrote )) && print -r -- "agent-repair: a running session keeps the command it was started with -- a rewrite takes effect at its next relaunch"
   (( skipped )) && return 1
   return 0
 }
