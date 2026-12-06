@@ -1259,6 +1259,60 @@ claude-rm pinned >/dev/null 2>&1
 refute "claude-rm removes the links to the job's exit notes" eval '[[ "$(command readlink "$REG_DIR"/*.ended(N@) "$REG_DIR"/*.failed(N@))" == *"$L8.pinned."* ]]'
 claude-rm parked >/dev/null 2>&1
 refute "… and once every renamed job is removed no link is left" eval '[[ -n "$(print -l "$REG_DIR"/*.ended(N@) "$REG_DIR"/*.failed(N@))" ]]'
+
+# 15. agent-assign-ids: jobs registered before ids existed get one, in bulk.
+# Two such jobs: the record without `id=', the relaunch command without the
+# @job-id step, the session without the option.
+typeset -g REPO9=$HOME_LOCAL/Repos/Claude_Smoke9.$$ SLUG9=claude-smoke9-$$
+mkdir -p -- "$REPO9" && git init -q -- "$REPO9" && cd "$REPO9" || exit 1
+pre_ids() {
+  local label=$1 name=$2 task=${1##*.} cmd
+  cmd=$(_agent_conf_get "$REG_DIR/$label.conf" relaunch)
+  cmd=${cmd%; * set-option -t * @job-id *}
+  command sed -i.bak '/^id=/d' "$REG_DIR/$label.conf" && command rm -f "$REG_DIR/$label.conf.bak"
+  _agent_conf_save "$label" claude "$task" "$name" "$REPO9" "$cmd"
+  ptmux set-option -u -t "=$name:" @job-id
+}
+claude-run a1 >/dev/null 2>&1; claude-run a2 >/dev/null 2>&1; claude-run a3 >/dev/null 2>&1
+typeset -g A3_ID="$(conf_id "$L8.a3")"
+pre_ids "$L8.a1" "$SLUG9-a1"; pre_ids "$L8.a2" "$SLUG9-a2"
+typeset -g A1_CMD0="$(_agent_conf_get "$REG_DIR/$L8.a1.conf" relaunch)"
+refute "fixture: a1 and a2 have no id anywhere"       eval '[[ -n "$(conf_id "$L8.a1")$(conf_id "$L8.a2")$(job_opt "$SLUG9-a1")" || $A1_CMD0 == *@job-id* ]]'
+
+# Section 9 leaves a fixture whose command is not an agent-run command; it is
+# the subject of the SKIPPED case below, with a fixture of this section's own.
+_agent_prune_remove "$L8.w6" >/dev/null 2>&1
+typeset -g AI_DRY; AI_DRY="$(agent-assign-ids 2>&1)"; RC=$?
+assert "agent-assign-ids exits 0"                     test $RC -eq 0
+assert "… it lists the jobs without an id"            eval '[[ $AI_DRY == *"$L8.a1 "* && $AI_DRY == *"$L8.a2 "* ]]'
+refute "… and not one that has an id"                 eval '[[ $AI_DRY == *"$L8.a3 "* ]]'
+refute "… and changes nothing without --apply"        test -n "$(conf_id "$L8.a1")"
+typeset -g AI_OUT; AI_OUT="$(agent-assign-ids --apply 2>&1)"; RC=$?
+assert "agent-assign-ids --apply exits 0"             test $RC -eq 0
+typeset -g A1_ID="$(conf_id "$L8.a1")" A2_ID="$(conf_id "$L8.a2")"
+assert "… each record holds an id of the form jb-xxxx" eval '[[ $A1_ID == jb-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] && $A2_ID == jb-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] ]]'
+assert "… the ids differ"                             eval '[[ $A1_ID != $A2_ID ]]'
+assert "… the running session carries it"             test "$(job_opt "$SLUG9-a1")" = "$A1_ID"
+typeset -g A1_CMD="$(_agent_conf_get "$REG_DIR/$L8.a1.conf" relaunch)"
+assert "… the relaunch command gained the id step and nothing else" eval '[[ $A1_CMD == "$A1_CMD0; "*" set-option -t '\''$SLUG9-a1'\'' @job-id '\''$A1_ID'\''" ]]'
+assert "… and is still a command sh can read"         ${commands[sh]:-/bin/sh} -n -c "$A1_CMD"
+assert "… the job that had an id kept it"             test "$(conf_id "$L8.a3")" = "$A3_ID"
+assert "… the old definitions were backed up"         eval '[[ -n "$(print -l "$REG_DIR"/.ids-backup-*/"$L8.a1.conf"(N))" ]]'
+assert "a second run finds nothing to do"             grep -q -- 'nothing to do' <<<"$(agent-assign-ids 2>&1)"
+refute "agent-assign-ids takes no other argument"     agent-assign-ids --all
+# A record whose command it cannot extend is skipped, said so, and left alone.
+_agent_conf_save "$L8.oddid" claude oddid "$SLUG9-oddid" "$REPO9" "true"
+typeset -g AI_ODD; AI_ODD="$(agent-assign-ids --apply 2>&1)"; RC=$?
+# (On macOS only loaded launchd agents are listed, and this fixture is a bare record.)
+reg_assert "a record with a command it cannot extend is skipped" eval '(( RC != 0 )) && [[ $AI_ODD == *"SKIPPED $L8.oddid "* ]]'
+refute "… and gets no id"                             test -n "$(conf_id "$L8.oddid")"
+command rm -f -- "$REG_DIR/$L8.oddid.conf"
+wait_agent_ran "$L8.a1" >/dev/null 2>&1
+ptmux kill-session -t "=$SLUG9-a1"
+kick_agent "$L8.a1"
+for i in {1..20}; do [[ -n "$(job_opt "$SLUG9-a1")" ]] && break; sleep 0.5; done
+assert "a session relaunched afterwards comes back with the id" test "$(job_opt "$SLUG9-a1")" = "$A1_ID"
+for RC in a1 a2 a3; do claude-rm $RC >/dev/null 2>&1; done
 cd "$REPO" || exit 1
 
 # The cleanup, and with it the default-server guard, run explicitly: zsh

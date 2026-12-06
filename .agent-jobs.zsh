@@ -54,6 +54,9 @@
 #                                 no longer accepts (agy `continue', now `--continue');
 #                                 --apply rewrites them in place after backing them
 #                                 up. Changes nothing else and starts no session.
+# agent-assign-ids [--apply]       list the registered agents that have no id yet;
+#                                 --apply gives each one, in its record, its
+#                                 relaunch command and its running session.
 # job-hibernate                    before a reboot, on this machine and its container
 #                                 hosts: snapshot work, save and stop plain jobs,
 #                                 record which agents are up. job-revive after it.
@@ -1266,13 +1269,14 @@ _agent_repair_cmd() {
   reply=("$cmd")
 }
 
-# _agent_repair_write LABEL ENGINE NAME NEWCMD BACKUPDIR: store NEWCMD as
+# _agent_repair_write LABEL ENGINE NAME NEWCMD BACKUPDIR [ID]: store NEWCMD as
 # LABEL's relaunch command, wherever the old one is stored. On failure REPLY
 # says why. A repair is not a start, so neither thing agent-relaunch ranks a
 # checkout's agents by moves: the record's `at=' is carried over and the
-# definition keeps its mtime.
+# definition keeps its mtime. ID, when given, is written as the job's id
+# (agent-assign-ids); without it the id the record holds is kept.
 _agent_repair_write() {
-  local label=$1 engine=$2 name=$3 new=$4 dir=$5
+  local label=$1 engine=$2 name=$3 new=$4 dir=$5 id=${6-}
   local task=${label##*.} wd conv conf plist at here
   typeset -g REPLY=""
   local -i darwin=0
@@ -1298,7 +1302,7 @@ _agent_repair_write() {
   fi
 
   if [[ -f $conf ]]; then
-    _agent_conf_save "$label" "$engine" "$task" "$name" "$wd" "$new" "$conv" \
+    _agent_conf_save "$label" "$engine" "$task" "$name" "$wd" "$new" "$conv" "$id" \
       || { REPLY="cannot write $conf"; return 1 }
     command touch -r "$dir/${conf:t}" -- "$conf" 2>/dev/null
   fi
@@ -1375,6 +1379,94 @@ agent-repair() {
   print -r -- "agent-repair: $rewrote rewritten$tail"
   (( rewrote )) && print -r -- "agent-repair: the old definitions are in $dir"
   (( rewrote )) && print -r -- "agent-repair: no session was started -- agent-relaunch ENGINE or herdr-revive brings the missing ones back"
+  (( skipped )) && return 1
+  return 0
+}
+
+# agent-assign-ids [--apply]
+#
+# Give every registered agent that has no id one (see "Job ids"). agent-run
+# and agent-adopt do this for the job they touch; this is the same for all the
+# jobs registered before ids existed, without attaching to each. With no
+# argument it lists them and changes nothing. --apply copies each old
+# definition into .ids-backup-<stamp>/ in the registry, then writes `id=' into
+# the record, appends the `set-option @job-id' step to its relaunch command
+# (so a session recreated after a reboot carries the id), and sets @job-id on
+# the session when it is running. Stored the way agent-repair stores a
+# rewrite: nothing else in the command changes, no session is started or
+# stopped, and the definition keeps its place in agent-relaunch's ranking.
+#
+# An agent defined only by a launchd plist (macOS, from before the registry)
+# has no record to hold an id: `ENGINE-run TASK' in its checkout writes one.
+agent-assign-ids() {
+  _agent_job_guard || return
+  local usage="usage: agent-assign-ids [--apply]"
+  local -i apply=0
+  case ${1-} in
+    "") ;;
+    --apply) apply=1; shift ;;
+    *) print -u2 "agent-assign-ids: unknown argument '$1'"; print -u2 "$usage"; return 64 ;;
+  esac
+  (( $# )) && { print -u2 "$usage"; return 64 }
+
+  local -a labels; labels=(${(f)"$(_agent_job_labels)"})
+  local label name engine conf old new id dir pre tmuxq sq=\'
+  local -i found=0 given=0 skipped=0
+  dir="$(_agent_registry_dir)/.ids-backup-$(command date '+%Y%m%d-%H%M%S')"
+  for label in "${labels[@]}"; do
+    [[ -n $label ]] || continue
+    name=$(_agent_agent_session "$label") || continue      # not an agent-run agent
+    engine=$(_agent_agent_engine "$label") || continue
+    conf=$(_agent_conf_file "$label")
+    if [[ ! -f $conf ]]; then
+      (( skipped++ ))
+      print -u2 -r -- "agent-assign-ids: SKIPPED $label ($name) -- defined only by a launchd plist; '$engine-run ${label##*.}' in its checkout writes its record, with an id"
+      continue
+    fi
+    [[ -n $(_agent_conf_get "$conf" id 2>/dev/null) ]] && continue
+    (( found++ ))
+    if (( ! apply )); then
+      print -r -- "agent-assign-ids: would give $label ($name) an id"
+      continue
+    fi
+    old=$(_agent_agent_relaunch_cmd "$label") \
+      || { (( skipped++ )); print -u2 -r -- "agent-assign-ids: SKIPPED $label ($name) -- it holds no relaunch command"; continue }
+    id=$(_agent_job_id_for "$label" "$name") \
+      || { (( skipped++ )); print -u2 -r -- "agent-assign-ids: SKIPPED $label ($name) -- no id could be minted"; continue }
+    new=$old
+    if [[ $old != *" @job-id "* ]]; then
+      # tmux as the command itself names it: the word before its has-session.
+      pre=${old%%" has-session -t ${sq}=${name}${sq}"*}
+      if [[ $pre == "$old" ]]; then
+        (( skipped++ ))
+        print -u2 -r -- "agent-assign-ids: SKIPPED $label ($name) -- its stored command does not look for a session named '$name'"
+        continue
+      fi
+      tmuxq=${pre##*; }
+      new="$old; $tmuxq set-option -t ${(qq)name} @job-id ${(qq)id}"
+    fi
+    if _agent_repair_write "$label" "$engine" "$name" "$new" "$dir" "$id"; then
+      (( given++ ))
+      tmux has-session -t "=$name" 2>/dev/null && tmux set-option -t "=$name:" @job-id "$id" 2>/dev/null
+      print -r -- "agent-assign-ids: $label ($name) is $id"
+    else
+      (( skipped++ ))
+      print -u2 -r -- "agent-assign-ids: SKIPPED $label ($name) -- $REPLY"
+    fi
+  done
+
+  if (( ! found )); then
+    print -r -- "agent-assign-ids: nothing to do -- every registered agent has an id"
+    (( skipped )) && return 1
+    return 0
+  fi
+  if (( ! apply )); then
+    print -r -- "agent-assign-ids: $found agent(s) would get an id; nothing was changed (agent-assign-ids --apply)"
+    return 0
+  fi
+  local tail=""; (( skipped )) && tail=", $skipped skipped"
+  print -r -- "agent-assign-ids: $given given an id$tail"
+  (( given )) && print -r -- "agent-assign-ids: the old definitions are in $dir"
   (( skipped )) && return 1
   return 0
 }
@@ -3104,7 +3196,7 @@ agent-help() {
       # The all/any forms span engines, so a per-engine help (claude-help)
       # has no $e- spelling of them: drop each, with its indented lines.
       if ($e ne "agent") {
-        if (/^agent-(status|rm) (all|any)\b|^agent-(prune|repair)\b|^job-(hibernate|revive)\b/) { $skip = 1; next }
+        if (/^agent-(status|rm) (all|any)\b|^agent-(prune|repair|assign-ids)\b|^job-(hibernate|revive)\b/) { $skip = 1; next }
         if ($skip && /^\s/) { next }
         $skip = 0;
         s/agent-(run|status|relaunch|herdr|adopt|conversations|rm|help)/$e-$1/g;
