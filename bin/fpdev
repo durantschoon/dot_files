@@ -10,6 +10,9 @@
 # JAVA_HOME is set here because the Spotlight launcher (fpdev-make-launcher)
 # starts with no shell environment.
 #
+# With FP_CUSTOMIZATIONS_DIR in fpdev.rc the start is `bb metamap` there (see the
+# block before the final start); the options below then describe the fallback.
+#
 # Edit-state hooks (red X on the first edit, "done editing?" on save), optional:
 #   FP_EDIT_STATE_DIR   a directory holding llm_edit_state.clj (and, for the
 #                       one-time adoption of a map's status node,
@@ -59,6 +62,7 @@ if [ -f "$FP_ICON" ]; then
     [ -f "$FP_DEV_ICON" ] && FP_ICON=$FP_DEV_ICON
     export JAVA_OPTS="-Xdock:icon=$FP_ICON ${JAVA_OPTS:-}"
 fi
+FP_MAP_ARG=${1:-}   # what the user asked for, before the default and the hooks are added
 [ $# -eq 0 ] && set -- "$HOME/MindMaps/proton_era/ProtonMetaMap.mm"
 # The hooks are a startup script (-R) plus the directory it loads the rest from.
 if [ "${FP_EDIT_STATE:-1}" = 1 ] && [ -n "${FP_EDIT_STATE_DIR:-}" ] && [ -f "$FP_EDIT_STATE_DIR/llm_edit_state.clj" ]; then
@@ -94,6 +98,23 @@ if [ "${FP_ALLOW_SCRIPT_EXEC:-0}" = 1 ]; then
         FP_EXEC_NOTE="was just turned on by fpdev"
     fi
     fp_notice "Scripts in the dev Freeplane may run other programs: Permit to execute other applications $FP_EXEC_NOTE (FP_ALLOW_SCRIPT_EXEC in fpdev.rc)."
+fi
+# With FP_CUSTOMIZATIONS_DIR set (fpdev.rc), start exactly what `just metamap`
+# starts: `bb metamap` there adds the edit-state hooks, the split warning and
+# the icon.  So the Dock and Spotlight launcher and the terminal do the same.
+# Falls back to the direct start below when the directory or bb is missing,
+# or when FP_EDIT_STATE=0 asks for no hooks.
+if [ "${FP_EDIT_STATE:-1}" = 1 ] && [ -f "${FP_CUSTOMIZATIONS_DIR:-/nonexistent}/bb.edn" ]; then
+    # The launcher has no shell environment, so find Homebrew's bb by path.
+    PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+    if command -v bb >/dev/null 2>&1; then
+        export FREEPLANE_ROOT="$FP_HOME"
+        cd "$FP_CUSTOMIZATIONS_DIR" || exit 1
+        # shellcheck disable=SC2086  # FP_MAP_ARG is empty or one path
+        nohup bb metamap ${FP_MAP_ARG:+"$FP_MAP_ARG"} > "${FPDEV_LOG:-/tmp/fp.log}" 2>&1 &
+        exit 0
+    fi
+    echo "fpdev: bb not found; starting without the split warning" >&2
 fi
 cd "$FP_HOME/BIN" || { echo "fpdev: no build at $FP_HOME/BIN" >&2; exit 1; }
 nohup ./freeplane.sh "$@" > "${FPDEV_LOG:-/tmp/fp.log}" 2>&1 &
