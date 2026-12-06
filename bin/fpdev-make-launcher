@@ -1,8 +1,28 @@
 #!/bin/sh
 # fpdev-make-launcher -- build ~/Applications/"Freeplane Dev.app" so Spotlight
-# can start the dev build. The app just runs bin/fpdev; rerun after moving dot_files.
+# and the Dock can start the dev build. The app just runs bin/fpdev; rerun
+# after moving dot_files (remove the app first: it holds the old path).
+#
+# The app gets Freeplane's 512px icon from the fork tree when that file is
+# there (otherwise the plain script-applet icon).  Run on an app that already
+# exists, this only sets the icon.  To keep it in the Dock, drag
+# ~/Applications/"Freeplane Dev.app" there once.  While Freeplane runs, the
+# Dock shows a second icon for the Java process itself; that is normal.
 set -eu
-app="$HOME/Applications/Freeplane Dev.app"
-[ -e "$app" ] && { echo "exists: $app (remove it first to rebuild)" >&2; exit 1; }
-osacompile -o "$app" -e "do shell script \"$HOME/dot_files/bin/fpdev\""
-echo "built $app"
+app="${FPDEV_APP:-$HOME/Applications/Freeplane Dev.app}"
+FP_HOME="${FP_HOME:-$HOME/Repos/others/freeplane}"
+icon="$FP_HOME/freeplane/src/editor/resources/images/Freeplane_frame_icon_512x512.png"
+if [ -e "$app" ]; then
+    echo "exists: $app (kept; remove it first to rebuild)" >&2
+else
+    osacompile -o "$app" -e "do shell script \"$HOME/dot_files/bin/fpdev\""
+    echo "built $app"
+fi
+if [ -f "$icon" ]; then
+    # A script applet shows Contents/Resources/applet.icns.  Changing a file
+    # in the bundle breaks its ad-hoc signature, so sign it again.
+    sips -s format icns "$icon" --out "$app/Contents/Resources/applet.icns" >/dev/null
+    codesign --force --sign - "$app" 2>/dev/null || true
+    touch "$app"
+    echo "icon set from $icon"
+fi
