@@ -290,13 +290,38 @@ mode the action is narrower than `mr-push-ahead`:
 | repo not a section of `private/mrconfig` (every public repo, `~/.mrconfig.local`) | not looked at |
 | ahead, remote has nothing new | pushed |
 | ahead, remote has new commits | left as it is; recorded as `diverged` |
-| a submodule has unpushed commits | neither it nor the superproject is pushed; recorded as `submodule` |
+| a submodule marked private has unpushed commits | pushed, then the superproject |
+| a submodule that is not marked has unpushed commits | neither it nor the superproject is pushed; recorded as `submodule` |
 | branch with no upstream | left alone |
 
 It never rebases or merges, because a rebase in a checkout an agent is
-editing would move files under it. Submodules are held because nothing local
-says whether a submodule's remote is public. Run `mr-push-ahead` yourself for
-the recorded repos. `homebase tick` writes a line to its log only when the
+editing would move files under it. Run `mr-push-ahead` yourself for the
+recorded repos.
+
+**Submodules** (the project inside each envelope) are on neither mr list, so
+each one says for itself whether its remote is private, in its own git config
+(decided 2026-12-05):
+
+```sh
+git -C ~/Repos/enveloped/eLIM/LIM config --local pushahead.private true
+pushahead-private ls                 # parent, submodule, what the host says, the key
+pushahead-private sync [--dry-run]   # set the key where private, clear it where public
+```
+
+- `bin/pushahead-private` asks the host: Bitbucket is private, GitHub answers
+  through `gh api`, and anything else (Radicle, a failed `gh`) is unknown and
+  is neither marked nor cleared. Set the key by hand where you know better; an
+  explicit `false` is kept.
+- The key lives in the clone, not in the repo's history. Run
+  `pushahead-private sync` once on each machine, and again after a repo
+  changes visibility. `pushahead-private ls` exits 1 while a marked
+  submodule's remote is public.
+- The action reads the key with `--local` and only in the submodule, so a
+  setting in `~/.gitconfig` or in the parent marks nothing.
+- When one submodule is marked and another is not, the marked one is pushed
+  and the superproject still waits for the other.
+
+`homebase tick` writes a line to its log only when the
 outcome changed, keeps the output in `~/.local/state/homebase/push-private.out`,
 and `HOMEBASE_PUSH_PRIVATE=0` turns the job off. Tests: `make check-homebase`.
 

@@ -271,19 +271,22 @@ class PushAhead(unittest.TestCase):
 
     # ------------------------------------------------------------ submodules
 
-    def superproject(self):
-        """A superproject clone with one submodule `sub`, both pushed."""
-        sub_remote = self.top / "sub.git"
+    def superproject(self, name="sub"):
+        """Add a submodule `name` to the superproject clone, both pushed.
+
+        Returns (submodule checkout, its bare remote, a second clone of that remote).
+        """
+        sub_remote = self.top / (name + ".git")
         self.git(self.top, "init", "-q", "--bare", str(sub_remote))
-        seed = self.top / "sub-seed"
+        seed = self.top / (name + "-seed")
         self.git(self.top, "clone", "-q", str(sub_remote), str(seed))
         self.git(seed, "checkout", "-q", "-B", "main")
-        self.commit(seed, "s", "base\n", "sub base")
+        self.commit(seed, "s", "base\n", name + " base")
         self.git(seed, "push", "-q", "-u", "origin", "main")
-        self.git(self.work, "submodule", "--quiet", "add", str(sub_remote), "sub")
-        self.git(self.work, "commit", "-q", "-m", "add sub")
+        self.git(self.work, "submodule", "--quiet", "add", str(sub_remote), name)
+        self.git(self.work, "commit", "-q", "-m", "add " + name)
         self.git(self.work, "push", "-q")
-        return self.work / "sub", sub_remote, seed
+        return self.work / name, sub_remote, seed
 
     def test_submodule_ahead_is_pushed(self):
         sub, sub_remote, _seed = self.superproject()
@@ -343,16 +346,59 @@ class PushAhead(unittest.TestCase):
         self.assertEqual(self.remote_tip(), theirs)
         self.assertEqual(self.failures(), [(str(self.work), "main", "diverged")])
 
-    def test_unattended_does_not_push_submodules(self):
+    def bumped_submodule(self):
+        """A superproject whose submodule has one unpushed commit, bumped and committed.
+
+        Returns (sub, sub_remote, sub_tip, super_tip): the local tips no remote has yet.
+        """
         sub, sub_remote, _ = self.superproject()
-        sub_before, super_before = self.remote_tip(sub_remote), self.remote_tip()
-        self.commit(sub, "s", "local\n", "sub local edits s")
+        sub_tip = self.commit(sub, "s", "local\n", "sub local edits s")
         self.git(self.work, "add", "sub")
         self.git(self.work, "commit", "-q", "-m", "bump sub")
+        return sub, sub_remote, sub_tip, self.git(self.work, "rev-parse", "HEAD")
+
+    def test_unattended_does_not_push_an_unmarked_submodule(self):
+        sub, sub_remote, _, _ = self.bumped_submodule()
+        sub_before, super_before = self.remote_tip(sub_remote), self.remote_tip()
         result = self.unattended()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((self.remote_tip(sub_remote), self.remote_tip()), (sub_before, super_before))
         self.assertEqual(self.failures(), [(str(self.work), "main", "submodule")])
+
+    def test_unattended_pushes_a_submodule_marked_private_then_its_parent(self):
+        sub, sub_remote, sub_tip, super_tip = self.bumped_submodule()
+        self.git(sub, "config", "pushahead.private", "true")
+        result = self.unattended()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.remote_tip(sub_remote), self.remote_tip()), (sub_tip, super_tip))
+        self.assertEqual(self.failures(), [])
+
+    def test_unattended_reads_the_mark_from_the_submodule_only(self):
+        """false in the submodule, or true anywhere else (parent, ~/.gitconfig), is not a mark."""
+        sub, sub_remote, _, _ = self.bumped_submodule()
+        sub_before, super_before = self.remote_tip(sub_remote), self.remote_tip()
+        self.git(sub, "config", "pushahead.private", "false")
+        self.git(self.work, "config", "pushahead.private", "true")
+        self.git(self.work, "config", "--global", "pushahead.private", "true")
+        result = self.unattended()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.remote_tip(sub_remote), self.remote_tip()), (sub_before, super_before))
+        self.assertEqual(self.failures(), [(str(self.work), "main", "submodule")])
+
+    def test_unattended_pushes_the_marked_submodule_and_holds_the_parent_for_the_unmarked_one(self):
+        marked, marked_remote, marked_tip, _ = self.bumped_submodule()
+        unmarked, unmarked_remote, _ = self.superproject("open")
+        unmarked_before = self.remote_tip(unmarked_remote)
+        super_before = self.remote_tip()
+        self.commit(unmarked, "s", "local\n", "open local edits s")
+        self.commit(self.work, "g", "ours\n", "we edit g")
+        self.git(marked, "config", "pushahead.private", "true")
+        result = self.unattended()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.remote_tip(marked_remote), marked_tip)
+        self.assertEqual((self.remote_tip(unmarked_remote), self.remote_tip()), (unmarked_before, super_before))
+        self.assertEqual(self.failures(), [(str(self.work), "main", "submodule")])
+        self.assertIn("open", result.stderr)
 
     def test_same_failure_is_recorded_once(self):
         self.commit(self.work, "g", "ours\n", "we edit g")

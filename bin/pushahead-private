@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# pushahead-private -- mark the submodules whose remote is private.
+#
+# The unattended push (`homebase tick' running `pushahead' from .mrconfig)
+# pushes only private repos.  A top-level repo is private when it is a
+# section of private/mrconfig.  A submodule is on neither mr list, so it
+# says so itself, in its own git config:
+#
+#   git -C SUBMODULE config --local pushahead.private true
+#
+# An unmarked submodule with unpushed commits is not pushed by the tick, and
+# neither is the repo that holds it.  This script sets and clears the key
+# from what the host of each submodule's `origin' says, so nobody has to
+# remember which is which.
+#
+# The key lives in the clone, not in the repo's history: run `sync' once on
+# every machine, and again after a repo changes visibility.
+#
+# Usage:
+#   pushahead-private ls
+#         one line per submodule of the private-list repos: parent,
+#         submodule, what the host says, the key.  Exits 1 when a marked
+#         submodule's remote is public (the tick would publish its commits).
+#   pushahead-private sync [--dry-run]
+#         set the key where the host says private, remove it where the host
+#         says public, leave the rest alone.  Prints each change and a count.
+#
+# What the host says:
+#   Bitbucket   private (Durant, 2026-12-05: everything there is private)
+#   GitHub      `gh api repos/OWNER/REPO --jq .visibility'; only `private'
+#               and `public' count
+#   otherwise   unknown: Radicle, Codeberg, a local path, `gh' missing or
+#               failing, GitHub's `internal'.  Unknown is never marked and
+#               never cleared; set the key by hand if you know better.
+#
+# Knobs:
+#   PUSHAHEAD_PRIVATE_LIST   the private mr list
+#                            (default ~/dot_files/private/mrconfig)
+set -euo pipefail
+
+key=pushahead.private
+private_list=${PUSHAHEAD_PRIVATE_LIST:-$HOME/dot_files/private/mrconfig}
+
+usage() {
+  # The header comment, from its second line to the first line that is not a comment.
+  awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"
+}
+
+# parents: print the checkout of each private-list repo that has submodules.
+# A section name is a path relative to $HOME unless it starts with a slash.
+parents() {
+  local section dir
+  sed -n 's/^\[\(.*\)\]$/\1/p' "$private_list" | while IFS= read -r section; do
+    case $section in
+      /*) dir=$section ;;
+      *) dir=$HOME/$section ;;
+    esac
+    if [ -f "$dir/.gitmodules" ]; then
+      printf '%s\n' "$dir"
+    fi
+  done
+}
+
+# submodules PARENT: print the absolute path of each checked-out submodule of
+# PARENT, nested ones included.
+submodules() {
+  git -C "$1" submodule foreach --quiet --recursive pwd 2>/dev/null || true
+}
+
+# visibility URL: print private, public or unknown for a remote URL.
+visibility() {
+  local url=$1 slug answer
+  case $url in
+    *bitbucket.org[:/]*)
+      echo private
+      ;;
+    *github.com*)
+      # git@github.com:o/r.git, git@github.com-alias:o/r.git, https://github.com/o/r
+      slug=$(printf '%s\n' "$url" | sed -E 's#^.*github\.com[^:/]*[:/]+##; s#\.git$##; s#/+$##')
+      if ! printf '%s\n' "$slug" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+        echo unknown
+        return 0
+      fi
+      answer=$(gh api "repos/$slug" --jq .visibility 2>/dev/null) || answer=
+      case $answer in
+        private | public) echo "$answer" ;;
+        *) echo unknown ;;
+      esac
+      ;;
+    *)
+      echo unknown
+      ;;
+  esac
+}
+
+# marked DIR: print true or false as DIR's own config has the key, "-" when
+# it has none.  An explicit false is a decision made by hand ("private, but
+# do not push it from the timer") and `sync' leaves it.
+marked() {
+  local value
+  value=$(git -C "$1" config --local --type=bool --get "$key" 2>/dev/null) || value=
+  case $value in
+    true | false) echo "$value" ;;
+    *) echo - ;;
+  esac
+}
+
+# rows: one line per submodule, fields separated by the unit separator:
+# parent, submodule path, what the host says, the key.
+rows() {
+  local parent sub url
+  parents | while IFS= read -r parent; do
+    submodules "$parent" | while IFS= read -r sub; do
+      url=$(git -C "$sub" remote get-url origin 2>/dev/null) || url=
+      printf '%s\037%s\037%s\037%s\n' "$parent" "$sub" "$(visibility "$url")" "$(marked "$sub")"
+    done
+  done
+}
+
+# short PATH: PATH with $HOME/ taken off the front, for display.
+short() {
+  printf '%s\n' "${1#"$HOME"/}"
+}
+
+# list: the table, and exit status 1 when a marked submodule is public.
+list() {
+  local parent sub says mark note exposed=0
+  while IFS=$'\037' read -r parent sub says mark; do
+    note=
+    if [ "$mark" = true ] && [ "$says" = public ]; then
+      note="  MARKED BUT PUBLIC: run pushahead-private sync"
+      exposed=1
+    elif [ "$mark" = - ] && [ "$says" = private ]; then
+      note="  not marked: run pushahead-private sync"
+    fi
+    printf '%-42s %-28s %-8s %-5s%s\n' "$(short "$parent")" "${sub#"$parent"/}" "$says" "$mark" "$note"
+  done < <(rows)
+  return "$exposed"
+}
+
+# sync DRY_RUN: bring the key in line with what each host says.
+sync() {
+  local dry_run=$1 parent sub says mark
+  local set_count=0 cleared_count=0 unknown_count=0 same_count=0 prefix=
+  if [ "$dry_run" -eq 1 ]; then
+    prefix="(dry run) would "
+  fi
+  while IFS=$'\037' read -r parent sub says mark; do
+    case "$says:$mark" in
+      private:-)
+        echo "${prefix}mark private: $(short "$sub")"
+        [ "$dry_run" -eq 1 ] || git -C "$sub" config --local "$key" true
+        set_count=$((set_count + 1))
+        ;;
+      public:true)
+        echo "${prefix}clear the mark, the remote is public: $(short "$sub")"
+        [ "$dry_run" -eq 1 ] || git -C "$sub" config --local --unset-all "$key"
+        cleared_count=$((cleared_count + 1))
+        ;;
+      unknown:*)
+        unknown_count=$((unknown_count + 1))
+        ;;
+      *)
+        same_count=$((same_count + 1))
+        ;;
+    esac
+  done < <(rows)
+  if [ "$dry_run" -eq 1 ]; then
+    echo "pushahead-private: dry run, nothing changed: $set_count to mark, $cleared_count to clear; $same_count already right, $unknown_count unknown left alone"
+  else
+    echo "pushahead-private: $set_count marked, $cleared_count cleared; $same_count already right, $unknown_count unknown left alone"
+  fi
+}
+
+# need_list: stop when the private list cannot be read; an empty table would
+# look like "nothing to mark".
+need_list() {
+  [ -r "$private_list" ] || { echo "pushahead-private: cannot read $private_list" >&2; exit 1; }
+}
+
+case ${1:-} in
+  ls)
+    need_list
+    list
+    ;;
+  sync)
+    need_list
+    case ${2:-} in
+      "") sync 0 ;;
+      --dry-run | -n) sync 1 ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    ;;
+  -h | --help | help)
+    usage
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

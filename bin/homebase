@@ -26,7 +26,9 @@
 #                          pushed, every tick.  Only repos on the private
 #                          list (private/mrconfig); public repos are never
 #                          pushed from here.  Nothing is rebased or merged:
-#                          a repo that needs that is recorded and left.
+#                          a repo that needs that is recorded and left.  A
+#                          submodule is pushed only when its own git config
+#                          marks it private (bin/pushahead-private).
 #
 # The scheduler is declared everywhere -- a shepherd timer from the Guix Home
 # `homebase' layer on Linux, a LaunchAgent that `homebase on' writes on macOS
