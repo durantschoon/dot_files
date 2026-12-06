@@ -1153,7 +1153,12 @@ agent-relaunch() {
       fi
     else
       rcmd=$(_agent_agent_relaunch_cmd "$label")
-      if [[ -n $rcmd ]] && $sh_bin -c "$rcmd" >/dev/null 2>&1; then
+      # Run it from the agent's own checkout, as launchd does on darwin. The
+      # command asks agent-login-check about ENGINE and TASK, and the checker
+      # names the agent by directory: run from the caller's, a task name shared
+      # between checkouts is judged as the caller's agent instead.
+      if [[ -n $rcmd ]] && ( [[ -z $wdof[$label] ]] || cd -q -- "$wdof[$label]" || exit 1
+                             $sh_bin -c "$rcmd" ) >/dev/null 2>&1; then
         kicked+=("$label")
       else
         print -u2 "agent-relaunch: kickstart of $label failed"
@@ -1803,7 +1808,10 @@ job-revive() {
     (( waited % 30 == 0 )) && print -r -- "  $#missing agent(s) not back yet ..."
     sleep 5; (( waited += 5 ))
   done
-  print -r -- "  $(( ${#${(M)rows:#*${T}agent${T}*}} - $#missing )) of ${#${(M)rows:#*${T}agent${T}*}} recorded agent(s) back on their own"
+  # Counted through an array: nested inside quotes, ${#...} gives the length
+  # of the joined rows in characters.
+  local -a recorded; recorded=(${(M)rows:#*${T}agent${T}*})
+  print -r -- "  $(( $#recorded - $#missing )) of $#recorded recorded agent(s) back on their own"
 
   _job_stage $((++n)) $total "restart the saved jobs (tmux-revive)"
   for h in "${hosts[@]}"; do

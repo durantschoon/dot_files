@@ -118,6 +118,7 @@ tmux kill-server 2>/dev/null; CT tmux kill-server 2>/dev/null
 OUT=$(JOB_REVIVE_SETTLE=2 job-revive 2>&1); RC=$?
 assert "job-revive reports a problem (c2 cannot come back)" test $RC -eq 1
 has "it numbers its stages"                  "$OUT" "=== stage 1 of 7: wait for every host"
+has "it counts recorded agents, not characters" "$OUT" " of 3 recorded agent(s) back on their own"
 has "… through to Herdr"                     "$OUT" "=== stage 7 of 7: reopen Herdr tabs"
 assert "the local job is back"               tmux has-session -t "=repo-srv"
 assert "… and the container's"               CT tmux has-session -t "=repo-cjob"
@@ -153,6 +154,24 @@ assert "… which is still there"                test -s "$MAN"
 OUT=$(JOB_REVIVE_SETTLE=1 job-revive 2>&1)
 refute "a second revive, with the host back, clears its flag" test -e "$BASE/chome/.local/share/agent-jobs/.hibernating"
 assert "… and retires the manifest"            test ! -e "$MAN"
+
+print "==> agent-relaunch from another checkout that uses the same task name"
+# Two checkouts, each with a "twin" agent. In tw1 a live sibling holds the
+# checkout, so tw1's twin must stay down. The stored command asks
+# agent-login-check, which names an agent by directory: run from tw1, tw2's
+# command has to be judged as tw2's twin all the same.
+for repo in tw1 tw2; do mkdir -p "$HOME/$repo" && git -C "$HOME/$repo" init -q; done
+twin_save() {    # LABEL-REPO TASK: a registry definition gated like agent-run's
+  local label=local.job.$1.$2 name=$1-$2
+  _agent_conf_save $label claude $2 $name "$HOME/$1" \
+    "export TMUX_TMPDIR=$BASE/t; $(_agent_relaunch_guard $label claude $2)tmux new-session -d -s $name 'sleep 300'; tmux set-option -t $name @agent-job-engine claude"
+}
+twin_save tw1 twin; twin_save tw1 holder; twin_save tw2 twin
+tmux new-session -d -s tw1-holder 'sleep 300'
+OUT=$(cd "$HOME/tw1" && AGENT_JOB_CONFIRM=no agent-relaunch claude --all </dev/null 2>&1)
+assert "the other checkout's twin is started" tmux has-session -t "=tw2-twin"
+has "… and reported back"                     "$OUT" "tw2-twin is back"
+refute "the held checkout's twin stays down"  tmux has-session -t "=tw1-twin"
 
 cleanup; trap - EXIT
 typeset -g DEFAULT_AFTER; DEFAULT_AFTER=$(env -u TMUX_TMPDIR -u TMUX tmux list-sessions -F '#{session_name}' 2>/dev/null | sort)
