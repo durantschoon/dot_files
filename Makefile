@@ -400,6 +400,7 @@ help-text:
 	@echo "                       to Claude Code, Codex, and the Cursor CLI (agy has no allowlist)"
 	@echo "  make check-agent-permissions - Smoke-test that grant and report gaps (part of make check)"
 	@echo "  make check-worktrees - Classify abandoned worktrees in scratch repos (part of make check)"
+	@echo "  make check-tmux-hygiene - tmux-hygiene finds a session's notes when the task has hyphens (part of make check)"
 	@echo "  make check-homebase - The tick's loose-ends drain and private-repo push, with stubs (part of make check)"
 	@echo "  make check-shell   - Shellcheck the sh/bash/dash scripts in bin/ (fails on errors, prints warnings; part of make check)"
 	@echo ""
@@ -2949,6 +2950,12 @@ check-worktrees:
 	@python3 tests/hygiene/unlisted.py
 	@sh tests/hygiene/prune-safe-smoke.sh
 
+# tmux-hygiene reads a session's task from JOB_TASK, else by cutting the repo
+# slug from the session name.  Scratch directories, no tmux server.
+.PHONY: check-tmux-hygiene
+check-tmux-hygiene:
+	@python3 tests/hygiene/session-task.py
+
 # shellcheck over bin/.  Scripts are chosen by shebang, not extension, so a new
 # one is covered without editing a list: line 1 names sh, bash or dash, either
 # directly (#!/bin/sh) or through env (#!/usr/bin/env bash, env -S ...).  zsh,
@@ -3578,7 +3585,7 @@ check-home-ownership-tests:
 # check-agent-permissions reads the grant files and runs a scratch-HOME smoke
 # test; it writes nothing.  check-worktrees classifies scratch git repos.
 # check-shell runs shellcheck over bin/ and writes nothing.
-check: check-link-dotfile check-gemini-links check-claude-skill-links check-radicle-tests check-timezone check-system check-session-coupling check-shellcheck $(if $(filter $(FLAVOR_TERMUX),$(flavor)),check-tailscale-status,check-tailscale) check-orbstack check-protondrive check-espanso-windows check-home-ownership check-cloud-dirs check-radicle check-agent-permissions check-worktrees check-homebase check-shell
+check: check-link-dotfile check-gemini-links check-claude-skill-links check-radicle-tests check-timezone check-system check-session-coupling check-shellcheck $(if $(filter $(FLAVOR_TERMUX),$(flavor)),check-tailscale-status,check-tailscale) check-orbstack check-protondrive check-espanso-windows check-home-ownership check-cloud-dirs check-radicle check-agent-permissions check-worktrees check-tmux-hygiene check-homebase check-shell
 	@echo "==> all checks passed"
 
 check-system: check-system-hosts check-keyd-sync check-channels-sync check-system-secrets

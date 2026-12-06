@@ -126,17 +126,76 @@ def resolve_repo_paths(path_str: str) -> list[str]:
     return [c for c in candidates if os.path.exists(c)] or [path_str]
 
 
-def find_headline(session_name: str, session_path: str) -> tuple[str | None, str | None, str]:
-    """Find active headline for session, returning (headline, note_file, resolved_path)."""
+def repo_slug(directory: str) -> str:
+    """Slug of a checkout, as `job-repo` in .jobs.zsh makes it.
+
+    The basename of the git toplevel (the directory itself outside git),
+    lowercased, every run of other characters turned into one "-".
+    """
+    try:
+        top = subprocess.check_output(
+            ["git", "-C", directory, "rev-parse", "--show-toplevel"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        top = ""
+    base = os.path.basename((top or directory).rstrip("/")).lower()
+    return re.sub(r"[^a-z0-9]+", "-", base).strip("-")
+
+
+def task_from_name(session_name: str, slug: str) -> str:
+    """Task half of a session named `<repo>-<task>`, given the repo's slug.
+
+    A task may itself hold hyphens (`TBD-sonnet`), so the repo slug is cut
+    from the front; the text after the last "-" is not the task.  A session
+    named exactly for the repo is task `main`.  A name that does not start
+    with the slug is not one of ours, and falls back to its last segment.
+    """
+    if slug and session_name == slug:
+        return "main"
+    if slug and session_name.startswith(slug + "-"):
+        return session_name[len(slug) + 1:]
+    return session_name.split("-")[-1]
+
+
+def session_job_task(session_name: str) -> str | None:
+    """`JOB_TASK` from the session's tmux environment, None when unset."""
+    res = subprocess.run(
+        ["tmux", "show-environment", "-t", f"={session_name}", "JOB_TASK"],
+        capture_output=True,
+        text=True,
+    )
+    line = res.stdout.strip()
+    if res.returncode == 0 and line.startswith("JOB_TASK=") and line != "JOB_TASK=":
+        return line.split("=", 1)[1]
+    return None
+
+
+def session_task(session_name: str, session_path: str, job_task: str | None = None) -> str:
+    """The task a session works on: its `JOB_TASK`, else read from its name."""
+    return job_task or task_from_name(session_name, repo_slug(session_path))
+
+
+def find_headline(
+    session_name: str, session_path: str, job_task: str | None = None
+) -> tuple[str | None, str | None, str]:
+    """Find active headline for session, returning (headline, note_file, resolved_path).
+
+    `job_task` is the session's `JOB_TASK` when the caller already has it;
+    None means ask tmux.
+    """
     resolved_candidates = resolve_repo_paths(session_path)
     primary_path = resolved_candidates[0]
+    if job_task is None:
+        job_task = session_job_task(session_name)
 
     for cp in resolved_candidates:
         logs_dir = os.path.join(cp, "logs")
         if not os.path.isdir(logs_dir):
             continue
 
-        task_candidate = session_name.split("-")[-1]
+        task_candidate = session_task(session_name, cp, job_task)
         task_note = os.path.join(logs_dir, f"{task_candidate}.notes.md")
         session_note = os.path.join(logs_dir, f"{session_name}.notes.md")
 
@@ -202,7 +261,7 @@ def match_herdr_tab(session_name: str, repo_path: str, herdr_map: dict[str, list
 
     candidates = list(dict.fromkeys(candidates))
 
-    task_slug = session_name.split("-")[-1].lower()
+    task_slug = session_task(session_name, repo_path, session_job_task(session_name)).lower()
     for c in candidates:
         if task_slug in c.lower():
             return c
@@ -215,7 +274,7 @@ def seed_headline(repo_path: str, session_name: str, headline: str) -> str:
     logs_dir = os.path.join(repo_path, "logs")
     os.makedirs(logs_dir, exist_ok=True)
 
-    task = session_name.split("-")[-1]
+    task = session_task(session_name, repo_path, session_job_task(session_name))
     note_file = os.path.join(logs_dir, f"{task}.notes.md")
 
     content = f"# {headline}\n\n(Initialized from Herdr tab title)\n"
