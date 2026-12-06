@@ -77,4 +77,24 @@ sleep 1; touch "$icon_dir/Freeplane_frame_icon_512x512.png"
 run
 [ -e "$dev_icon" ] && fail "a DEV icon was kept although its source cannot be read"
 grep -q "^opts=.*-Xdock:icon=$icon_dir/Freeplane_frame_icon_512x512.png " "$FP_HOME/call" || fail "no fallback to the plain icon"
+
+# FP_ALLOW_SCRIPT_EXEC: off by default; on, it sets the key in the profile's
+# auto.properties, keeps the other lines, and says so every time.
+props="$XDG_CONFIG_HOME/freeplane/1.12.x/auto.properties"
+mkdir -p "$scratch/bin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/notices"\n' "$scratch" > "$scratch/bin/osascript"
+chmod +x "$scratch/bin/osascript"
+PATH="$scratch/bin:$PATH"; export PATH
+printf 'language=en\nexecute_scripts_without_exec_restriction=false\n' > "$props"
+run
+grep -qx 'execute_scripts_without_exec_restriction=false' "$props" || fail "the switch was changed without FP_ALLOW_SCRIPT_EXEC"
+[ ! -e "$scratch/notices" ] || fail "a notice was shown without FP_ALLOW_SCRIPT_EXEC"
+FP_ALLOW_SCRIPT_EXEC=1 run 2>"$scratch/stderr"
+grep -qx 'execute_scripts_without_exec_restriction=true' "$props" || fail "the switch was not turned on"
+grep -qx 'language=en' "$props" || fail "another line of auto.properties was lost"
+[ "$(grep -c 'execute_scripts_without_exec_restriction' "$props")" = 1 ] || fail "the key is there twice"
+grep -q 'was just turned on by fpdev' "$scratch/notices" || fail "no notification when the switch was turned on"
+grep -q 'may run other programs' "$scratch/stderr" || fail "nothing on stderr when the switch was turned on"
+FP_ALLOW_SCRIPT_EXEC=1 run 2>/dev/null
+[ "$(grep -c 'is on' "$scratch/notices")" = 1 ] || fail "no notification on a later start"
 echo "fpdev hooks: ok"

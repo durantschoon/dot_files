@@ -18,7 +18,20 @@
 #                       script is copied into the profile's scripts/ directory
 #                       so it shows under Tools > Scripts.
 #   FP_EDIT_STATE=0     start without the hooks even when the directory is set.
-# The launcher has no environment to set that in, so this script first reads
+#
+# Script permission, optional:
+#   FP_ALLOW_SCRIPT_EXEC=1   before the start, turn on Freeplane's "Permit to
+#                       execute other applications" in this profile (the key
+#                       execute_scripts_without_exec_restriction in
+#                       auto.properties).  A script that starts a program,
+#                       like the metamap refresh button, needs it.  Freeplane
+#                       labels the switch "NOT recommended": it then holds for
+#                       every script run from the Scripts menu in this profile.
+#                       So every start with it says so, on stderr and as a
+#                       macOS notification.  Unset or 0 changes nothing; it
+#                       does not turn the switch off again.
+#
+# The launcher has no environment to set these in, so this script first reads
 # ~/dot_files/private/fpdev.rc when it exists (plain sh, e.g. one line
 # `FP_EDIT_STATE_DIR=...').  The path lives there because this repo is public.
 FP_HOME="${FP_HOME:-$HOME/Repos/others/freeplane}"
@@ -58,6 +71,29 @@ if [ "${FP_EDIT_STATE:-1}" = 1 ] && [ -n "${FP_EDIT_STATE_DIR:-}" ] && [ -f "$FP
     if [ -f "$FP_ADOPT" ] && ! cmp -s "$FP_ADOPT" "$FP_PROFILE_SCRIPTS/llm_edit_state_adopt.clj"; then
         mkdir -p "$FP_PROFILE_SCRIPTS" && cp "$FP_ADOPT" "$FP_PROFILE_SCRIPTS/"
     fi
+fi
+# fp_notice TEXT: tell the user something they should not miss, wherever
+# fpdev was started from: stderr for a terminal, a notification for the Dock.
+fp_notice() {
+    echo "fpdev: $1" >&2
+    if command -v osascript >/dev/null 2>&1; then
+        osascript -e "display notification \"$1\" with title \"Freeplane Dev\"" >/dev/null 2>&1 || true
+    fi
+}
+if [ "${FP_ALLOW_SCRIPT_EXEC:-0}" = 1 ]; then
+    FP_PROPS="${XDG_CONFIG_HOME:-$HOME/.config}/freeplane/1.12.x/auto.properties"
+    FP_EXEC_KEY=execute_scripts_without_exec_restriction
+    if grep -qs "^$FP_EXEC_KEY *= *true" "$FP_PROPS"; then
+        FP_EXEC_NOTE="is on"
+    else
+        # Freeplane reads this file at start and writes it back at exit, so
+        # the line has to be in place before the start.  Other lines are kept.
+        mkdir -p "${FP_PROPS%/*}"
+        { grep -vs "^$FP_EXEC_KEY *=" "$FP_PROPS"; echo "$FP_EXEC_KEY=true"; } > "$FP_PROPS.fpdev" \
+            && mv "$FP_PROPS.fpdev" "$FP_PROPS"
+        FP_EXEC_NOTE="was just turned on by fpdev"
+    fi
+    fp_notice "Scripts in the dev Freeplane may run other programs: Permit to execute other applications $FP_EXEC_NOTE (FP_ALLOW_SCRIPT_EXEC in fpdev.rc)."
 fi
 cd "$FP_HOME/BIN" || { echo "fpdev: no build at $FP_HOME/BIN" >&2; exit 1; }
 nohup ./freeplane.sh "$@" > "${FPDEV_LOG:-/tmp/fp.log}" 2>&1 &
