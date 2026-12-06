@@ -98,9 +98,11 @@ brief =
 # and docs/MYREPOS.md.
 #
 # Unattended (MR_PUSHAHEAD_UNATTENDED=1, set by `homebase tick'): only repos
-# on the private list are looked at, nothing is rebased or merged, and
-# submodules are not pushed, because nothing local says whether a submodule's
-# remote is public.  A repo that needs any of that is recorded and left.
+# on the private list are looked at and nothing is rebased or merged.  A
+# submodule is on neither list, so it is pushed only when its own git config
+# marks its remote private (`git config pushahead.private true', set by
+# bin/pushahead-private); an unmarked one stays, and so does the repo that
+# holds it.  A repo that needs any of that is recorded and left.
 pushahead =
     if [ -n "${MR_PUSHAHEAD_UNATTENDED:-}" ] && ! pa_private; then
         exit 0
@@ -117,9 +119,23 @@ pushahead =
         [ "$(git rev-list --count HEAD --not --remotes)" -gt 0 ] && echo "$displaypath"
         true' 2>/dev/null || true)
     [ "$super_ahead" -eq 1 ] || [ -n "$subs" ] || exit 0
+    # Unattended: keep only the submodules marked private.  The others are
+    # recorded now and stop the action after the marked ones are pushed, so
+    # this repo is never pushed past a submodule commit no remote has.
+    held=
     if [ -n "${MR_PUSHAHEAD_UNATTENDED:-}" ] && [ -n "$subs" ]; then
-        pa_fail . submodule "unattended: unpushed commits in submodule(s) $(echo $subs); neither they nor this repo were pushed; run mr-push-ahead"
-        exit 1
+        marked=
+        for sub in $subs; do
+            if pa_marked_private "$sub"; then
+                marked="$marked $sub"
+            else
+                held="$held $sub"
+            fi
+        done
+        subs=$marked
+        if [ -n "$held" ]; then
+            pa_fail . submodule "unattended: unpushed commits in submodule(s)$held, not marked private (git config pushahead.private); neither they nor this repo were pushed; run mr-push-ahead"
+        fi
     fi
     dry_run=0
     for arg in "$@"; do
@@ -137,6 +153,7 @@ pushahead =
             pushahead_one "$sub" "$dry_run" "$@"
         done
     fi
+    [ -z "$held" ] || exit 1
     if [ "$super_ahead" -eq 1 ]; then
         pushahead_one . "$dry_run" "$@"
     fi
@@ -302,6 +319,15 @@ lib =
         pa_rel=${pa_rel%/}
         pa_rel=${pa_rel#"$HOME"/}
         grep -qxF "[$pa_rel]" "$HOME/dot_files/private/mrconfig" 2>/dev/null
+    }
+    # pa_marked_private DIR: does DIR's own git config say its remote is
+    # private?  The unattended push asks this of submodules.  The key is
+    # per clone and read with --local, so a setting in ~/.gitconfig can
+    # never mark every repo at once:
+    #   git -C DIR config pushahead.private true
+    # bin/pushahead-private sets and clears it from what the host says.
+    pa_marked_private() {
+        [ "$(git -C "$1" config --local --type=bool --get pushahead.private 2>/dev/null)" = true ]
     }
     # pa_fail DIR STEP MESSAGE: report on stderr and append one line
     # (time, repo, branch, step, message, commit; tab-separated) to the
