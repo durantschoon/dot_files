@@ -7,6 +7,9 @@
 #     agent local.job.<repo>.<TASK> to resume at login), then attach. For a
 #     running task, refresh the relaunch definition and attach; a new prompt is refused.
 #     Task names are shared by all engines: use distinct names in one checkout.
+#     No TASK: the placeholder TBD-<ENGINE>, numbered when taken. WORD+ as the
+#     TASK: the first free of WORD, WORD2, WORD3 (`claude-run TBD-sonnet+').
+#     Every job gets a fixed id (jb-xxxx; bin/job-ids lists and resolves them).
 #
 # agent-status ENGINE [TASK]       list this engine's active agents, or inspect
 #                                 one task's tmux and agent registry/launchd status.
@@ -259,18 +262,120 @@ _agent_conf_get() {
 # Write a label's definition. CONVERSATION is optional and set only by
 # agent-adopt: it records which conversation the relaunch command pins, so the
 # registry can be read back and audited without parsing that command.
+# ID is the job's id (see "Job ids" below), also optional: when it is not
+# given, the id the definition already holds is kept, so a rewrite that knows
+# nothing of ids (agent-repair) does not drop it.
 _agent_conf_save() {
-  local label=$1 engine=$2 task=$3 name=$4 root=$5 relaunch=$6 conversation=${7-}
+  local label=$1 engine=$2 task=$3 name=$4 root=$5 relaunch=$6 conversation=${7-} id=${8-}
   local conf=$(_agent_conf_file "$label")
   local tmp="${conf}.tmp.$$"
+  [[ -n $id ]] || id=$(_agent_conf_get "$conf" id 2>/dev/null)
   {
     print -r -- "engine=$engine"
     print -r -- "task=$task"
     print -r -- "name=$name"
     print -r -- "root=$root"
+    [[ -n $id ]] && print -r -- "id=$id"
     [[ -n $conversation ]] && print -r -- "conversation=$conversation"
     print -r -- "relaunch=$relaunch"
   } > "$tmp" && mv -f "$tmp" "$conf"
+}
+
+# ---------------------------------------------------------------------------
+# Job ids: a fixed id per job, beside the name
+# ---------------------------------------------------------------------------
+# A job's tmux session name is what a person reads and types, and it is going
+# to become changeable (a meaningful word instead of `sonnet2'; decided
+# 2026-12-05). The id is the part that does not change: `jb-' and four characters, minted once when the job is first
+# registered, written as `id=' in the registry record and as the session
+# option @job-id, and set again by the stored relaunch command when the
+# session is recreated. bin/job-ids lists and resolves them.
+#
+# So far the id is only RECORDED. Every lookup in this file is still by name
+# or label, exactly as before; a job registered before ids existed gets one
+# the next time agent-run or agent-adopt touches it.
+
+# _agent_job_id_taken ID: is ID already a registered job's, or a live
+# session's, on this machine?
+_agent_job_id_taken() {
+  local id=$1 f
+  for f in "$(_agent_registry_dir)"/*.conf(N); do
+    [[ $(_agent_conf_get "$f" id 2>/dev/null) == "$id" ]] && return 0
+  done
+  tmux list-sessions -F '#{@job-id}' 2>/dev/null | command grep -qxF -- "$id"
+}
+
+# _agent_job_id_mint: print an id nothing on this machine uses yet.
+_agent_job_id_mint() {
+  local chars=abcdefghijklmnopqrstuvwxyz0123456789 id
+  local -i i try
+  local -a bytes
+  for (( try = 0; try < 100; try++ )); do
+    # From /dev/urandom, not $RANDOM: callers run this in $(...), and zsh
+    # hands every such subshell the same $RANDOM sequence until the parent
+    # reads it, so a removed job's id would be minted again for the next one.
+    bytes=( $(command od -An -N4 -tu1 /dev/urandom 2>/dev/null) )
+    (( $#bytes == 4 )) || bytes=( $RANDOM $RANDOM $RANDOM $RANDOM )
+    id=jb-
+    for (( i = 1; i <= 4; i++ )); do id+=${chars[bytes[i] % $#chars + 1]}; done
+    _agent_job_id_taken "$id" || { print -r -- "$id"; return 0 }
+  done
+  print -u2 "agent-*: could not mint a free job id"
+  return 1
+}
+
+# _agent_job_id_for LABEL NAME: the id of the job registered as LABEL with
+# session NAME: the one its record holds, else the one its live session
+# carries, else a new one.
+_agent_job_id_for() {
+  local id
+  id=$(_agent_conf_get "$(_agent_conf_file "$1")" id 2>/dev/null)
+  # `=NAME:' and not `=NAME': without the colon set-option and show-options
+  # read the target as a window and find nothing (measured, tmux 3.6b).
+  [[ -n $id ]] || id=$(tmux show-options -qv -t "=$2:" @job-id 2>/dev/null)
+  [[ -n $id ]] || id=$(_agent_job_id_mint) || return
+  print -r -- "$id"
+}
+
+# ---------------------------------------------------------------------------
+# A task that is not named yet: the TBD placeholder, and `WORD+'
+# ---------------------------------------------------------------------------
+# agent-run used to refuse a missing TASK. It now starts the job under a
+# placeholder, TBD-<engine>, so a session whose purpose is not known yet does
+# not have to be called `sonnet2'. A TASK that ends in `+' asks for the first
+# free name of that word: `claude-run TBD-sonnet+' gives TBD-sonnet, then
+# TBD-sonnet2, TBD-sonnet3. Without the `+' a task name is taken literally,
+# as before, so `claude-run fix-login' twice still returns to the one session.
+
+# _agent_task_free TASK: is nothing in this checkout or this machine's
+# registry using TASK? Checked without regard to letter case for the files
+# under logs/, because on a case-insensitive disk Sol2 and sol2 are one file.
+_agent_task_free() {
+  local task=$1 name label f root
+  name=$(job-name "$task") || return 1
+  label=$(launchd-label "$task") || return 1
+  tmux has-session -t "=$name" 2>/dev/null && return 1
+  _agent_find_meta "$label" >/dev/null 2>&1 && return 1
+  root=$(job-root)
+  for f in "$root"/logs/*(N); do
+    case ${f:t:l} in
+      ${task:l}.job|${task:l}.notes.md|${task:l}.recap.md) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+# _agent_task_next WORD: print the first free of WORD, WORD2, WORD3, ...
+_agent_task_next() {
+  local word=$1 cand
+  local -i n
+  word=$(_job_task "$word") || return
+  for (( n = 1; n <= 99; n++ )); do
+    cand=$word; (( n > 1 )) && cand+=$n
+    _agent_task_free "$cand" && { print -r -- "$cand"; return 0 }
+  done
+  print -u2 "agent-run: no free name for '$word' up to ${word}99"
+  return 1
 }
 
 _agent_find_meta() {
@@ -323,15 +428,23 @@ _agent_engine_check() {
 
 agent-run() {
   _agent_job_guard || return
-  local engine=$1 task=$2
-  [[ -n $engine && -n $task ]] || { print -u2 "usage: agent-run ENGINE TASK [PROMPT ...]"; return 64 }
+  local engine=${1-} task=${2-}
+  [[ -n $engine ]] || { print -u2 "usage: agent-run ENGINE [TASK|WORD+] [PROMPT ...]"; return 64 }
   _agent_engine_check "$engine" || return
-  shift 2
+  shift; (( $# )) && shift
+  # No TASK: the placeholder, numbered when it is taken. WORD+: the first
+  # free name of WORD. See "A task that is not named yet" above.
+  [[ -n $task ]] || task="TBD-$engine+"
+  if [[ $task == *+ ]]; then
+    task=$(_agent_task_next "${task%+}") || return
+    print -u2 "agent-run: using the free task name '$task'"
+  fi
   local name root bin tmux_bin
   name=$(job-name "$task") || return
   root=$(job-root); bin=$(_agent_bin "$engine") || return; tmux_bin=${commands[tmux]:?tmux not on PATH}
   _agent_job_check_owner "$engine" "$task" || return
   local label; label=$(launchd-label "$task") || return
+  local id; id=$(_agent_job_id_for "$label" "$name") || return
   # Starting or refreshing a task means it is wanted again.
   command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
   # JOB_TASK / JOB_REPO in the session's environment, so that a recap skill
@@ -378,6 +491,9 @@ agent-run() {
     [[ $engine == agy ]] && tmux set-option -t "$name" mouse on 2>/dev/null
     print -u2 "agent-run: started '$name' at $root  ($bin $start_args${@:+ + prompt})"
   fi
+  # On the session whichever branch ran: one that was already running may
+  # predate ids.
+  tmux set-option -t "=$name:" @job-id "$id" 2>/dev/null
 
   # The relaunch: at login, recreate the session with --continue unless it is
   # already there. `tmux new-session -A -d` is NOT used: with no tty (launchd)
@@ -396,9 +512,10 @@ agent-run() {
   local tmuxq=${(qq)tmux_bin}
   local relaunch="${envp}${tmuxq} has-session -t ${(qq):-=$name} 2>/dev/null || $tmuxq new-session -d -s ${(qq)name} -n ${(qq)engine} -c ${(qq)root} ${cenvq}${(qq)resume}; $tmuxq set-option -t ${(qq)name} @agent-job-engine ${(qq)engine}"
   [[ $engine == agy ]] && relaunch+="; $tmuxq set-option -t ${(qq)name} mouse on"
+  relaunch+="; $tmuxq set-option -t ${(qq)name} @job-id ${(qq)id}"
 
   # Persist definition in the cross-platform registry
-  _agent_conf_save "$label" "$engine" "$task" "$name" "$root" "$relaunch"
+  _agent_conf_save "$label" "$engine" "$task" "$name" "$root" "$relaunch" "" "$id"
 
   if [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )); then
     launchd-run "$task" --restart no -- /bin/sh -c "$relaunch" 2>/dev/null \
@@ -2145,6 +2262,7 @@ agent-adopt() {
   root=$(job-root); bin=$(_agent_bin "$engine") || return; tmux_bin=${commands[tmux]:?tmux not on PATH}
   _agent_job_check_owner "$engine" "$task" || return
   local label; label=$(launchd-label "$task") || return
+  local id; id=$(_agent_job_id_for "$label" "$name") || return
   command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
 
   _agent_adopt_args "$engine" "$conv" || return
@@ -2173,6 +2291,7 @@ agent-adopt() {
     [[ $engine == agy ]] && tmux set-option -t "$name" mouse on 2>/dev/null
     print -u2 "agent-adopt: adopted $engine conversation $conv as '$name' at $root"
   fi
+  tmux set-option -t "=$name:" @job-id "$id" 2>/dev/null
 
   # The same resume-by-id command is what recovery runs, so a relaunch returns
   # to this conversation rather than to whichever one is newest.
@@ -2180,8 +2299,9 @@ agent-adopt() {
   local tmuxq=${(qq)tmux_bin}
   local relaunch="${envp}${tmuxq} has-session -t ${(qq):-=$name} 2>/dev/null || $tmuxq new-session -d -s ${(qq)name} -n ${(qq)engine} -c ${(qq)root} ${cenvq}${(qq)quoted_cmd}; $tmuxq set-option -t ${(qq)name} @agent-job-engine ${(qq)engine}"
   [[ $engine == agy ]] && relaunch+="; $tmuxq set-option -t ${(qq)name} mouse on"
+  relaunch+="; $tmuxq set-option -t ${(qq)name} @job-id ${(qq)id}"
 
-  _agent_conf_save "$label" "$engine" "$task" "$name" "$root" "$relaunch" "$conv"
+  _agent_conf_save "$label" "$engine" "$task" "$name" "$root" "$relaunch" "$conv" "$id"
 
   if [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )); then
     launchd-run "$task" --restart no -- /bin/sh -c "$relaunch" 2>/dev/null \

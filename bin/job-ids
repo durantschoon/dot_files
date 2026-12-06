@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""job-ids -- the fixed id of each agent job, beside its name.  No model, read-only.
+
+    job-ids                    live tmux sessions: ID NAME REPO WORKTREE ENGINE MODEL
+    job-ids --all              also registered jobs whose session is not running
+    job-ids --tsv              the same rows, tab-separated, no header padding
+    job-ids resolve WHAT       WHAT is an id (jb-xxxx, or HOST/jb-xxxx for this
+                               host), a session name or a task; prints
+                               ID<TAB>NAME<TAB>STATE for the one job it means
+
+A job's id is minted by agent-run / agent-adopt (.agent-jobs.zsh, "Job ids"):
+it is the `id=' line of the registry record and the @job-id option of the
+tmux session.  The name is what people read and may change; the id does not.
+A job from before ids existed shows `-' until agent-run touches it again.
+
+Columns:
+  REPO      the main repository's directory name, also for a linked worktree
+  WORKTREE  the worktree's directory name when the session sits in one, else -
+  ENGINE    claude, agy, codex or grok, as the launcher recorded it
+  MODEL     read from the END of the name (sonnet, fable, opus, ...), else -.
+            The launcher does not know the model; this is the naming habit.
+  STATE     up (a live session) or down (registered, no session); --all only
+
+Exit status of `resolve': 0 one job, 1 none, 2 several (listed on stderr).
+"""
+import os
+import re
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+MODEL_WORDS = ("sonnet", "opus", "fable", "haiku", "mythos", "claude", "agy", "codex", "grok", "gemini")
+HEADER = ("ID", "NAME", "REPO", "WORKTREE", "ENGINE", "MODEL", "STATE")
+
+
+def run(*args):
+    """stdout of a command, or '' when it fails or is missing."""
+    try:
+        result = subprocess.run(args, text=True, capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def registry_dir():
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "agent-jobs"
+
+
+def read_record(path):
+    """A registry record as a dict; the first line of a key wins, as _agent_conf_get reads it."""
+    record = {}
+    try:
+        lines = path.read_text(errors="replace").splitlines()
+    except OSError:
+        return record
+    for line in lines:
+        key, found, value = line.partition("=")
+        if found and key not in record:
+            record[key] = value
+    return record
+
+
+def records_by_name():
+    """Registry records keyed by the tmux session name they recreate."""
+    records = {}
+    for path in sorted(registry_dir().glob("*.conf")):
+        record = read_record(path)
+        if record.get("name"):
+            record["label"] = path.name[: -len(".conf")]
+            records[record["name"]] = record
+    return records
+
+
+def live_sessions():
+    """[(name, @job-id, @agent-job-engine, path)] of the tmux server in reach; [] when there is none."""
+    out = run("tmux", "list-sessions", "-F", "#{session_name}\t#{@job-id}\t#{@agent-job-engine}\t#{session_path}")
+    return [tuple((line.split("\t") + ["", "", ""])[:4]) for line in out.splitlines() if line]
+
+
+def place(directory):
+    """(repo, worktree) for a directory: the main repository's name, and the worktree's name or '-'."""
+    if not directory or not os.path.isdir(directory):
+        return (Path(directory).name or "-", "-") if directory else ("-", "-")
+    found = run("git", "-C", directory, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel")
+    parts = found.splitlines()
+    if len(parts) != 2:
+        return Path(directory).name, "-"
+    common, top = Path(parts[0]), Path(parts[1])
+    if common.name != ".git":           # a submodule's git dir: the checkout names itself
+        return top.name, "-"
+    main = common.parent
+    return main.name, ("-" if main == top else top.name)
+
+
+def model_of(name):
+    """The model word a name ends in (digits after it ignored), or '-'."""
+    last = re.sub(r"\d+$", "", name.rsplit("-", 1)[-1]).lower()
+    return last if last in MODEL_WORDS else "-"
+
+
+def task_of(name, record, directory):
+    """The task: from the record, else the name without its repo prefix."""
+    if record.get("task"):
+        return record["task"]
+    slug = re.sub(r"[^a-z0-9]+", "-", Path(directory or ".").name.lower()).strip("-")
+    if name == slug:
+        return "main"
+    return name[len(slug) + 1:] if slug and name.startswith(slug + "-") else name
+
+
+def rows(include_down):
+    """One dict per job: live sessions first, then (include_down) registered ones with no session."""
+    records = records_by_name()
+    found = []
+    seen = set()
+    for name, job_id, engine, path in live_sessions():
+        record = records.get(name, {})
+        directory = path or record.get("root", "")
+        repo, worktree = place(directory)
+        found.append({"id": job_id or record.get("id") or "-", "name": name, "repo": repo, "worktree": worktree,
+                      "engine": engine or record.get("engine") or "-", "model": model_of(name), "state": "up",
+                      "task": task_of(name, record, directory)})
+        seen.add(name)
+    if include_down:
+        for name, record in records.items():
+            if name in seen:
+                continue
+            repo, worktree = place(record.get("root", ""))
+            found.append({"id": record.get("id") or "-", "name": name, "repo": repo, "worktree": worktree,
+                          "engine": record.get("engine") or "-", "model": model_of(name), "state": "down",
+                          "task": task_of(name, record, record.get("root", ""))})
+    return found
+
+
+def show(found, tsv, with_state):
+    keys = [key.lower() for key in HEADER if with_state or key != "STATE"]
+    table = [[key.upper() for key in keys]] + [[row[key] for key in keys] for row in found]
+    if tsv:
+        print("\n".join("\t".join(line) for line in table[1:]))
+        return
+    widths = [max(len(line[i]) for line in table) for i in range(len(keys))]
+    for line in table:
+        print("  ".join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip())
+
+
+def resolve(what):
+    host = socket.gethostname().split(".")[0]
+    if "/" in what:
+        prefix, what = what.split("/", 1)
+        if prefix != host:
+            sys.stderr.write("job-ids: %s/%s names a job on %s; this is %s\n" % (prefix, what, prefix, host))
+            return 1
+    found = rows(include_down=True)
+    hits = [row for row in found if what.lower() == row["id"].lower() and row["id"] != "-"]
+    if not hits:
+        hits = [row for row in found if what == row["name"]]
+    if not hits:
+        hits = [row for row in found if what == row["task"]]
+    if not hits:
+        sys.stderr.write("job-ids: nothing here is called '%s'\n" % what)
+        return 1
+    if len(hits) > 1:
+        sys.stderr.write("job-ids: '%s' could be any of:\n" % what)
+        for row in hits:
+            sys.stderr.write("  %s\t%s\t%s\n" % (row["id"], row["name"], row["state"]))
+        return 2
+    print("%s\t%s\t%s" % (hits[0]["id"], hits[0]["name"], hits[0]["state"]))
+    return 0
+
+
+def main(arguments):
+    if arguments[:1] == ["resolve"]:
+        if len(arguments) != 2:
+            sys.stderr.write("usage: job-ids resolve ID|NAME|TASK\n")
+            return 64
+        return resolve(arguments[1])
+    if any(argument in ("-h", "--help") for argument in arguments):
+        sys.stdout.write(__doc__)
+        return 0
+    if set(arguments) - {"--all", "--tsv"}:
+        sys.stderr.write(__doc__)
+        return 64
+    show(rows(include_down="--all" in arguments), tsv="--tsv" in arguments, with_state="--all" in arguments)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

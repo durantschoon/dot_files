@@ -1042,6 +1042,85 @@ refute "on a machine in no pair the worktree step is silent" grep -q -- "stale w
 unset SHARED_DIRS_FILE SHARED_DIRS_SELF AGENT_PRUNE_MIN_UPTIME
 _agent_prune_remove "local.job.$JOB_LAUNCHD_SLUG.w7" >/dev/null 2>&1
 
+# 13. Job ids, the TBD placeholder and WORD+.
+# A checkout of its own, so the one-conversation-per-checkout rule of the
+# earlier sections has nothing to say about the kick below.
+typeset -g REPO7=$HOME_LOCAL/Repos/Claude_Smoke7.$$ SLUG7=claude-smoke7-$$
+mkdir -p -- "$REPO7" && git init -q -- "$REPO7" && cd "$REPO7" || exit 1
+typeset -g I1_LABEL=local.job.$JOB_LAUNCHD_SLUG.i1
+typeset -g JOB_IDS="$WT/bin/job-ids"
+job_opt() { ptmux show-options -qv -t "=$1:" @job-id 2>/dev/null }
+conf_id() { _agent_conf_get "$REG_DIR/$1.conf" id }
+
+claude-run i1 >/dev/null 2>&1
+typeset -g I1_ID="$(conf_id "$I1_LABEL")"
+assert "a new job's record holds an id"            test -n "$I1_ID"
+assert "… of the form jb-xxxx"                     eval '[[ $I1_ID == jb-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] ]]'
+assert "… the session carries the same id"         test "$(job_opt "$SLUG7-i1")" = "$I1_ID"
+assert "… and the relaunch command sets it again"  eval '[[ "$(_agent_agent_relaunch_cmd "$I1_LABEL")" == *"@job-id '\''$I1_ID'\''"* ]]'
+claude-run i1 >/dev/null 2>&1
+assert "refreshing a running job keeps its id"     test "$(conf_id "$I1_LABEL")" = "$I1_ID"
+
+# The reboot: the recreated session must be the same job.
+wait_agent_ran "$I1_LABEL" >/dev/null 2>&1
+ptmux kill-session -t "=$SLUG7-i1"
+kick_agent "$I1_LABEL"
+for i in {1..20}; do [[ -n "$(job_opt "$SLUG7-i1")" ]] && break; sleep 0.5; done
+assert "a relaunched session comes back with its id" test "$(job_opt "$SLUG7-i1")" = "$I1_ID"
+
+claude-run i2 >/dev/null 2>&1
+typeset -g I2_ID="$(conf_id "local.job.$JOB_LAUNCHD_SLUG.i2")"
+assert "a second job gets an id of its own"        eval '[[ -n $I2_ID && $I2_ID != $I1_ID ]]'
+
+# job-ids reads the same private server and scratch registry through the
+# environment this suite exports.
+typeset -g IDS_OUT="$("$JOB_IDS" --all --tsv 2>&1)"
+assert "job-ids lists the job by id and name"      grep -q -- "^$I1_ID	$SLUG7-i1	" <<<"$IDS_OUT"
+assert "job-ids resolve takes the id"              test "$("$JOB_IDS" resolve "$I1_ID" 2>/dev/null)" = "$I1_ID	$SLUG7-i1	up"
+assert "… and the session name"                    test "$("$JOB_IDS" resolve "$SLUG7-i2" 2>/dev/null | cut -f1)" = "$I2_ID"
+assert "… and the task"                            test "$("$JOB_IDS" resolve i2 2>/dev/null | cut -f1)" = "$I2_ID"
+"$JOB_IDS" resolve no-such-job >/dev/null 2>&1; RC=$?
+assert "… and exits 1 for a name nothing has"      test $RC -eq 1
+
+# A job from before ids existed: no id in the record, none on the session.
+command sed -i.bak '/^id=/d' "$REG_DIR/$I1_LABEL.conf" && command rm -f "$REG_DIR/$I1_LABEL.conf.bak"
+ptmux set-option -u -t "=$SLUG7-i1:" @job-id
+refute "fixture: i1 has no id any more"            test -n "$(conf_id "$I1_LABEL")$(job_opt "$SLUG7-i1")"
+claude-run i1 >/dev/null 2>&1
+assert "an older job gets an id the next time agent-run touches it" test -n "$(conf_id "$I1_LABEL")"
+assert "… on its running session too"              test "$(job_opt "$SLUG7-i1")" = "$(conf_id "$I1_LABEL")"
+# A rewrite that knows nothing of ids (agent-repair's call shape) keeps it.
+I1_ID="$(conf_id "$I1_LABEL")"
+_agent_conf_save "$I1_LABEL" claude i1 "$SLUG7-i1" "$REPO7" "true"
+assert "a rewrite without an id keeps the id"      test "$(conf_id "$I1_LABEL")" = "$I1_ID"
+
+# No TASK: the placeholder, numbered only when it is taken.
+claude-run >/dev/null 2>"$BASE/tbd1.err"; RC=$?
+assert "claude-run with no task starts a job"      test $RC -eq 0
+assert "… named TBD-claude"                        ptmux has-session -t "=$SLUG7-TBD-claude"
+assert "… and says which name it took"             grep -q "TBD-claude" "$BASE/tbd1.err"
+claude-run >/dev/null 2>&1
+assert "a second one is TBD-claude2"               ptmux has-session -t "=$SLUG7-TBD-claude2"
+refute "… and nothing was numbered before it had to be" ptmux has-session -t "=$SLUG7-TBD-claude1"
+
+# WORD+: the first free name of WORD. Without the plus, as before.
+claude-run TBD-sonnet+ >/dev/null 2>&1
+assert "WORD+ takes WORD when it is free"          ptmux has-session -t "=$SLUG7-TBD-sonnet"
+claude-run TBD-sonnet+ >/dev/null 2>&1
+assert "… then WORD2"                              ptmux has-session -t "=$SLUG7-TBD-sonnet2"
+typeset -g ATT_BEFORE="$(wc -l < "$BASE/attach.txt")"
+claude-run TBD-sonnet >/dev/null 2>&1
+refute "the same word without the plus starts nothing new" ptmux has-session -t "=$SLUG7-TBD-sonnet3"
+assert "… it returns to the session of that name"  test "$(wc -l < "$BASE/attach.txt")" -eq $(( ATT_BEFORE + 1 ))
+# Taken also means a notes or record file of that name, whatever its case.
+mkdir -p "$REPO7/logs" && : > "$REPO7/logs/Zed.notes.md"
+claude-run zed+ >/dev/null 2>&1
+refute "a name whose notes file exists in another case is not free" ptmux has-session -t "=$SLUG7-zed"
+assert "… the next one is taken instead"           ptmux has-session -t "=$SLUG7-zed2"
+claude-run 'bad name+' >/dev/null 2>&1; RC=$?
+assert "WORD+ still refuses a word that is not a task name" test $RC -ne 0
+cd "$REPO" || exit 1
+
 # The cleanup, and with it the default-server guard, run explicitly: zsh
 # ignores what an EXIT trap returns (measured in stage 15), so a guard left to
 # the trap alone could print FAIL and still let this suite exit 0.
