@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""fpdev-make-icon SOURCE.png DEST.png -- Freeplane's icon with a DEV banner.
+
+The dev build and the installed Freeplane otherwise look the same in the
+Dock and the cmd-tab switcher.  This paints a red banner with white "DEV"
+across the lower part of SOURCE and writes DEST.  bin/fpdev and
+bin/fpdev-make-launcher call it and fall back to the plain icon if it fails.
+
+Standard library only, so it runs on the Mac's stock python3 with nothing
+installed.  SOURCE must be an 8-bit RGBA or RGB PNG that is not interlaced
+(Freeplane's 512px frame icon is); anything else is refused with exit 1.
+"""
+import struct
+import sys
+import zlib
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+BANNER_RGBA = (204, 36, 29, 240)
+TEXT_RGBA = (255, 255, 255, 255)
+# 6x7 dot-matrix letters with double-width uprights, so they still read at
+# Dock size; one string per row, "#" is ink.
+GLYPHS = {
+    "D": ("#####.", "##..##", "##..##", "##..##", "##..##", "##..##", "#####."),
+    "E": ("######", "##....", "##....", "#####.", "##....", "##....", "######"),
+    "V": ("##..##", "##..##", "##..##", "##..##", "##..##", ".####.", "..##.."),
+}
+GLYPH_WIDTH, GLYPH_HEIGHT, GLYPH_GAP = 6, 7, 1
+
+
+def read_chunks(data):
+    """Yield (kind, payload) for each chunk of a PNG byte string."""
+    position = len(PNG_SIGNATURE)
+    while position < len(data):
+        length, kind = struct.unpack(">I4s", data[position:position + 8])
+        yield kind, data[position + 8:position + 8 + length]
+        position += 12 + length
+
+
+def paeth(left, up, up_left):
+    """The PNG Paeth predictor for one byte."""
+    estimate = left + up - up_left
+    d_left, d_up, d_corner = abs(estimate - left), abs(estimate - up), abs(estimate - up_left)
+    if d_left <= d_up and d_left <= d_corner:
+        return left
+    return up if d_up <= d_corner else up_left
+
+
+def unfilter(raw, width, height, channels):
+    """Undo PNG scanline filtering; return one bytearray of pixel bytes per row."""
+    stride = width * channels
+    rows, previous = [], bytearray(stride)
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, line = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        for i in range(stride):
+            left = line[i - channels] if i >= channels else 0
+            up = previous[i]
+            up_left = previous[i - channels] if i >= channels else 0
+            if kind == 1:
+                line[i] = (line[i] + left) & 255
+            elif kind == 2:
+                line[i] = (line[i] + up) & 255
+            elif kind == 3:
+                line[i] = (line[i] + (left + up) // 2) & 255
+            elif kind == 4:
+                line[i] = (line[i] + paeth(left, up, up_left)) & 255
+        rows.append(line)
+        previous = line
+    return rows
+
+
+def read_png(path):
+    """Return (width, height, rows) with rows as RGBA bytearrays."""
+    data = open(path, "rb").read()
+    if not data.startswith(PNG_SIGNATURE):
+        raise ValueError("not a PNG file")
+    chunks = list(read_chunks(data))
+    width, height, depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunks[0][1])
+    if depth != 8 or color_type not in (2, 6) or interlace:
+        raise ValueError("only 8-bit RGB or RGBA PNGs that are not interlaced are handled")
+    channels = 4 if color_type == 6 else 3
+    raw = zlib.decompress(b"".join(payload for kind, payload in chunks if kind == b"IDAT"))
+    rows = unfilter(raw, width, height, channels)
+    if channels == 3:
+        rows = [bytearray(b"".join(bytes(row[i:i + 3]) + b"\xff" for i in range(0, len(row), 3))) for row in rows]
+    return width, height, rows
+
+
+def write_png(path, width, height, rows):
+    """Write RGBA rows as an 8-bit PNG."""
+    def chunk(kind, payload):
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+    raw = b"".join(b"\x00" + bytes(row) for row in rows)
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    with open(path, "wb") as out:
+        out.write(PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def blend(rows, x, y, rgba):
+    """Paint one pixel of colour rgba over rows[y][x] (source-over)."""
+    red, green, blue, alpha = rgba
+    i = x * 4
+    row = rows[y]
+    under_alpha = row[i + 3]
+    out_alpha = alpha + under_alpha * (255 - alpha) // 255
+    if out_alpha == 0:
+        return
+    for offset, value in enumerate((red, green, blue)):
+        row[i + offset] = (value * alpha + row[i + offset] * under_alpha * (255 - alpha) // 255) // out_alpha
+    row[i + 3] = out_alpha
+
+
+def in_rounded_box(x, y, left, top, right, bottom, radius):
+    """Is pixel (x, y) inside the box with corners rounded by radius?"""
+    if not (left <= x < right and top <= y < bottom):
+        return False
+    corner_x = left + radius if x < left + radius else right - 1 - radius if x >= right - radius else x
+    corner_y = top + radius if y < top + radius else bottom - 1 - radius if y >= bottom - radius else y
+    return (x - corner_x) ** 2 + (y - corner_y) ** 2 <= radius ** 2
+
+
+def text_pixels(text, scale, left, top):
+    """Yield the (x, y) pixels of text drawn with GLYPHS at the given scale."""
+    for index, letter in enumerate(text):
+        for row_number, row in enumerate(GLYPHS[letter]):
+            for column, mark in enumerate(row):
+                if mark == "#":
+                    x0 = left + (index * (GLYPH_WIDTH + GLYPH_GAP) + column) * scale
+                    y0 = top + row_number * scale
+                    for dy in range(scale):
+                        for dx in range(scale):
+                            yield x0 + dx, y0 + dy
+
+
+def add_banner(width, height, rows, text="DEV"):
+    """Paint the banner and the text onto rows, sized relative to the image."""
+    left, right = round(width * 0.04), round(width * 0.96)
+    top, bottom = round(height * 0.56), round(height * 0.96)
+    radius = round(height * 0.07)
+    for y in range(top, bottom):
+        for x in range(left, right):
+            if in_rounded_box(x, y, left, top, right, bottom, radius):
+                blend(rows, x, y, BANNER_RGBA)
+    columns = len(text) * (GLYPH_WIDTH + GLYPH_GAP) - GLYPH_GAP
+    scale = max(1, min((right - left) * 82 // 100 // columns, (bottom - top) * 72 // 100 // GLYPH_HEIGHT))
+    text_left = (left + right - columns * scale) // 2
+    text_top = (top + bottom - GLYPH_HEIGHT * scale) // 2
+    for x, y in text_pixels(text, scale, text_left, text_top):
+        blend(rows, x, y, TEXT_RGBA)
+
+
+def main(arguments):
+    if len(arguments) != 2:
+        sys.stderr.write(__doc__)
+        return 2
+    source, destination = arguments
+    try:
+        width, height, rows = read_png(source)
+    except (OSError, ValueError, zlib.error, struct.error) as problem:
+        sys.stderr.write("fpdev-make-icon: %s: %s\n" % (source, problem))
+        return 1
+    add_banner(width, height, rows)
+    write_png(destination, width, height, rows)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

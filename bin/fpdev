@@ -4,16 +4,60 @@
 # Usage: fpdev [map.mm ...]     (default map: ~/MindMaps/proton_era/ProtonMetaMap.mm)
 # Log:   /tmp/fp.log            (look there for "Clojure nREPL server on 127.0.0.1:<port>")
 # Profile: ~/.config/freeplane/1.12.x (NOT the installed app's ~/.freeplane/1.12.x).
+#          A shell that sets XDG_CONFIG_HOME moves it to $XDG_CONFIG_HOME/freeplane/1.12.x;
+#          the Dock and Spotlight launcher has no shell environment, so it uses ~/.config.
 # Needs a built tree: cd ~/Repos/others/freeplane && ./gradlew build -x test
 # JAVA_HOME is set here because the Spotlight launcher (fpdev-make-launcher)
 # starts with no shell environment.
+#
+# Edit-state hooks (red X on the first edit, "done editing?" on save), optional:
+#   FP_EDIT_STATE_DIR   a directory holding llm_edit_state.clj (and, for the
+#                       one-time adoption of a map's status node,
+#                       llm_edit_state_adopt.clj).  When it is set and the file
+#                       is there, Freeplane starts with the hooks, and the adopt
+#                       script is copied into the profile's scripts/ directory
+#                       so it shows under Tools > Scripts.
+#   FP_EDIT_STATE=0     start without the hooks even when the directory is set.
+# The launcher has no environment to set that in, so this script first reads
+# ~/dot_files/private/fpdev.rc when it exists (plain sh, e.g. one line
+# `FP_EDIT_STATE_DIR=...').  The path lives there because this repo is public.
 FP_HOME="${FP_HOME:-$HOME/Repos/others/freeplane}"
+FPDEV_RC="${FPDEV_RC:-$HOME/dot_files/private/fpdev.rc}"
+# shellcheck source=/dev/null
+[ -f "$FPDEV_RC" ] && . "$FPDEV_RC"
 export JAVA_HOME="${JAVA_HOME:-$HOME/.sdkman/candidates/java/current}"
 # freeplane.sh passes -Xdock:icon=BIN/freeplane256.png, which macOS upscales
 # blurrily in the cmd-tab switcher. freeplane.sh puts the caller's JAVA_OPTS
 # after its own flags, so this 512px icon (from the source tree) wins.
 FP_ICON="$FP_HOME/freeplane/src/editor/resources/images/Freeplane_frame_icon_512x512.png"
-[ -f "$FP_ICON" ] && export JAVA_OPTS="-Xdock:icon=$FP_ICON ${JAVA_OPTS:-}"
+# The same icon with a DEV banner, so the dev build and the installed
+# Freeplane can be told apart in the Dock and the cmd-tab switcher.  Made
+# once by fpdev-make-icon and kept in ~/.cache; remade when the source icon
+# is newer.  If it cannot be made, the plain icon is used.
+FP_DEV_ICON="$HOME/.cache/fpdev/freeplane-dev-512.png"
+if [ -f "$FP_ICON" ]; then
+    # find -newer because POSIX test has no -nt.
+    if [ ! -f "$FP_DEV_ICON" ] || [ -n "$(find "$FP_ICON" -newer "$FP_DEV_ICON" 2>/dev/null)" ]; then
+        mkdir -p "${FP_DEV_ICON%/*}"
+        if ! PATH="$PATH:/usr/bin" python3 "$(dirname "$0")/fpdev-make-icon" "$FP_ICON" "$FP_DEV_ICON" 2>/dev/null; then
+            rm -f "$FP_DEV_ICON"
+        fi
+    fi
+    [ -f "$FP_DEV_ICON" ] && FP_ICON=$FP_DEV_ICON
+    export JAVA_OPTS="-Xdock:icon=$FP_ICON ${JAVA_OPTS:-}"
+fi
 [ $# -eq 0 ] && set -- "$HOME/MindMaps/proton_era/ProtonMetaMap.mm"
+# The hooks are a startup script (-R) plus the directory it loads the rest from.
+if [ "${FP_EDIT_STATE:-1}" = 1 ] && [ -n "${FP_EDIT_STATE_DIR:-}" ] && [ -f "$FP_EDIT_STATE_DIR/llm_edit_state.clj" ]; then
+    export JAVA_OPTS="-Dllm.edit.state.dir=$FP_EDIT_STATE_DIR ${JAVA_OPTS:-}"
+    set -- "-R$FP_EDIT_STATE_DIR/llm_edit_state.clj" "$@"
+    # Tools > Scripts is read from the profile at startup, so the adopt script
+    # has to be there before Freeplane starts.  Copied only when it differs.
+    FP_ADOPT="$FP_EDIT_STATE_DIR/llm_edit_state_adopt.clj"
+    FP_PROFILE_SCRIPTS="${XDG_CONFIG_HOME:-$HOME/.config}/freeplane/1.12.x/scripts"
+    if [ -f "$FP_ADOPT" ] && ! cmp -s "$FP_ADOPT" "$FP_PROFILE_SCRIPTS/llm_edit_state_adopt.clj"; then
+        mkdir -p "$FP_PROFILE_SCRIPTS" && cp "$FP_ADOPT" "$FP_PROFILE_SCRIPTS/"
+    fi
+fi
 cd "$FP_HOME/BIN" || { echo "fpdev: no build at $FP_HOME/BIN" >&2; exit 1; }
-nohup ./freeplane.sh "$@" > /tmp/fp.log 2>&1 &
+nohup ./freeplane.sh "$@" > "${FPDEV_LOG:-/tmp/fp.log}" 2>&1 &

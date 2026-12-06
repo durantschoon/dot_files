@@ -1,0 +1,80 @@
+#!/bin/sh
+# fpdev starts Freeplane with the edit-state hooks only when it is told where
+# they are (FP_EDIT_STATE_DIR, usually from private/fpdev.rc), and puts the
+# adopt script into the profile.  freeplane.sh is a stub that records its
+# arguments and JAVA_OPTS.
+set -eu
+here=$(cd "$(dirname "$0")/../.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+export HOME="$scratch/home" FP_HOME="$scratch/fp" FPDEV_LOG="$scratch/fp.log" XDG_CONFIG_HOME="$scratch/config"
+unset JAVA_OPTS FP_EDIT_STATE FP_EDIT_STATE_DIR FPDEV_RC || true
+mkdir -p "$HOME" "$FP_HOME/BIN" "$scratch/ext"
+cat > "$FP_HOME/BIN/freeplane.sh" <<'STUB'
+#!/bin/sh
+{ printf 'arg=%s\n' "$@"; printf 'opts=%s\n' "${JAVA_OPTS:-}"; } > "$FP_HOME/call"
+STUB
+chmod +x "$FP_HOME/BIN/freeplane.sh"
+fail() { echo "FAIL: $*" >&2; cat "$FP_HOME/call" >&2 2>/dev/null || true; exit 1; }
+# run [fpdev args]: start fpdev and wait for the stub's record.
+run() {
+    rm -f "$FP_HOME/call"
+    sh "$here/bin/fpdev" "$@"
+    tries=0
+    until [ -s "$FP_HOME/call" ]; do
+        tries=$((tries + 1)); [ "$tries" -lt 50 ] || fail "freeplane.sh was not started"
+        sleep 0.1
+    done
+}
+profile_copy="$XDG_CONFIG_HOME/freeplane/1.12.x/scripts/llm_edit_state_adopt.clj"
+
+run
+grep -qx "arg=$HOME/MindMaps/proton_era/ProtonMetaMap.mm" "$FP_HOME/call" || fail "default map missing"
+grep -q -- '-R' "$FP_HOME/call" && fail "hooks loaded with no directory given"
+grep -q 'llm.edit.state' "$FP_HOME/call" && fail "hook option set with no directory given"
+
+echo '; hooks' > "$scratch/ext/llm_edit_state.clj"
+echo '; adopt v1' > "$scratch/ext/llm_edit_state_adopt.clj"
+export FPDEV_RC="$scratch/fpdev.rc"
+echo "FP_EDIT_STATE_DIR=$scratch/ext" > "$FPDEV_RC"
+run "$scratch/some.mm"
+[ "$(sed -n 1p "$FP_HOME/call")" = "arg=-R$scratch/ext/llm_edit_state.clj" ] || fail "startup script is not the first argument"
+[ "$(sed -n 2p "$FP_HOME/call")" = "arg=$scratch/some.mm" ] || fail "the map was not passed on"
+grep -q "^opts=-Dllm.edit.state.dir=$scratch/ext " "$FP_HOME/call" || fail "hook directory option missing"
+cmp -s "$scratch/ext/llm_edit_state_adopt.clj" "$profile_copy" || fail "adopt script not copied into the profile"
+
+echo '; adopt v2' > "$scratch/ext/llm_edit_state_adopt.clj"
+run
+cmp -s "$scratch/ext/llm_edit_state_adopt.clj" "$profile_copy" || fail "changed adopt script not copied again"
+
+FP_EDIT_STATE=0 run
+grep -q -- '-R' "$FP_HOME/call" && fail "FP_EDIT_STATE=0 did not skip the hooks"
+
+rm "$scratch/ext/llm_edit_state.clj"
+run
+grep -q -- '-R' "$FP_HOME/call" && fail "hooks loaded although llm_edit_state.clj is gone"
+
+# The DEV icon: made from the fork's icon into ~/.cache and passed to Java;
+# with a source that is not a usable PNG, the plain icon is passed instead.
+icon_dir="$FP_HOME/freeplane/src/editor/resources/images"
+mkdir -p "$icon_dir"
+python3 - "$icon_dir/Freeplane_frame_icon_512x512.png" <<'PY'
+import struct, sys, zlib
+def chunk(kind, payload):
+    return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+size = 64
+raw = b"".join(b"\x00" + bytes((40, 120, 200, 255)) * size for _ in range(size))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+                              + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+PY
+run
+dev_icon="$HOME/.cache/fpdev/freeplane-dev-512.png"
+[ -s "$dev_icon" ] || fail "the DEV icon was not made"
+cmp -s "$dev_icon" "$icon_dir/Freeplane_frame_icon_512x512.png" && fail "the DEV icon is the plain icon"
+grep -q "^opts=.*-Xdock:icon=$dev_icon " "$FP_HOME/call" || fail "the DEV icon was not passed to Java"
+echo "not a png" > "$icon_dir/Freeplane_frame_icon_512x512.png"
+sleep 1; touch "$icon_dir/Freeplane_frame_icon_512x512.png"
+run
+[ -e "$dev_icon" ] && fail "a DEV icon was kept although its source cannot be read"
+grep -q "^opts=.*-Xdock:icon=$icon_dir/Freeplane_frame_icon_512x512.png " "$FP_HOME/call" || fail "no fallback to the plain icon"
+echo "fpdev hooks: ok"

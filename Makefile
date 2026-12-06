@@ -2934,6 +2934,10 @@ check-mr-tests:
 check-radicle-tests:
 	@sh tests/radicle-smoke.sh
 
+.PHONY: check-fpdev
+check-fpdev:
+	@sh tests/fpdev/hooks.sh
+
 .PHONY: check-homebase
 check-homebase:
 	@bash tests/homebase/drain.sh
