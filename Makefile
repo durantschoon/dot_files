@@ -2939,6 +2939,7 @@ check-radicle-tests:
 .PHONY: check-fpdev
 check-fpdev:
 	@sh tests/fpdev/hooks.sh
+	@sh tests/fpdev/stop.sh
 
 .PHONY: check-homebase
 check-homebase:
