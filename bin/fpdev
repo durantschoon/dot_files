@@ -30,7 +30,22 @@ export JAVA_HOME="${JAVA_HOME:-$HOME/.sdkman/candidates/java/current}"
 # blurrily in the cmd-tab switcher. freeplane.sh puts the caller's JAVA_OPTS
 # after its own flags, so this 512px icon (from the source tree) wins.
 FP_ICON="$FP_HOME/freeplane/src/editor/resources/images/Freeplane_frame_icon_512x512.png"
-[ -f "$FP_ICON" ] && export JAVA_OPTS="-Xdock:icon=$FP_ICON ${JAVA_OPTS:-}"
+# The same icon with a DEV banner, so the dev build and the installed
+# Freeplane can be told apart in the Dock and the cmd-tab switcher.  Made
+# once by fpdev-make-icon and kept in ~/.cache; remade when the source icon
+# is newer.  If it cannot be made, the plain icon is used.
+FP_DEV_ICON="$HOME/.cache/fpdev/freeplane-dev-512.png"
+if [ -f "$FP_ICON" ]; then
+    # find -newer because POSIX test has no -nt.
+    if [ ! -f "$FP_DEV_ICON" ] || [ -n "$(find "$FP_ICON" -newer "$FP_DEV_ICON" 2>/dev/null)" ]; then
+        mkdir -p "${FP_DEV_ICON%/*}"
+        if ! PATH="$PATH:/usr/bin" python3 "$(dirname "$0")/fpdev-make-icon" "$FP_ICON" "$FP_DEV_ICON" 2>/dev/null; then
+            rm -f "$FP_DEV_ICON"
+        fi
+    fi
+    [ -f "$FP_DEV_ICON" ] && FP_ICON=$FP_DEV_ICON
+    export JAVA_OPTS="-Xdock:icon=$FP_ICON ${JAVA_OPTS:-}"
+fi
 [ $# -eq 0 ] && set -- "$HOME/MindMaps/proton_era/ProtonMetaMap.mm"
 # The hooks are a startup script (-R) plus the directory it loads the rest from.
 if [ "${FP_EDIT_STATE:-1}" = 1 ] && [ -n "${FP_EDIT_STATE_DIR:-}" ] && [ -f "$FP_EDIT_STATE_DIR/llm_edit_state.clj" ]; then

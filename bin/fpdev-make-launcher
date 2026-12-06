@@ -3,8 +3,8 @@
 # and the Dock can start the dev build. The app just runs bin/fpdev; rerun
 # after moving dot_files (remove the app first: it holds the old path).
 #
-# The app gets Freeplane's 512px icon from the fork tree when that file is
-# there (otherwise the plain script-applet icon).  Run on an app that already
+# The app gets Freeplane's 512px icon from the fork tree, with a DEV banner
+# across it, when that file is there (otherwise the plain script-applet icon).  Run on an app that already
 # exists, this only sets the icon.  To keep it in the Dock, drag
 # ~/Applications/"Freeplane Dev.app" there once.  While Freeplane runs, the
 # Dock shows a second icon for the Java process itself; that is normal.
@@ -17,6 +17,13 @@ if [ -e "$app" ]; then
 else
     osacompile -o "$app" -e "do shell script \"$HOME/dot_files/bin/fpdev\""
     echo "built $app"
+fi
+# Prefer the icon with the DEV banner (bin/fpdev-make-icon); the plain one
+# is used when it cannot be made.
+dev_icon="$HOME/.cache/fpdev/freeplane-dev-512.png"
+if [ -f "$icon" ] && mkdir -p "${dev_icon%/*}" \
+    && PATH="$PATH:/usr/bin" python3 "$(dirname "$0")/fpdev-make-icon" "$icon" "$dev_icon" 2>/dev/null; then
+    icon=$dev_icon
 fi
 if [ -f "$icon" ]; then
     # A script applet shows Contents/Resources/applet.icns.  Changing a file

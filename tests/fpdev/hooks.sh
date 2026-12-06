@@ -53,4 +53,28 @@ grep -q -- '-R' "$FP_HOME/call" && fail "FP_EDIT_STATE=0 did not skip the hooks"
 rm "$scratch/ext/llm_edit_state.clj"
 run
 grep -q -- '-R' "$FP_HOME/call" && fail "hooks loaded although llm_edit_state.clj is gone"
+
+# The DEV icon: made from the fork's icon into ~/.cache and passed to Java;
+# with a source that is not a usable PNG, the plain icon is passed instead.
+icon_dir="$FP_HOME/freeplane/src/editor/resources/images"
+mkdir -p "$icon_dir"
+python3 - "$icon_dir/Freeplane_frame_icon_512x512.png" <<'PY'
+import struct, sys, zlib
+def chunk(kind, payload):
+    return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+size = 64
+raw = b"".join(b"\x00" + bytes((40, 120, 200, 255)) * size for _ in range(size))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+                              + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+PY
+run
+dev_icon="$HOME/.cache/fpdev/freeplane-dev-512.png"
+[ -s "$dev_icon" ] || fail "the DEV icon was not made"
+cmp -s "$dev_icon" "$icon_dir/Freeplane_frame_icon_512x512.png" && fail "the DEV icon is the plain icon"
+grep -q "^opts=.*-Xdock:icon=$dev_icon " "$FP_HOME/call" || fail "the DEV icon was not passed to Java"
+echo "not a png" > "$icon_dir/Freeplane_frame_icon_512x512.png"
+sleep 1; touch "$icon_dir/Freeplane_frame_icon_512x512.png"
+run
+[ -e "$dev_icon" ] && fail "a DEV icon was kept although its source cannot be read"
+grep -q "^opts=.*-Xdock:icon=$icon_dir/Freeplane_frame_icon_512x512.png " "$FP_HOME/call" || fail "no fallback to the plain icon"
 echo "fpdev hooks: ok"
