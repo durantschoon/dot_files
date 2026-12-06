@@ -1,0 +1,11 @@
+# job-id-prefixes -- the session id prefixes, one per line: PREFIX<TAB>VERSION<TAB>NOTE
+#
+# The one list every reader of a session id uses (.agent-jobs.zsh: minting and
+# resolving; bin/prob-tree; bin/prob-format-migrate).  None keeps its own copy.
+# The CURRENT prefix, the one minted, is the line with the highest VERSION;
+# every listed prefix is read, with or without HOST/.  An id is the prefix and
+# four characters [a-z0-9].  Decided 2026-12-06 (central-command
+# docs/DECISIONS.md): `jb-' is replaced by `t-'; the protocol is versioned by
+# prefix.  Not executable: data, read by the scripts beside it.
+t-	1	current: minted for new sessions
+jb-	0	legacy: read, never minted

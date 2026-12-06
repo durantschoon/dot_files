@@ -1055,7 +1055,7 @@ conf_id() { _agent_conf_get "$REG_DIR/$1.conf" id }
 claude-run i1 >/dev/null 2>&1
 typeset -g I1_ID="$(conf_id "$I1_LABEL")"
 assert "a new job's record holds an id"            test -n "$I1_ID"
-assert "… of the form jb-xxxx"                     eval '[[ $I1_ID == jb-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] ]]'
+assert "… of the form t-xxxx"                      eval '[[ $I1_ID == t-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] ]]'
 assert "… the session carries the same id"         test "$(job_opt "$SLUG7-i1")" = "$I1_ID"
 assert "… and the relaunch command sets it again"  eval '[[ "$(_agent_agent_relaunch_cmd "$I1_LABEL")" == *"@job-id '\''$I1_ID'\''"* ]]'
 claude-run i1 >/dev/null 2>&1
@@ -1290,7 +1290,7 @@ refute "… and changes nothing without --apply"        test -n "$(conf_id "$L8.
 typeset -g AI_OUT; AI_OUT="$(agent-assign-ids --apply 2>&1)"; RC=$?
 assert "agent-assign-ids --apply exits 0"             test $RC -eq 0
 typeset -g A1_ID="$(conf_id "$L8.a1")" A2_ID="$(conf_id "$L8.a2")"
-assert "… each record holds an id of the form jb-xxxx" eval '[[ $A1_ID == jb-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] && $A2_ID == jb-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] ]]'
+assert "… each record holds an id of the form t-xxxx" eval '[[ $A1_ID == t-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] && $A2_ID == t-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] ]]'
 assert "… the ids differ"                             eval '[[ $A1_ID != $A2_ID ]]'
 assert "… the running session carries it"             test "$(job_opt "$SLUG9-a1")" = "$A1_ID"
 typeset -g A1_CMD="$(_agent_conf_get "$REG_DIR/$L8.a1.conf" relaunch)"

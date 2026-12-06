@@ -9,7 +9,8 @@
 #     Task names are shared by all engines: use distinct names in one checkout.
 #     No TASK: the placeholder TBD-<ENGINE>, numbered when taken. WORD+ as the
 #     TASK: the first free of WORD, WORD2, WORD3 (`claude-run TBD-sonnet+').
-#     Every job gets a fixed id (jb-xxxx; bin/job-ids lists and resolves them).
+#     Every job gets a fixed id (t-xxxx; legacy jb-xxxx ids are still read;
+#     bin/job-id-prefixes lists the prefixes, bin/job-ids lists and resolves ids).
 #
 # agent-status ENGINE [TASK]       list this engine's active agents, or inspect
 #                                 one task's tmux and agent registry/launchd status.
@@ -294,7 +295,9 @@ _agent_conf_save() {
 # ---------------------------------------------------------------------------
 # A job's tmux session name is what a person reads and types, and it is going
 # to become changeable (a meaningful word instead of `sonnet2'; decided
-# 2026-12-05). The id is the part that does not change: `jb-' and four characters, minted once when the job is first
+# 2026-12-05). The id is the part that does not change: the current prefix of
+# bin/job-id-prefixes (`t-'; `jb-' before 2026-12-06, still read) and four
+# characters, minted once when the job is first
 # registered, written as `id=' in the registry record and as the session
 # option @job-id, and set again by the stored relaunch command when the
 # session is recreated. bin/job-ids lists and resolves them.
@@ -313,18 +316,54 @@ _agent_job_id_taken() {
   tmux list-sessions -F '#{@job-id}' 2>/dev/null | command grep -qxF -- "$id"
 }
 
-# _agent_job_id_mint: print an id nothing on this machine uses yet.
+# _agent_job_id_prefixes: reply=(CURRENT LEGACY...), the id prefixes of
+# bin/job-id-prefixes (PREFIX<TAB>VERSION<TAB>NOTE, `#' comments), current
+# (highest VERSION) first. The one list of prefixes: nothing here keeps a copy.
+# Read once per call of the mint or resolve function that needs it. A line it
+# cannot parse, a missing file or a tie for the highest version is reported
+# and fails; no prefix is guessed.
+_agent_job_id_prefixes() {
+  local file=${_AGENT_JOBS_FILE:h}/bin/job-id-prefixes line current=
+  [[ -r $file ]] || file=$HOME/dot_files/bin/job-id-prefixes
+  local -i best=-1 ties=0
+  local -a fields others
+  typeset -ga reply; reply=()
+  [[ -r $file ]] || { print -u2 "agent-*: cannot read the id prefixes ($file)"; return 1 }
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line == '#'* || -z ${line//[[:space:]]/} ]] && continue
+    fields=("${(@ps:\t:)line}")
+    if ! [[ $fields[1] == [a-z]*- && $fields[1] != *[^a-z-]* && $fields[2] == <-> ]]; then
+      print -u2 -r -- "agent-*: $file: cannot parse the line '$line'"
+      return 1
+    fi
+    if (( fields[2] > best )); then
+      [[ -n $current ]] && others+=("$current")
+      current=$fields[1] best=$fields[2] ties=0
+    else
+      (( fields[2] == best )) && ties=1
+      others+=("$fields[1]")
+    fi
+  done < "$file"
+  [[ -n $current ]] || { print -u2 "agent-*: $file lists no id prefix"; return 1 }
+  (( ties )) && { print -u2 "agent-*: $file: two prefixes share the highest version $best"; return 1 }
+  reply=("$current" "${others[@]}")
+}
+
+# _agent_job_id_mint: print an id nothing on this machine uses yet: the
+# current prefix of bin/job-id-prefixes and four characters.
 _agent_job_id_mint() {
-  local chars=abcdefghijklmnopqrstuvwxyz0123456789 id
+  local chars=abcdefghijklmnopqrstuvwxyz0123456789 id prefix
   local -i i try
   local -a bytes
+  _agent_job_id_prefixes || return 1
+  prefix=$reply[1]
   for (( try = 0; try < 100; try++ )); do
     # From /dev/urandom, not $RANDOM: callers run this in $(...), and zsh
     # hands every such subshell the same $RANDOM sequence until the parent
     # reads it, so a removed job's id would be minted again for the next one.
     bytes=( $(command od -An -N4 -tu1 /dev/urandom 2>/dev/null) )
     (( $#bytes == 4 )) || bytes=( $RANDOM $RANDOM $RANDOM $RANDOM )
-    id=jb-
+    id=$prefix
     for (( i = 1; i <= 4; i++ )); do id+=${chars[bytes[i] % $#chars + 1]}; done
     _agent_job_id_taken "$id" || { print -r -- "$id"; return 0 }
   done
@@ -2043,19 +2082,30 @@ _job_rename_taken() {
 }
 
 # _job_rename_resolve CALLER WHAT: the one job WHAT means, as
-# reply=(LABEL ENGINE TASK SESSION DIR ID). WHAT is an id (jb-xxxx, or
-# HOST/jb-xxxx for this host), a session name, a registry label or a task.
+# reply=(LABEL ENGINE TASK SESSION DIR ID). WHAT is an id (t-xxxx, or
+# HOST/t-xxxx for this host; every prefix in bin/job-id-prefixes, so legacy
+# jb-xxxx too), a session name, a registry label or a task.
 # LABEL and ENGINE are empty for a session that is not a registered agent
 # (tmux-new, tmux-run): it has a name and files under logs/, and no record.
 _job_rename_resolve() {
-  local caller=$1 want=$2 f id row host=${HOST%%.*}
+  local caller=$1 want=$2 f id row host=${HOST%%.*} prefix
+  local -i is_id=0
+  local -a prefixes
+  _agent_job_id_prefixes || return 1
+  prefixes=("${reply[@]}")
   typeset -ga reply; reply=()
-  if [[ $want == */jb-* ]]; then
-    [[ ${want%%/*} == "$host" ]] \
-      || { print -u2 "$caller: '$want' is a job on ${want%%/*}; this is $host. Rename it there."; return 1 }
-    want=${want#*/}
-  fi
-  if [[ $want == jb-???? ]]; then
+  for prefix in "${prefixes[@]}"; do
+    if [[ $want == */${prefix}* ]]; then
+      [[ ${want%%/*} == "$host" ]] \
+        || { print -u2 "$caller: '$want' is a job on ${want%%/*}; this is $host. Rename it there."; return 1 }
+      want=${want#*/}
+      break
+    fi
+  done
+  for prefix in "${prefixes[@]}"; do
+    [[ $want == ${prefix}???? ]] && { is_id=1; break }
+  done
+  if (( is_id )); then
     local -a hits
     for f in "$(_agent_registry_dir)"/*.conf(N); do
       [[ $(_agent_conf_get "$f" id 2>/dev/null) == "$want" ]] && hits+=("$f")

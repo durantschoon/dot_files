@@ -14,6 +14,14 @@ An open entry with `- For: HOST` was pushed by a stand-in session because HOST
 was unreachable.  It shows as "moved to HOST" once its slug is on HOST's own
 stack (prob-import copied it there), and as "awaiting import" until then.
 PROB_HOST overrides this machine's name (tests).
+
+Stack format, per root, by a `- Format: N` line in the root's field block
+(absent means 1).  Format 1: `Session:` is the conversation uuid and an
+optional `job:` line holds the session id.  Format 2: `Session:` is the session
+id (`t-xxxx`, optionally `HOST/t-xxxx`) and `Conversation:` lists the
+conversation uuids, comma separated, newest last.  Any other value is shown
+as-is with a warning on stderr; nothing is guessed from it.  The id prefixes
+are read from bin/job-id-prefixes.
 """
 import glob
 import json
@@ -27,6 +35,53 @@ import time
 HOME = os.path.expanduser("~")
 FRESH_SECONDS = 3600          # a live status older than this gets the warning emoji
 NOTE_STALE_SECONDS = 2 * 86400
+KNOWN_FORMATS = (1, 2)
+
+
+def warn(text):
+    sys.stderr.write(f"prob-tree: {text}\n")
+
+
+def id_prefixes():
+    """The session id prefixes of bin/job-id-prefixes (PREFIX<TAB>VERSION<TAB>NOTE).
+
+    The one list; this script keeps no copy.  A line that does not parse is
+    reported on stderr and skipped; an unreadable file gives [] (no ids are
+    recognised) and a warning.
+    """
+    here = os.path.dirname(os.path.realpath(__file__))
+    for path in (os.path.join(here, "job-id-prefixes"),
+                 os.path.join(HOME, "dot_files", "bin", "job-id-prefixes")):
+        try:
+            lines = open(path, encoding="utf-8").read().splitlines()
+        except OSError:
+            continue
+        found = []
+        for line in lines:
+            if not line.strip() or line.startswith("#"):
+                continue
+            cells = line.split("\t")
+            if len(cells) < 2 or not re.fullmatch(r"[a-z]+-", cells[0]) or not cells[1].isdigit():
+                warn(f"{path}: cannot parse the line {line!r}; skipped")
+                continue
+            found.append(cells[0])
+        return found
+    warn("cannot read bin/job-id-prefixes; no session id is recognised")
+    return []
+
+
+def id_pattern(prefixes):
+    """A regex for one session id of any listed prefix, with or without HOST/.
+
+    Group 'host' is the HOST part ('' when absent), group 'id' the id itself.
+    """
+    if not prefixes:
+        return re.compile(r"(?!)")
+    alts = "|".join(re.escape(p) for p in sorted(prefixes, key=len, reverse=True))
+    return re.compile(r"(?:(?P<host>[A-Za-z0-9_.-]+)/)?(?P<id>\b(?:%s)[a-z0-9]{4})\b" % alts)
+
+
+ID_RE = id_pattern(id_prefixes())
 
 
 def run(cmd, cwd=None):
@@ -109,12 +164,43 @@ def parse_stack(path):
             continue
         if not line.strip():
             field = None
+    for root in out["roots"]:
+        root.update(root_identity(root, path))
     return out
 
 
 def first(fields, key, default=""):
     v = fields.get(key)
     return v[0] if v else default
+
+
+def root_identity(root, path):
+    """The one record of who a root is, parsed once here at the boundary.
+
+    -> {"format": 1 | 2 | the raw text, "session_id": the session id ('' when
+    none), "conversations": [conversation uuids, newest last]}.  The rest of
+    this script reads these keys, never `Session:`, `Conversation:` or `job:`.
+    """
+    fields = root["fields"]
+    raw = first(fields, "Format").strip().strip("`").strip()
+    fmt = int(raw) if raw.isdigit() else raw
+    if raw == "":
+        fmt = 1
+    if fmt == 1:
+        m = ID_RE.search(first(fields, "job"))
+        session = first(fields, "Session").strip("`").strip()
+        return {"format": 1, "session_id": m.group("id") if m else "",
+                "conversations": [session] if session else []}
+    if fmt == 2:
+        session = first(fields, "Session").strip("`").strip()
+        m = ID_RE.fullmatch(session)
+        if session and not m:
+            warn(f"{path}: {root['handle']}: Format 2 but `Session: {session}` is not a session id; shown without one")
+        convs = [c.strip().strip("`").strip() for c in first(fields, "Conversation").split(",")]
+        return {"format": 2, "session_id": m.group("id") if m else "",
+                "conversations": [c for c in convs if c]}
+    warn(f"{path}: {root['handle']}: unknown `Format: {raw}`; shown as-is, its session and conversations not read")
+    return {"format": raw, "session_id": "", "conversations": []}
 
 
 def is_blocked(text):
@@ -176,17 +262,23 @@ def age(seconds):
 
 
 def liveness(root):
-    """-> (emoji, text) for a root on THIS machine."""
-    sid = first(root["fields"], "Session")
+    """-> (emoji, text) for a root on THIS machine.
+
+    Asked of the root's conversation uuids, newest first: in format 1 the one
+    on `Session:`, in format 2 those on `Conversation:`.
+    """
+    convs = list(reversed(root["conversations"]))
     n_entries = len(root["entries"])
-    reg = registry_status(sid) if sid else None
-    if reg:
-        pid, status, secs = reg
-        emoji = "✅" if secs <= FRESH_SECONDS else "⚠️"
-        return emoji, f"live, pid {pid}; {status} {age(secs)}"
-    pid = ps_pid(sid) if sid else None
-    if pid:
-        return "✅", f"live, pid {pid}"
+    for sid in convs:
+        reg = registry_status(sid)
+        if reg:
+            pid, status, secs = reg
+            emoji = "✅" if secs <= FRESH_SECONDS else "⚠️"
+            return emoji, f"live, pid {pid}; {status} {age(secs)}"
+    for sid in convs:
+        pid = ps_pid(sid)
+        if pid:
+            return "✅", f"live, pid {pid}"
     if n_entries:
         return "❌", "no live process found"
     return "", ""
@@ -195,9 +287,10 @@ def liveness(root):
 def job_table():
     """This machine's jobs by id: {id: {"name", "task", "root"}}.
 
-    The id (`jb-xxxx`) is the fixed half of a job and the name the changeable
-    half (.agent-jobs.zsh, "Job ids"; job-rename).  A root's `job:` line holds
-    the id, so the name shown for it is looked up here, never read from the
+    The id (`t-xxxx`, legacy `jb-xxxx`) is the fixed half of a job and the name
+    the changeable half (.agent-jobs.zsh, "Job ids"; job-rename).  A root holds
+    the id (format 1: its `job:` line; format 2: its `Session:` line), so the
+    name shown for it is looked up here, never read from the
     stack file, where it goes stale at the first rename.  Registry records
     first; a live session that carries an id no record holds is added by name.
     """
@@ -220,9 +313,9 @@ def job_table():
 
 
 def job_id_of(root):
-    """The id on a root's `job:` line (`jb-xxxx`, with or without HOST/), or ''."""
-    m = re.search(r"\bjb-[a-z0-9]{4}\b", first(root["fields"], "job"))
-    return m.group(0) if m else ""
+    """A root's session id without HOST/ (format 1: from its `job:` line;
+    format 2: its `Session:` line), or ''.  Parsed in root_identity()."""
+    return root["session_id"]
 
 
 def notes_status(root, repo_cwd, job=None):
@@ -415,17 +508,19 @@ def main():
             tmux = first(r["fields"], "tmux")
             tm = re.search(r"`([^`]+)`", tmux)
             tmx = f"tmux {tm.group(1)}" if tm else ""
-            # A `job:` line names the job by its id.  On this machine the id is
-            # looked up, so the name shown is today's, whatever the `tmux:`
-            # line recorded; elsewhere the id is shown beside what was recorded.
+            # A root names the job by its id (format 1: `job:`; format 2:
+            # `Session:`).  On this machine the id is looked up, so the name
+            # shown is today's, whatever the `tmux:` line recorded; elsewhere
+            # the id is shown beside what was recorded.
             job_id = job_id_of(r)
             job = jobs.get(job_id) if m == host else None
             if job and job["name"]:
                 tmx = f"job {job_id} {job['name']}"
             elif job_id:
                 tmx = f"job {job_id}" + (f"; {tmx}" if tmx else "")
-            me = " (this session)" if session and first(r["fields"], "Session") == session else ""
-            bits = [b for b in (ltxt, tmx) if b]
+            me = " (this session)" if session and session in r["conversations"] else ""
+            unknown = "" if r["format"] in KNOWN_FORMATS else f"Format: {r['format']} (unknown; not read)"
+            bits = [b for b in (ltxt, tmx, unknown) if b]
             repo_cwd = first(r["fields"], "cwd")
             yours = notes_status(r, repo_cwd, job) if m == host and emoji in ("✅", "⚠️") else ""
             line = (f"{emoji} " if emoji else "") + f"{r['handle']} · {r['task']}{me}"

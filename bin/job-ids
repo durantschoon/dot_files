@@ -4,14 +4,17 @@
     job-ids                    live tmux sessions: ID NAME REPO WORKTREE ENGINE MODEL
     job-ids --all              also registered jobs whose session is not running
     job-ids --tsv              the same rows, tab-separated, no header padding
-    job-ids resolve WHAT       WHAT is an id (jb-xxxx, or HOST/jb-xxxx for this
-                               host), a session name or a task; prints
-                               ID<TAB>NAME<TAB>STATE for the one job it means
+    job-ids resolve WHAT       WHAT is an id (t-xxxx, or HOST/t-xxxx for this
+                               host; legacy jb-xxxx ids too), a session name
+                               or a task; prints ID<TAB>NAME<TAB>STATE for the
+                               one job it means
 
 A job's id is minted by agent-run / agent-adopt (.agent-jobs.zsh, "Job ids"):
 it is the `id=' line of the registry record and the @job-id option of the
 tmux session.  The name is what people read and may change; the id does not.
 A job from before ids existed shows `-' until agent-run touches it again.
+The prefixes are listed in bin/job-id-prefixes (`t-' minted, `jb-' legacy);
+this script matches an id exactly as recorded and needs no copy of them.
 
 Columns:
   REPO      the main repository's directory name, also for a linked worktree

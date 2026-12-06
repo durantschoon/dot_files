@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""prob-format-migrate -- turn the format-1 roots of one stack file into format 2.
+
+    prob-format-migrate STACKFILE [--apply]
+
+A dry run by default: per root it prints what it would do, and writes nothing.
+--apply rewrites STACKFILE (atomically, keeping its mode).
+
+Only a format-1 root with a `job:` line (it has a session id) is converted:
+  - add `- Format: 2` as the first line of its field block
+  - `- Session: <uuid>` becomes `- Session: <id>`, followed by `- Conversation: <uuid>`
+  - the `job:` line is deleted
+A root without a `job:` line is listed as "no id; not converted" and left alone
+(giving it an id is agent-assign-ids, not this script).  A root already at
+format 2 is left alone; a root at a format this script does not know, or one
+whose `Session:` or `job:` line it cannot read, is reported and left alone.
+Everything outside the root field blocks (entries, resolved, closed sessions,
+headings, blank lines) is byte-identical.  Running --apply again changes nothing.
+
+The format is the one bin/prob-tree reads; the id prefixes come from
+bin/job-id-prefixes.
+
+Exit status: 0 converted or nothing to do, 2 usage error or unreadable file.
+"""
+import os
+import re
+import sys
+import tempfile
+
+HOME = os.path.expanduser("~")
+FIELD_RE = re.compile(r"^- ([A-Za-z/ ]+): ?(.*)$")
+UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def id_prefixes():
+    """The session id prefixes of bin/job-id-prefixes; None when it cannot be read."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    for path in (os.path.join(here, "job-id-prefixes"),
+                 os.path.join(HOME, "dot_files", "bin", "job-id-prefixes")):
+        try:
+            lines = open(path, encoding="utf-8").read().splitlines()
+        except OSError:
+            continue
+        found = []
+        for line in lines:
+            if not line.strip() or line.startswith("#"):
+                continue
+            cells = line.split("\t")
+            if len(cells) < 2 or not re.fullmatch(r"[a-z]+-", cells[0]) or not cells[1].isdigit():
+                sys.stderr.write(f"prob-format-migrate: {path}: cannot parse the line {line!r}\n")
+                return None
+            found.append(cells[0])
+        return found
+    sys.stderr.write("prob-format-migrate: cannot read bin/job-id-prefixes\n")
+    return None
+
+
+def id_regex(prefixes):
+    """One session id, optionally HOST/, of any listed prefix (group 0 keeps HOST/)."""
+    alts = "|".join(re.escape(p) for p in sorted(prefixes, key=len, reverse=True))
+    return re.compile(r"(?:[A-Za-z0-9_.-]+/)?\b(?:%s)[a-z0-9]{4}\b" % alts)
+
+
+def eol(line):
+    """The line ending of a line read with keepends (\\r\\n, \\n or '')."""
+    return line[len(line.rstrip("\r\n")):]
+
+
+def root_blocks(lines):
+    """[(handle, start, end)] of each root field block in the `## Sessions` section.
+
+    A root is a `### ` heading in that section; its field block is the lines
+    after the heading up to the first blank line or heading.  `start` is the
+    index of the first field line, `end` one past the last.
+    """
+    blocks = []
+    section = None
+    i = 0
+    while i < len(lines):
+        text = lines[i].rstrip("\r\n")
+        if text.startswith("## "):
+            section = text[3:].strip().lower()
+        elif text.startswith("### ") and section is not None and section.startswith("sessions"):
+            handle = text[4:].partition(" · ")[0].strip()
+            j = i + 1
+            while j < len(lines):
+                t = lines[j].rstrip("\r\n")
+                if not t.strip() or t.startswith("#"):
+                    break
+                j += 1
+            blocks.append((handle, i + 1, j))
+            i = j
+            continue
+        i += 1
+    return blocks
+
+
+def fields_of(lines, start, end):
+    """{key: [(first index, one past its continuation lines, value)]} of one field block."""
+    fields = {}
+    i = start
+    while i < end:
+        m = FIELD_RE.match(lines[i].rstrip("\r\n"))
+        j = i + 1
+        while j < end and lines[j].startswith("  ") and lines[j].strip():
+            j += 1
+        if m:
+            fields.setdefault(m.group(1).strip(), []).append((i, j, m.group(2).strip()))
+        i = j
+    return fields
+
+
+def plan_root(lines, start, end, ids):
+    """-> (message, replacement lines or None) for one root's field block."""
+    fields = fields_of(lines, start, end)
+    fmt = [v for _, _, v in fields.get("Format", [])]
+    if len(fmt) > 1:
+        return "two Format lines; left alone", None
+    raw = fmt[0].strip("`").strip() if fmt else ""
+    if raw == "2":
+        return "already format 2; left alone", None
+    if raw not in ("", "1"):
+        return f"unknown Format: {raw}; left alone", None
+    jobs = fields.get("job", [])
+    if not jobs:
+        return "no id; not converted", None
+    if len(jobs) > 1:
+        return "two job: lines; not converted", None
+    j0, j1, job_value = jobs[0]
+    if j1 - j0 != 1:
+        return "the job: line continues onto the next line; not converted", None
+    m = ids.search(job_value)
+    if not m:
+        return f"job: {job_value} holds no session id; not converted", None
+    session_id = m.group(0)
+    sessions = fields.get("Session", [])
+    if len(sessions) != 1:
+        return f"{len(sessions)} Session: lines; not converted", None
+    s0, s1, conversation = sessions[0]
+    conversation = conversation.strip("`").strip()
+    if s1 - s0 != 1 or not UUID_RE.fullmatch(conversation):
+        return f"Session: {conversation} is not one conversation uuid; not converted", None
+    nl = eol(lines[s0]) or "\n"
+    new = []
+    for i in range(start, end):
+        if i == start:
+            new.append(f"- Format: 2{nl}")
+        if fmt and i == fields["Format"][0][0]:
+            continue                      # an explicit `Format: 1` is replaced
+        if i == j0:
+            continue
+        if i == s0:
+            new.append(f"- Session: {session_id}{nl}")
+            new.append(f"- Conversation: {conversation}{eol(lines[s0])}")
+            continue
+        new.append(lines[i])
+    return (f"convert: add Format: 2; Session: {conversation} -> {session_id}; "
+            f"add Conversation: {conversation}; delete the job: line"), new
+
+
+def main(argv):
+    args = [a for a in argv if a != "--apply"]
+    apply = "--apply" in argv
+    if len(args) != 1 or args[0].startswith("-") or argv.count("--apply") > 1:
+        sys.stderr.write("usage: prob-format-migrate STACKFILE [--apply]\n")
+        return 2
+    path = args[0]
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        text = data.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        sys.stderr.write(f"prob-format-migrate: cannot read {path}: {err}\n")
+        return 2
+    prefixes = id_prefixes()
+    if not prefixes:
+        return 2
+    ids = id_regex(prefixes)
+    lines = text.splitlines(keepends=True)
+    out = []
+    pos = 0
+    converted = 0
+    blocks = root_blocks(lines)
+    for handle, start, end in blocks:
+        message, new = plan_root(lines, start, end, ids)
+        print(f"{handle}: {message}")
+        out.extend(lines[pos:start])
+        out.extend(new if new is not None else lines[start:end])
+        pos = end
+        converted += new is not None
+    out.extend(lines[pos:])
+    if not blocks:
+        print(f"{path}: no session roots")
+    if not converted:
+        print(f"{path}: nothing to convert; nothing written")
+        return 0
+    if not apply:
+        print(f"{path}: dry run, {converted} root(s) would be converted; nothing written (--apply rewrites)")
+        return 0
+    result = "".join(out).encode("utf-8")
+    directory = os.path.dirname(os.path.abspath(path))
+    mode = os.stat(path).st_mode & 0o7777
+    fd, tmp = tempfile.mkstemp(prefix=".prob-format-migrate.", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(result)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except OSError as err:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        sys.stderr.write(f"prob-format-migrate: cannot write {path}: {err}\n")
+        return 2
+    print(f"{path}: {converted} root(s) converted")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
