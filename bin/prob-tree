@@ -192,11 +192,50 @@ def liveness(root):
     return "", ""
 
 
-def notes_status(root, repo_cwd):
-    """The user's own one-line status from <cwd>/logs/<task>.notes.md, or ''."""
+def job_table():
+    """This machine's jobs by id: {id: {"name", "task", "root"}}.
+
+    The id (`jb-xxxx`) is the fixed half of a job and the name the changeable
+    half (.agent-jobs.zsh, "Job ids"; job-rename).  A root's `job:` line holds
+    the id, so the name shown for it is looked up here, never read from the
+    stack file, where it goes stale at the first rename.  Registry records
+    first; a live session that carries an id no record holds is added by name.
+    """
+    table = {}
+    registry = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"),
+                            "agent-jobs")
+    for conf in sorted(glob.glob(os.path.join(registry, "*.conf"))):
+        try:
+            lines = open(conf, encoding="utf-8", errors="replace").read().splitlines()
+        except OSError:
+            continue
+        record = dict(line.split("=", 1) for line in lines if "=" in line)
+        if record.get("id"):
+            table[record["id"]] = {key: record.get(key, "") for key in ("name", "task", "root")}
+    for line in run(["tmux", "list-sessions", "-F", "#{@job-id}\t#{session_name}"]).splitlines():
+        job_id, _, name = line.partition("\t")
+        if job_id and job_id not in table:
+            table[job_id] = {"name": name, "task": "", "root": ""}
+    return table
+
+
+def job_id_of(root):
+    """The id on a root's `job:` line (`jb-xxxx`, with or without HOST/), or ''."""
+    m = re.search(r"\bjb-[a-z0-9]{4}\b", first(root["fields"], "job"))
+    return m.group(0) if m else ""
+
+
+def notes_status(root, repo_cwd, job=None):
+    """The user's own one-line status from <cwd>/logs/<task>.notes.md, or ''.
+
+    `job` is the root's row of job_table() when its `job:` line resolved: the
+    task then comes from the job's record, which follows a rename.
+    """
     tmux = first(root["fields"], "tmux")
     m = re.match(r"`?([\w.-]+?)(?::\d+(?:\.\d+)?)?`?(?:\s|$)", tmux.split("pane")[0].strip()) if tmux and "pane" not in tmux[:6] else None
     task = m.group(1) if m else None
+    if job and job.get("task"):
+        task, repo_cwd = job["task"], job.get("root") or repo_cwd
     if not (task and repo_cwd):
         return ""
     path = os.path.join(repo_cwd, "logs", f"{task}.notes.md")
@@ -304,6 +343,8 @@ def main():
     held = {m: slugs_of(st) for m, (f, st) in stacks.items()}
     out = []
 
+    jobs = job_table()
+
     # liveness for this machine's roots
     mine = stacks.get(host)
     live = {}
@@ -374,10 +415,19 @@ def main():
             tmux = first(r["fields"], "tmux")
             tm = re.search(r"`([^`]+)`", tmux)
             tmx = f"tmux {tm.group(1)}" if tm else ""
+            # A `job:` line names the job by its id.  On this machine the id is
+            # looked up, so the name shown is today's, whatever the `tmux:`
+            # line recorded; elsewhere the id is shown beside what was recorded.
+            job_id = job_id_of(r)
+            job = jobs.get(job_id) if m == host else None
+            if job and job["name"]:
+                tmx = f"job {job_id} {job['name']}"
+            elif job_id:
+                tmx = f"job {job_id}" + (f"; {tmx}" if tmx else "")
             me = " (this session)" if session and first(r["fields"], "Session") == session else ""
             bits = [b for b in (ltxt, tmx) if b]
             repo_cwd = first(r["fields"], "cwd")
-            yours = notes_status(r, repo_cwd) if m == host and emoji in ("✅", "⚠️") else ""
+            yours = notes_status(r, repo_cwd, job) if m == host and emoji in ("✅", "⚠️") else ""
             line = (f"{emoji} " if emoji else "") + f"{r['handle']} · {r['task']}{me}"
             if bits:
                 line += f"   ({'; '.join(bits)})"

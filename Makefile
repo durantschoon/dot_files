@@ -2921,6 +2921,7 @@ check-claude-skill-links:
 check-prob-tests:
 	@sh tests/prob/mark-smoke.sh
 	@sh tests/prob/import-smoke.sh
+	@sh tests/prob/job-line-smoke.sh
 
 # The `pushahead` action of .mrconfig against throwaway repos (no mr binary,
 # no network), and the `mr' wrapper in .aliases.
