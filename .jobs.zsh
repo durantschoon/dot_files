@@ -1664,8 +1664,19 @@ _tmux_pick_rename() {
   if [[ $new_name != "$_tmux_pick_name" ]]; then
     _tmux_rename_check "$_tmux_pick_name" "$new_name" "$spath" || { sleep 3; return 1 }
     if [[ $_tmux_pick_host == local ]]; then
-      tmux rename-session -t "=$_tmux_pick_name" "$new_name" \
-        && _tmux_rename_follow "$_tmux_pick_name" "$new_name" "$spath"
+      # job-rename moves everything keyed on the name (the agent's registry
+      # record and relaunch command, exit notes, logs/ files). It lives in
+      # .agent-jobs.zsh, which the picker's child shell has not sourced. A
+      # hand-named session has no task for it to rename, and keeps the plain
+      # tmux rename.
+      (( $+functions[job-rename] )) || source "${_JOB_ZSH_FILE:h}/.agent-jobs.zsh" 2>/dev/null
+      if [[ -n $prefix ]] && (( $+functions[job-rename] )); then
+        local new_task=main; [[ $new_name == $prefix-* ]] && new_task=${new_name#$prefix-}
+        job-rename "$_tmux_pick_name" "$new_task" || { sleep 3; return 1 }
+      else
+        tmux rename-session -t "=$_tmux_pick_name" "$new_name" \
+          && _tmux_rename_follow "$_tmux_pick_name" "$new_name" "$spath"
+      fi
     else
       _job_sh "$_tmux_pick_host" "tmux rename-session -t ${(qq):-=$_tmux_pick_name} ${(qq)new_name}"
     fi
@@ -1986,21 +1997,32 @@ EOF
       command cat << 'EOF'
 How to change a session name
 
-  Only through tmux-pick (ctrl-r) or tmux-dash (m N, in the menu).
+  job-rename ID|SESSION|TASK NEWWORD     (job-rename --dry-run ... shows it first)
+  or tmux-pick (ctrl-r) or tmux-dash (m N, in the menu), which call it.
 
-  They are the only paths that:
-    - refuse a name that drops the repo prefix (the name must start with the
-      repo's slug, or the main repo's slug for a worktree session), because
-      tmux-pick lists a repo's sessions by that prefix and a session without it
-      vanishes from the picker;
-    - relabel the Herdr tab that hosts the session (found through its attached
-      tmux client, whatever it is called now) with the new task, and reset JOB_TASK;
-    - tell you when logs/<task>.notes.md or logs/<task>.job still carry the old
-      task name. They are not moved yet; rename them by hand until the stable
-      @job-id work lands (docs/MODULE_EXTRACTION_PLAN.md, 2026-11-21).
+  NEWWORD is the task half only: `job-rename TBD-sonnet icons' turns
+  central-command-TBD-sonnet into central-command-icons. NEWWORD+ takes the
+  first free of NEWWORD, NEWWORD2, ... The job's id (job-ids) does not change.
 
-  Not those: `tmux rename-session` and tmux's own `prefix $` skip all of the
-  above. Local sessions only: a session on another host is renamed there.
+  It is the only path that moves everything keyed on the name:
+    - the tmux session and its JOB_TASK;
+    - an agent's registry record and its relaunch command, so the session
+      comes back after a reboot under the NEW name (on macOS the launchd
+      agent is unloaded and loaded again under the new label);
+    - the exit notes, so quitting a renamed agent still counts as a quit;
+    - logs/<task>.job, .notes.md and .recap.md in the checkout;
+    - the label of the Herdr tab that hosts the session.
+
+  It refuses, and changes nothing, when the new name is in use: a session, an
+  agent record, or one of those logs/ files, in any letter case.
+
+  Not moved: logs/<task>.*.log. And a running agent keeps the old JOB_TASK
+  inside its own process until it is restarted, so a recap it writes before
+  then still goes to logs/<old task>.recap.md.
+
+  Not this way: `tmux rename-session` and tmux's own `prefix $` skip all of
+  the above, and the session comes back after a reboot under its old name.
+  Local sessions only: a session on another host is renamed there.
 EOF
       ;;
     *) print -u2 "job-help: no topic '$1'. Try: job-help"; return 64 ;;
@@ -2021,6 +2043,8 @@ Commands:
   tmux-logs [TASK]      Tail the logs of a session
   tmux-stop [TASK]      Stop a session (prompts for confirmation)
   tmux-rm [TASK|--all]  Kill the task's session(s)
+  job-rename WHAT WORD  Give a job another word; WHAT is its id, session or task
+                        (job-help rename; lives in .agent-jobs.zsh)
   job-help [TOPIC]      How-tos by topic (rename a session, ...)
   tmux-hibernate        Autosave, then save local jobs to ~/.tmux-hibernated-jobs and stop them
   tmux-revive           Restart all jobs previously saved by tmux-hibernate

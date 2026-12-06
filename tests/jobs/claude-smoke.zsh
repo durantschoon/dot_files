@@ -1119,6 +1119,146 @@ refute "a name whose notes file exists in another case is not free" ptmux has-se
 assert "… the next one is taken instead"           ptmux has-session -t "=$SLUG7-zed2"
 claude-run 'bad name+' >/dev/null 2>&1; RC=$?
 assert "WORD+ still refuses a word that is not a task name" test $RC -ne 0
+
+# 14. job-rename: the word changes, the id and everything keyed on the name follow.
+# A checkout of its own again.
+typeset -g REPO8=$HOME_LOCAL/Repos/Claude_Smoke8.$$ SLUG8=claude-smoke8-$$
+mkdir -p -- "$REPO8/logs" && git init -q -- "$REPO8" && cd "$REPO8" || exit 1
+typeset -g L8=local.job.$JOB_LAUNCHD_SLUG
+sess_env() { ptmux show-environment -t "=$1" JOB_TASK 2>/dev/null }
+
+claude-run ren >/dev/null 2>&1
+typeset -g REN_ID="$(conf_id "$L8.ren")"
+typeset -g REN_CMD0="$(_agent_conf_get "$REG_DIR/$L8.ren.conf" relaunch)"
+print -r -- "# the ren headline" > "$REPO8/logs/ren.notes.md"
+wait_agent_ran "$L8.ren" >/dev/null 2>&1
+
+job-rename --dry-run ren icons >/dev/null 2>&1; RC=$?
+assert "job-rename --dry-run succeeds"                test $RC -eq 0
+assert "… and leaves the session alone"               ptmux has-session -t "=$SLUG8-ren"
+assert "… and the record"                             test -f "$REG_DIR/$L8.ren.conf"
+
+job-rename ren icons >/dev/null 2>"$BASE/rename1.err"; RC=$?
+assert "job-rename renames a running agent job"       test $RC -eq 0
+assert "… the session carries the new name"           ptmux has-session -t "=$SLUG8-icons"
+refute "… and not the old one"                        ptmux has-session -t "=$SLUG8-ren"
+assert "… the record moved to the new label"          test -f "$REG_DIR/$L8.icons.conf"
+refute "… and the old record is gone"                 test -e "$REG_DIR/$L8.ren.conf"
+assert_registered "$L8.icons"
+ld_refute "… and the old launchd agent is unloaded"   launchctl print "gui/$(id -u)/$L8.ren"
+assert "… the id did not change"                      test "$(conf_id "$L8.icons")" = "$REN_ID"
+assert "… the session still carries it"               test "$(job_opt "$SLUG8-icons")" = "$REN_ID"
+assert "… the record names the new session and task"  eval '[[ "$(_agent_conf_get "$REG_DIR/$L8.icons.conf" name)/$(_agent_conf_get "$REG_DIR/$L8.icons.conf" task)" == "$SLUG8-icons/icons" ]]'
+assert "… the session's JOB_TASK is the new task"     test "$(sess_env "$SLUG8-icons")" = "JOB_TASK=icons"
+typeset -g REN_CMD="$(_agent_conf_get "$REG_DIR/$L8.icons.conf" relaunch)"
+assert "… the relaunch command starts the new name"   eval '[[ $REN_CMD == *"new-session -d -s '\''$SLUG8-icons'\'' "* ]]'
+refute "… and names the old session nowhere"          eval '[[ $REN_CMD == *"$SLUG8-ren"* ]]'
+assert "… it writes its exit notes to the new label"  eval '[[ $REN_CMD == *"/$L8.icons.ended"* && $REN_CMD != *"/$L8.ren.ended"* ]]'
+typeset -g REN_WANT=$REN_CMD0 A B
+for A B in "$SLUG8-ren" "$SLUG8-icons" "$L8.ren." "$L8.icons." "JOB_TASK=ren'" "JOB_TASK=icons'" "' 'ren' ||" "' 'icons' ||"; do
+  REN_WANT=${REN_WANT//$A/$B}
+done
+assert "… and the rest of it is byte for byte what it was" test "$REN_CMD" = "$REN_WANT"
+assert "… and it is still a command sh can read"      ${commands[sh]:-/bin/sh} -n -c "$REN_CMD"
+assert "… it asks the login gate about the new task"  eval '[[ $REN_CMD == *"'\'' '\''icons'\'' || exit 0; "* ]]'
+assert "… the notes file moved with it"               grep -q "the ren headline" "$REPO8/logs/icons.notes.md"
+refute "… away from the old task"                     test -e "$REPO8/logs/ren.notes.md"
+assert "… and the job record"                         test -f "$REPO8/logs/icons.job"
+refute "… away from the old task too"                 test -e "$REPO8/logs/ren.job"
+assert "… the old definition was backed up"           eval '[[ -n "$(print -l "$REG_DIR"/.rename-backup-*/"$L8.ren.conf"(N))" ]]'
+assert "… and it says the running agent keeps the old JOB_TASK" grep -q "JOB_TASK=ren" "$BASE/rename1.err"
+
+# The shell around the running agent was started with the OLD exit-note path.
+assert "the old exit-note path is a link to the new one" test -L "$REG_DIR/$L8.ren.ended"
+print -r -- "2026-12-06T00:00:00+0000" > "$REG_DIR/$L8.ren.ended"
+assert "a quit written to the old path is read as a quit of the renamed job" _agent_ended_at "$L8.icons"
+command rm -f -- "$REG_DIR/$L8.icons.ended"
+# … and the old word is not free while that session runs.
+claude-run ren+ >/dev/null 2>&1
+refute "the old word is not reused while the renamed session runs" test -f "$REG_DIR/$L8.ren.conf"
+assert "… WORD+ takes the next one"                   ptmux has-session -t "=$SLUG8-ren2"
+
+# The reboot: one session, the new name, the same id.
+wait_agent_ran "$L8.icons" >/dev/null 2>&1
+ptmux kill-session -t "=$SLUG8-icons"
+kick_agent "$L8.icons"
+for i in {1..20}; do [[ -n "$(job_opt "$SLUG8-icons")" ]] && break; sleep 0.5; done
+assert "after a rename the relaunch brings the job back under the new name" ptmux has-session -t "=$SLUG8-icons"
+assert "… with the same id"                           test "$(job_opt "$SLUG8-icons")" = "$REN_ID"
+refute "… and nothing comes back under the old name"  ptmux has-session -t "=$SLUG8-ren"
+
+# A name that is in use: nothing changes.
+job-rename ren2 icons >/dev/null 2>"$BASE/rename2.err"; RC=$?
+assert "a taken name is refused"                      test $RC -ne 0
+assert "… and says nothing was changed"               grep -q "Nothing was changed" "$BASE/rename2.err"
+assert "… the job keeps its session"                  ptmux has-session -t "=$SLUG8-ren2"
+assert "… and its record"                             test -f "$REG_DIR/$L8.ren2.conf"
+: > "$REPO8/logs/Zed.notes.md"
+job-rename ren2 zed >/dev/null 2>&1; RC=$?
+assert "a notes file of that name in another case counts as taken" test $RC -ne 0
+job-rename ren2 'bad name' >/dev/null 2>&1; RC=$?
+assert "a word that is not a task name is refused"    test $RC -ne 0
+job-rename ren2 ren2 >/dev/null 2>&1; RC=$?
+assert "the name it already has is refused"           test $RC -ne 0
+job-rename no-such-job x >/dev/null 2>&1; RC=$?
+assert "a job nothing is named is refused"            test $RC -ne 0
+
+# WORD+ and resolving by id.
+job-rename ren2 icons+ >/dev/null 2>&1
+assert "NEWWORD+ takes the first free name"           ptmux has-session -t "=$SLUG8-icons2"
+typeset -g REN2_ID="$(conf_id "$L8.icons2")"
+job-rename "$REN2_ID" byid >/dev/null 2>&1; RC=$?
+assert "a job is renamed by its id"                   eval '(( RC == 0 )) && ptmux has-session -t "=$SLUG8-byid"'
+job-rename "${HOST%%.*}/$REN2_ID" byhost >/dev/null 2>&1
+assert "… and by HOST/id on this host"                ptmux has-session -t "=$SLUG8-byhost"
+job-rename "elsewhere/$REN2_ID" nope >/dev/null 2>&1; RC=$?
+assert "… and not by another host's id"               eval '(( RC != 0 )) && ptmux has-session -t "=$SLUG8-byhost"'
+assert "job-ids shows the new name beside the old id" test "$("$JOB_IDS" resolve "$REN2_ID" 2>/dev/null)" = "$REN2_ID	$SLUG8-byhost	up"
+
+# Back to a name it had: its own link does not block it.
+job-rename icons ren >/dev/null 2>&1; RC=$?
+assert "a job can be renamed back to a word it had"   eval '(( RC == 0 )) && ptmux has-session -t "=$SLUG8-ren"'
+refute "… its own exit-note path is a file again, not a link" test -L "$REG_DIR/$L8.ren.ended"
+assert "… and the name it left links to it"           test "$(command readlink "$REG_DIR/$L8.icons.ended")" = "$L8.ren.ended"
+
+# A pinned conversation stays pinned.
+_agent_conf_save "$L8.ren" claude ren "$SLUG8-ren" "$REPO8" "$(_agent_conf_get "$REG_DIR/$L8.ren.conf" relaunch)" conv-1234
+job-rename ren pinned >/dev/null 2>&1
+assert "a renamed job keeps its pinned conversation"  test "$(_agent_conf_get "$REG_DIR/$L8.pinned.conf" conversation)" = conv-1234
+
+# A job whose session is not running: the definition and files move, nothing starts.
+wait_agent_ran "$L8.byhost" >/dev/null 2>&1
+ptmux kill-session -t "=$SLUG8-byhost"
+job-rename byhost parked >/dev/null 2>&1; RC=$?
+assert "a job that is not running is renamed"         eval '(( RC == 0 )) && [[ -f $REG_DIR/$L8.parked.conf && ! -e $REG_DIR/$L8.byhost.conf ]]'
+reg_assert "… and no session is started for it"       eval '! ptmux has-session -t "=$SLUG8-parked" 2>/dev/null'
+refute "… and no exit-note link is left for it"       test -L "$REG_DIR/$L8.byhost.ended"
+
+# A record whose command this verb cannot read is left alone.
+_agent_conf_save "$L8.odd" claude odd "$SLUG8-odd" "$REPO8" "true"
+job-rename odd even >/dev/null 2>&1; RC=$?
+assert "a record with an unreadable command is refused" test $RC -ne 0
+assert "… and left as it was"                         test -f "$REG_DIR/$L8.odd.conf"
+command rm -f -- "$REG_DIR/$L8.odd.conf"
+
+# A session that is not an agent (tmux-new): the name, JOB_TASK and notes.
+ptmux new-session -d -s "$SLUG8-plain" -c "$REPO8"
+print -r -- "# plain headline" > "$REPO8/logs/plain.notes.md"
+job-rename plain sorted >/dev/null 2>&1; RC=$?
+assert "a plain session is renamed by its task"       eval '(( RC == 0 )) && ptmux has-session -t "=$SLUG8-sorted"'
+assert "… its JOB_TASK set"                           test "$(sess_env "$SLUG8-sorted")" = "JOB_TASK=sorted"
+assert "… its notes moved"                            test -f "$REPO8/logs/sorted.notes.md"
+ptmux new-session -d -s "handmade-$$" -c "$REPO8"
+job-rename "handmade-$$" other >/dev/null 2>&1; RC=$?
+assert "a hand-named session is refused"              eval '(( RC != 0 )) && ptmux has-session -t "=handmade-$$"'
+ptmux kill-session -t "=handmade-$$"; ptmux kill-session -t "=$SLUG8-sorted"
+
+# Removing the job removes the links that pointed at its exit notes.
+assert "fixture: links point at the renamed jobs' exit notes" eval '[[ -n "$(print -l "$REG_DIR"/*.ended(N@))" ]]'
+claude-rm pinned >/dev/null 2>&1
+refute "claude-rm removes the links to the job's exit notes" eval '[[ "$(command readlink "$REG_DIR"/*.ended(N@) "$REG_DIR"/*.failed(N@))" == *"$L8.pinned."* ]]'
+claude-rm parked >/dev/null 2>&1
+refute "… and once every renamed job is removed no link is left" eval '[[ -n "$(print -l "$REG_DIR"/*.ended(N@) "$REG_DIR"/*.failed(N@))" ]]'
 cd "$REPO" || exit 1
 
 # The cleanup, and with it the default-server guard, run explicitly: zsh

@@ -39,6 +39,11 @@
 # agent-rm any NAME                the same, found by task, session or label from
 #                                 anywhere; always asks first (AGENT_JOB_CONFIRM=no
 #                                 lets a script through, one match only).
+# job-rename [--dry-run] ID|SESSION|TASK NEWWORD[+]
+#                                 give a job another word (`job-rename TBD-sonnet
+#                                 icons'): the session, its record and relaunch
+#                                 command, exit notes and logs/ files follow, the
+#                                 id stays. Refused when the new name is in use.
 # agent-prune [--apply] [--days N] sort registered agents into orphaned (checkout
 #                                 gone), ended (quit cleanly), unloaded (macOS: not
 #                                 loaded), stale (missing, untouched N days) and idle
@@ -356,6 +361,7 @@ _agent_task_free() {
   label=$(launchd-label "$task") || return 1
   tmux has-session -t "=$name" 2>/dev/null && return 1
   _agent_find_meta "$label" >/dev/null 2>&1 && return 1
+  _agent_marker_link_live "$label" && return 1
   root=$(job-root)
   for f in "$root"/logs/*(N); do
     case ${f:t:l} in
@@ -1791,11 +1797,375 @@ agent-rm() {
   conf=$(_agent_conf_file "$label")
   [[ -f $conf ]] && command rm -f "$conf"
   command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
+  _agent_marker_links_rm "$label"
   if [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )); then
     [[ -f $(_launchd_plist "$label") ]] && { launchd-rm "$task" || return }
   fi
   tmux has-session -t "=$name" 2>/dev/null && { tmux kill-session -t "=$name" || return }
   print -u2 "agent-rm: '$task' removed (transcript kept; $engine $(_agent_resume_args "$engine") in the repo still resumes it)"
+}
+
+# ---------------------------------------------------------------------------
+# job-rename: give a job another word, and take along what is keyed on the old
+# ---------------------------------------------------------------------------
+# A job's name is `<repo>-<task>', and the task is the word a person chose (or
+# TBD-<engine> when there was none yet). The id (see "Job ids") is what stays;
+# the word may change, and this is the one verb that changes it.
+#
+# The name is a key in more places than the tmux session: the registry record
+# and its exit notes are files named for the label (`...<repo>.<task>'), the
+# stored relaunch command names the session, the task and both note files, on
+# macOS a launchd agent carries the label, and logs/<task>.* in the checkout
+# carry the task. A rename that moves only some of them is how a session came
+# back after a reboot under its old name. So: check everything first, change
+# nothing when a check fails, and never leave two definitions of one job.
+#
+# What it cannot reach: JOB_TASK inside the agent PROCESS, which that process
+# was started with. Until the agent is restarted, a recap it writes still goes
+# to logs/<old task>.recap.md. The session's own JOB_TASK is updated, so the
+# next start is right.
+
+# _agent_rename_cmd CMD OLDNAME NEWNAME OLDTASK NEWTASK OLDLABEL NEWLABEL
+#
+# CMD, a stored relaunch command, with the session name, the task and the two
+# note-file paths replaced; reply=(NEWCMD). On failure REPLY says why.
+#
+# A rewrite of the fragments that hold the name, not a regeneration, for the
+# reason agent-repair gives: the rest of the command (permission mode, tmux
+# socket directory, a pinned conversation) was decided when it was written and
+# must stay byte for byte. Each fragment is matched whole, quotes included, so
+# a task that is also a substring of something else is not touched.
+_agent_rename_cmd() {
+  local cmd=$1 oname=$2 nname=$3 otask=$4 ntask=$5 olabel=$6 nlabel=$7 sq=\'
+  typeset -g REPLY=""; typeset -ga reply; reply=()
+  [[ $cmd == *"new-session -d -s ${sq}${oname}${sq} "* ]] \
+    || { REPLY="its stored command does not start a session named '$oname'"; return 1 }
+  # Each pair is OLD then NEW. Held in parameters and substituted from them:
+  # a parameter's value is matched literally, and a `/' inside it is not the
+  # delimiter of ${cmd//OLD/NEW} (written inline, a pattern that starts with
+  # a slash is cut short at it).
+  local -a pairs; local old new
+  pairs=(
+    "has-session -t ${sq}=${oname}${sq} "   "has-session -t ${sq}=${nname}${sq} "
+    "new-session -d -s ${sq}${oname}${sq} " "new-session -d -s ${sq}${nname}${sq} "
+    "set-option -t ${sq}${oname}${sq} "     "set-option -t ${sq}${nname}${sq} "
+    # The session environment (_job_tmux_env_flags) and the login gate's TASK
+    # argument (_agent_relaunch_guard).
+    "${sq}JOB_TASK=${otask}${sq} "          "${sq}JOB_TASK=${ntask}${sq} "
+    "${sq} ${sq}${otask}${sq} || exit 0; "  "${sq} ${sq}${ntask}${sq} || exit 0; "
+    # The exit notes sit one quoting level deeper; the path itself is the
+    # same text at any depth.
+    "/${olabel}.ended"                      "/${nlabel}.ended"
+    "/${olabel}.failed"                     "/${nlabel}.failed"
+  )
+  for old new in "${pairs[@]}"; do cmd=${cmd//$old/$new}; done
+  local left
+  for left in "-t ${sq}${oname}${sq}" "-t ${sq}=${oname}${sq}" "-s ${sq}${oname}${sq}"; do
+    [[ $cmd == *"$left"* ]] \
+      && { REPLY="its stored command still names '$oname' in a form this verb does not know ($left)"; return 1 }
+  done
+  reply=("$cmd")
+}
+
+# _agent_marker_links_rm LABEL: remove the links _agent_marker_follow left in
+# the registry that point at LABEL's exit notes. For a job that is going away.
+_agent_marker_links_rm() {
+  local label=$1 dir f kind; dir=$(_agent_registry_dir)
+  for kind in ended failed; do
+    for f in "$dir"/*.$kind(N@); do
+      [[ $(command readlink -- "$f") == "$label.$kind" ]] && command rm -f -- "$f"
+    done
+  done
+  return 0
+}
+
+# _agent_marker_follow OLDLABEL NEWLABEL LIVE: move a job's exit notes to its
+# new label. When its session is running (LIVE=1) the shell around the agent
+# was started with the OLD paths and will write its note there when the agent
+# exits, so the old paths become links to the new ones: a clean quit after a
+# rename must still read as a quit, or the next login brings the agent back.
+# Links an earlier rename left pointing at OLDLABEL follow it.
+_agent_marker_follow() {
+  local olabel=$1 nlabel=$2 live=$3 dir kind old new f; dir=$(_agent_registry_dir)
+  for kind in ended failed; do
+    old=$dir/$olabel.$kind; new=$dir/$nlabel.$kind
+    [[ -L $new ]] && command rm -f -- "$new"
+    [[ -f $old && ! -L $old ]] && command mv -f -- "$old" "$new"
+    for f in "$dir"/*.$kind(N@); do
+      [[ $(command readlink -- "$f") == "$olabel.$kind" ]] && command ln -sfn -- "$nlabel.$kind" "$f"
+    done
+    if (( live )); then
+      command ln -sfn -- "$nlabel.$kind" "$old"
+    else
+      [[ -L $old ]] && command rm -f -- "$old"
+    fi
+  done
+  return 0
+}
+
+# _agent_marker_link_live LABEL [EXCEPT]: is one of LABEL's exit-note paths a
+# link to another job whose session is running? Then a session that was renamed
+# away from LABEL still writes there, and LABEL is not free. EXCEPT is a label
+# whose links do not count (a job being renamed back to a name it had).
+_agent_marker_link_live() {
+  local label=$1 except=${2-} dir kind target name; dir=$(_agent_registry_dir)
+  for kind in ended failed; do
+    [[ -L $dir/$label.$kind ]] || continue
+    target=$(command readlink -- "$dir/$label.$kind"); target=${target%.$kind}
+    [[ -n $except && $target == "$except" ]] && continue
+    name=$(_agent_conf_get "$(_agent_conf_file "$target")" name 2>/dev/null) || continue
+    tmux has-session -t "=$name" 2>/dev/null && return 0
+  done
+  return 1
+}
+
+# _job_rename_taken ROOT TASK NAME [LABEL OWNLABEL]: is the new name in use?
+# REPLY says by what. Letter case is ignored for the files under logs/ and for
+# registry records, because on a case-insensitive disk they are one file.
+_job_rename_taken() {
+  local root=$1 task=$2 name=$3 label=${4-} own=${5-} f
+  typeset -g REPLY=""
+  tmux has-session -t "=$name" 2>/dev/null && { REPLY="a session named '$name' is running"; return 0 }
+  if [[ -n $label ]]; then
+    for f in "$(_agent_registry_dir)"/*.conf(N); do
+      [[ ${${f:t:r}:l} == ${label:l} ]] && { REPLY="the agent record ${f:t} exists"; return 0 }
+    done
+    _agent_find_meta "$label" >/dev/null 2>&1 && { REPLY="a job is defined as $label"; return 0 }
+    _agent_marker_link_live "$label" "$own" \
+      && { REPLY="a running session that was renamed away from '$task' still writes its exit note there"; return 0 }
+  fi
+  for f in "$root"/logs/*(N); do
+    case ${f:t:l} in
+      ${task:l}.job|${task:l}.notes.md|${task:l}.recap.md) REPLY="$f exists"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# _job_rename_resolve CALLER WHAT: the one job WHAT means, as
+# reply=(LABEL ENGINE TASK SESSION DIR ID). WHAT is an id (jb-xxxx, or
+# HOST/jb-xxxx for this host), a session name, a registry label or a task.
+# LABEL and ENGINE are empty for a session that is not a registered agent
+# (tmux-new, tmux-run): it has a name and files under logs/, and no record.
+_job_rename_resolve() {
+  local caller=$1 want=$2 f id row host=${HOST%%.*}
+  typeset -ga reply; reply=()
+  if [[ $want == */jb-* ]]; then
+    [[ ${want%%/*} == "$host" ]] \
+      || { print -u2 "$caller: '$want' is a job on ${want%%/*}; this is $host. Rename it there."; return 1 }
+    want=${want#*/}
+  fi
+  if [[ $want == jb-???? ]]; then
+    local -a hits
+    for f in "$(_agent_registry_dir)"/*.conf(N); do
+      [[ $(_agent_conf_get "$f" id 2>/dev/null) == "$want" ]] && hits+=("$f")
+    done
+    if (( $#hits > 1 )); then
+      print -u2 "$caller: $#hits records hold $want; one of them is left over and must go before anything else:"
+      for f in "${hits[@]}"; do print -u2 -- "  $f  (name=$(_agent_conf_get "$f" name))"; done
+      return 1
+    fi
+    (( $#hits )) || { print -u2 "$caller: no registered job has the id $want (job-ids --all lists them)"; return 1 }
+    f=$hits[1]
+    reply=("${${f:t}%.conf}" "$(_agent_conf_get "$f" engine)" "$(_agent_conf_get "$f" task)"
+           "$(_agent_conf_get "$f" name)" "$(_agent_conf_get "$f" root)" "$want")
+    return 0
+  fi
+  local -a rows; rows=(${(f)"$(_agent_find_any "$want")"})
+  if (( $#rows > 1 )); then
+    # A task name is unique per checkout only: prefer the one in this checkout.
+    local here; here=$(job-root)
+    local -a mine; mine=(${(M)rows:#*$'\t'$here})
+    (( $#mine == 1 )) && rows=("${mine[@]}")
+  fi
+  if (( $#rows > 1 )); then
+    print -u2 "$caller: several jobs match '$want'; name one by its session or its id:"
+    for row in "${rows[@]}"; do
+      print -u2 -- "  $(printf '%-7s %-34s %s' "${${(ps:\t:)row}[2]}" "${${(ps:\t:)row}[4]}" "${${(ps:\t:)row}[5]}")"
+    done
+    return 1
+  fi
+  if (( $#rows == 1 )); then
+    reply=("${(@ps:\t:)rows[1]}")
+    f=$(_agent_conf_file "$reply[1]")
+    [[ -f $f ]] && reply[3]=$(_agent_conf_get "$f" task 2>/dev/null || print -r -- "$reply[3]")
+    reply[6]=$(_agent_conf_get "$f" id 2>/dev/null)
+    return 0
+  fi
+  # No agent record: a plain session, by its name or by this checkout's task.
+  local name=$want spath prefix task
+  tmux has-session -t "=$name" 2>/dev/null || name=$(job-name "$want" 2>/dev/null)
+  [[ -n $name ]] && tmux has-session -t "=$name" 2>/dev/null \
+    || { print -u2 "$caller: nothing is named '$want': no agent job, no session (job-ids --all, tmux-ls)"; return 1 }
+  spath=$(tmux display-message -p -t "=$name:" '#{session_path}' 2>/dev/null)
+  prefix=$(_tmux_rename_prefix "$name" "$spath") \
+    || { print -u2 "$caller: session '$name' does not start with its repo's name, so it has no task to rename (tmux rename-session renames a hand-named session)"; return 1 }
+  [[ $name == "$prefix" ]] && task=main || task=${name#$prefix-}
+  reply=("" "" "$task" "$name" "$(git -C "$spath" rev-parse --show-toplevel 2>/dev/null || print -r -- "$spath")" "")
+}
+
+# _job_rename_logs ROOT OLDTASK NEWTASK: move the files a person opens. The
+# stamped logs and `.latest.log' stay: job-tee holds the current one open.
+_job_rename_logs() {
+  local root=$1 otask=$2 ntask=$3 ext
+  for ext in job notes.md recap.md; do
+    [[ -e $root/logs/$otask.$ext ]] || continue
+    command mv -- "$root/logs/$otask.$ext" "$root/logs/$ntask.$ext" \
+      || print -u2 "job-rename: could not move logs/$otask.$ext to logs/$ntask.$ext in $root"
+  done
+  return 0
+}
+
+# job-rename [--dry-run] ID|SESSION|TASK NEWWORD[+]
+#
+# Rename one job on this machine. NEWWORD is the task half only (`icons', not
+# `central-command-icons'); NEWWORD+ takes the first free of NEWWORD,
+# NEWWORD2, ... Refused, with nothing changed, when the new name is in use: a
+# session, an agent record, or logs/<NEWWORD>.job, .notes.md or .recap.md in
+# the job's checkout, in any letter case.
+#
+# In order: the session, the registry record (its relaunch command rewritten,
+# the old definition copied to .rename-backup-<stamp>/ first), the exit notes,
+# the session's JOB_TASK, the files under logs/, on macOS the launchd agent
+# (the old one unloaded BEFORE the record changes, the new one loaded after),
+# and the Herdr tab. The id does not change.
+job-rename() {
+  _agent_job_guard || return
+  local usage="usage: job-rename [--dry-run] ID|SESSION|TASK NEWWORD[+]"
+  local -i dry=0
+  [[ ${1-} == (--dry-run|-n) ]] && { dry=1; shift }
+  (( $# == 2 )) || { print -u2 "$usage"; return 64 }
+  local want=$1 word=$2
+  _job_rename_resolve job-rename "$want" || return
+  local olabel=$reply[1] engine=$reply[2] otask=$reply[3] oname=$reply[4] root=$reply[5] id=$reply[6]
+  [[ -d $root ]] || { print -u2 "job-rename: the checkout of '$oname', $root, is gone (agent-prune lists such jobs)"; return 1 }
+
+  local prefix ntask nname nlabel=""
+  if [[ $otask == main && $oname != *-main ]]; then prefix=$oname
+  elif [[ $oname == *-$otask ]]; then prefix=${oname%-$otask}
+  else print -u2 "job-rename: session '$oname' does not end in its task '$otask'; refusing to guess its new name"; return 1
+  fi
+  if [[ $word == *+ ]]; then
+    local cand; local -i n
+    word=$(_job_task "${word%+}") || return
+    for (( n = 1; n <= 99; n++ )); do
+      cand=$word; (( n > 1 )) && cand+=$n
+      [[ $cand == main ]] && nname=$prefix || nname=$prefix-$cand
+      _job_rename_taken "$root" "$cand" "$nname" "${olabel:+${olabel%.*}.$cand}" "$olabel" || { ntask=$cand; break }
+    done
+    [[ -n $ntask ]] || { print -u2 "job-rename: no free name for '$word' up to ${word}99"; return 1 }
+  else
+    ntask=$(_job_task "$word") || return
+  fi
+  [[ $ntask == main ]] && nname=$prefix || nname=$prefix-$ntask
+  [[ -n $olabel ]] && nlabel=${olabel%.*}.$ntask
+  [[ $ntask != "$otask" ]] || { print -u2 "job-rename: '$oname' is already named for '$otask'"; return 1 }
+  if _job_rename_taken "$root" "$ntask" "$nname" "$nlabel" "$olabel"; then
+    print -u2 "job-rename: '$nname' is taken: $REPLY. Nothing was changed."
+    return 1
+  fi
+
+  local -i live=0 darwin=0
+  tmux has-session -t "=$oname" 2>/dev/null && live=1
+  [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )) && darwin=1
+  local conf newconf old new conv at here plist
+  if [[ -n $olabel ]]; then
+    conf=$(_agent_conf_file "$olabel"); newconf=$(_agent_conf_file "$nlabel"); plist=$(_launchd_plist "$olabel")
+    [[ -f $conf ]] || { print -u2 "job-rename: $olabel is defined only by a launchd plist from before the registry. '$engine-run $otask' in $root writes its record; rename it after that."; return 1 }
+    old=$(_agent_conf_get "$conf" relaunch) || { print -u2 "job-rename: $conf holds no relaunch command"; return 1 }
+    _agent_rename_cmd "$old" "$oname" "$nname" "$otask" "$ntask" "$olabel" "$nlabel" \
+      || { print -u2 "job-rename: cannot rename $olabel -- $REPLY. Nothing was changed."; return 1 }
+    new=$reply[1]
+    conv=$(_agent_conf_get "$conf" conversation 2>/dev/null)
+    at=$(_agent_agent_at "$root" "$otask" 2>/dev/null)
+    if (( darwin )); then
+      # launchd-run names the plist from the directory it runs in (the check
+      # agent-repair makes): the checkout must name this job as its record does.
+      here=$(cd -q -- "$root" && launchd-label "$otask" 2>/dev/null)
+      [[ $here == "$olabel" ]] || { print -u2 "job-rename: the checkout $root now names this job ${here:-nothing}, not $olabel (agent-repo-rename moves a renamed repo's agents). Nothing was changed."; return 1 }
+    fi
+  fi
+
+  if (( dry )); then
+    print -r -- "job-rename: would rename '$oname' to '$nname'${id:+ ($id)}"
+    [[ -n $olabel ]] && print -r -- "job-rename:   record $olabel -> $nlabel, relaunch command rewritten"
+    (( live )) || print -r -- "job-rename:   no session is running; only the definition and files move"
+    local ext; for ext in job notes.md recap.md; do
+      [[ -e $root/logs/$otask.$ext ]] && print -r -- "job-rename:   logs/$otask.$ext -> logs/$ntask.$ext"
+    done
+    print -r -- "job-rename: nothing was changed (--dry-run)"
+    return 0
+  fi
+
+  # From here on things change. Each step that can fail before the record is
+  # swapped undoes what came before it.
+  local dir tmp
+  if [[ -n $olabel ]]; then
+    dir="$(_agent_registry_dir)/.rename-backup-$(command date '+%Y%m%d-%H%M%S')"
+    mkdir -p -- "$dir" && command cp -p -- "$conf" "$dir/" \
+      || { print -u2 "job-rename: cannot back up $conf to $dir. Nothing was changed."; return 1 }
+    (( darwin )) && [[ -f $plist ]] && command cp -p -- "$plist" "$dir/" 2>/dev/null
+    tmp="$newconf.tmp.$$"
+    {
+      print -r -- "engine=$engine"; print -r -- "task=$ntask"; print -r -- "name=$nname"
+      print -r -- "root=$root"
+      [[ -n $id ]] && print -r -- "id=$id"
+      [[ -n $conv ]] && print -r -- "conversation=$conv"
+      print -r -- "relaunch=$new"
+    } > "$tmp" || { command rm -f -- "$tmp"; print -u2 "job-rename: cannot write $tmp. Nothing was changed."; return 1 }
+  fi
+  if (( live )); then
+    tmux rename-session -t "=$oname" "$nname" \
+      || { [[ -n $tmp ]] && command rm -f -- "$tmp"; print -u2 "job-rename: tmux would not rename '$oname'. Nothing was changed."; return 1 }
+  fi
+  if [[ -n $olabel ]]; then
+    if (( darwin )) && { [[ -f $plist ]] || _launchd_loaded "$olabel" }; then
+      ( cd -q -- "$root" && launchd-rm "$otask" ) >/dev/null 2>&1
+      if _launchd_loaded "$olabel" || [[ -f $plist ]]; then
+        (( live )) && tmux rename-session -t "=$nname" "$oname" 2>/dev/null
+        command rm -f -- "$tmp"
+        print -u2 "job-rename: launchd would not unload $olabel (launchd-status $otask in $root). Nothing was changed."
+        return 1
+      fi
+    fi
+    # The new definition appears whole and the old one goes in the next breath:
+    # at login two definitions of one job would both start it.
+    if ! { command mv -f -- "$tmp" "$newconf" && command rm -f -- "$conf" }; then
+      command rm -f -- "$tmp"
+      (( live )) && tmux rename-session -t "=$nname" "$oname" 2>/dev/null
+      print -u2 "job-rename: could not replace $conf with $newconf; the session name was put back. The old definition is in $dir."
+      return 1
+    fi
+    _agent_marker_follow "$olabel" "$nlabel" "$live"
+  fi
+  (( live )) && tmux set-environment -t "=$nname" JOB_TASK "$ntask" 2>/dev/null
+  _job_rename_logs "$root" "$otask" "$ntask"
+
+  local -i rc=0
+  if [[ -n $olabel ]]; then
+    if (( darwin )); then
+      if ( cd -q -- "$root" && launchd-run "$ntask" --restart no -- /bin/sh -c "$new" ) 2>/dev/null; then
+        # launchd-run recorded at=now; a rename is not a start, and the last
+        # at= is the one agent-relaunch ranks a checkout's agents by.
+        [[ -n $at ]] && ( cd -q -- "$root" && _job_record "$ntask" "at=$at" )
+      else
+        rc=1
+        print -u2 "job-rename: '$nname' is renamed, but launchd would not load its restart-at-login agent (launchd-status $ntask in $root). Until that is fixed it does not come back after a reboot; the old plist is in $dir."
+      fi
+    else
+      ( cd -q -- "$root" && _job_record "$ntask" ${at:+"at=$at"} runner=registry "root=$root" \
+          restart=no "was=$otask" "cmd=$(_job_quote_argv /bin/sh -c "$new")" ) \
+        || { rc=1; print -u2 "job-rename: renamed, but could not append to $root/logs/$ntask.job" }
+    fi
+  fi
+  local tab
+  if (( live )) && tab=$(_tmux_session_herdr_tab "$nname" 2>/dev/null) && [[ -n $tab ]]; then
+    herdr tab rename "$tab" "$ntask" >/dev/null 2>&1 && print -u2 "job-rename: Herdr tab $tab is now '$ntask'"
+  fi
+  print -u2 "job-rename: '$oname' is now '$nname'${id:+ ($id)}"
+  (( live )) && [[ -n $engine ]] \
+    && print -u2 "job-rename: the running $engine still has JOB_TASK=$otask inside it until it is restarted; a recap it writes goes to logs/$otask.recap.md"
+  return $rc
 }
 
 # ---------------------------------------------------------------------------
@@ -1940,6 +2310,7 @@ _agent_prune_remove() {
   fi
   [[ -f $conf ]] && command rm -f -- "$conf"
   command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
+  _agent_marker_links_rm "$label"
   return 0
 }
 

@@ -605,6 +605,9 @@ claude-status                   # every loaded claude-run agent, up or MISSING, 
 tmux-go stage-24                # attach, from here or from the phone
 claude-run stage-24             # re-attach; or recreate after a reboot if the agent missed it
 claude-relaunch                 # after a tmux server dies: bring back every missing session
+claude-run TBD-sonnet+          # no word for it yet: TBD-sonnet, then TBD-sonnet2, ...
+job-rename TBD-sonnet icons     # give it its word later; the id (job-ids) stays
+job-ids                         # ID NAME REPO WORKTREE ENGINE MODEL for every job
 claude-rm stage-24              # tmux-rm + launchd-rm; the transcript stays
 
 codex-run review "Review this repository"
