@@ -713,6 +713,7 @@ socket alone, which any Linux X session has."
     "rclone"
     "rsync"
     "sox"
+    "age"
     ;; alsa-utils is here for `arecord', which is what Claude Code's voice mode
     ;; needs.  It picks a capture backend in three steps: a bundled native NAPI
     ;; module, then arecord, then sox `rec'.  The native one cannot load on
