@@ -1,16 +1,16 @@
 #!/usr/bin/env -S zsh -f
 # -*- mode: sh; -*-
 #
-# tests/jobs/tee-smoke.zsh -- bin/job-tee on its own, with no engine at all.
+# tests/tasks/tee-smoke.zsh -- bin/task-tee on its own, with no engine at all.
 #
-#   ./tests/jobs/tee-smoke.zsh            (also: the first line of make check-jobs-tests)
+#   ./tests/tasks/tee-smoke.zsh            (also: the first line of make check-tasks-tests)
 #
 # The other two suites in this directory need a machine: smoke.zsh starts tmux
 # servers and a launchd agent, podman-live.zsh needs a real container engine.
-# job-tee is underneath all of them and needs none of it -- a scratch
+# task-tee is underneath all of them and needs none of it -- a scratch
 # directory, a real /bin/sh and the ability to send a signal is the whole
-# apparatus -- so this is the one jobs test that runs everywhere, which is why
-# check-jobs-tests opens with it.
+# apparatus -- so this is the one tasks test that runs everywhere, which is why
+# check-tasks-tests opens with it.
 #
 # Section 5c is the single exception and stays an exception: where a container
 # engine and the images are already there it runs the INT assertions inside
@@ -19,7 +19,7 @@
 # needs an engine for any other section, so the suite as a whole still runs on
 # a bare host.
 #
-# What it pins down is the two promises job-tee makes about never losing the
+# What it pins down is the two promises task-tee makes about never losing the
 # record of a run, both of them measured BROKEN in stage 08 against a live
 # engine (docs/stages/stage-08-REPORT.md, Q3 and Q2):
 #
@@ -34,7 +34,7 @@
 # on success, on the first failing assertion and on INT/TERM/HUP/PIPE alike,
 # and every wait is a bounded poll rather than a sleep-and-hope.
 #
-# job-tee is POSIX sh and is only ever run here as POSIX sh -- through its own
+# task-tee is POSIX sh and is only ever run here as POSIX sh -- through its own
 # `#!/bin/sh' shebang or an explicit `sh', never through zsh, which would prove
 # nothing about the shell it actually runs under inside a minimal image.
 #
@@ -53,9 +53,17 @@ setopt no_nomatch
 # the kill for the foreground shell to subtract.
 typeset -F SECONDS
 
-typeset -g WT=${${0:A:h}:h:h}             # worktree root: tests/jobs/.. /..
-typeset -g JT=$WT/bin/job-tee
+typeset -g WT=${${0:A:h}:h:h}             # worktree root: tests/tasks/.. /..
+# TEE_SMOKE_TEE runs every case against another name for the same program:
+# `make check-tasks-tests' runs this file a second time with
+# TEE_SMOKE_TEE=bin/job-tee, the name launchd plists written before
+# 2026-12-06 still call, to prove that it behaves exactly like bin/task-tee.
+# (Section 5c always mounts the real file: a container has no sibling for
+# the old name's `exec' to find, which is why docker-run never mounts it.)
+typeset -g JT=$WT/${TEE_SMOKE_TEE:-bin/task-tee}
+typeset -g JT_REAL=$WT/bin/task-tee
 [[ -x $JT ]] || { print -u2 "tee-smoke: cannot execute $JT"; exit 1 }
+print -r -- "tee-smoke: testing ${JT#$WT/}"
 
 typeset -g TOKEN=teesmoke-$$
 typeset -g BASE=${${TMPDIR:-/tmp}%/}/$TOKEN
@@ -66,7 +74,7 @@ typeset -g LOGS=$REPO/logs
 typeset -g SIDE=$BASE/t4.side
 typeset -g TRAPPER=$BASE/trapper.sh
 typeset -g IGNORER=$BASE/ignorer.sh
-# job-tee's INT_ESCALATION_GRACE, in seconds. Section 5b asserts the escalation
+# task-tee's INT_ESCALATION_GRACE, in seconds. Section 5b asserts the escalation
 # lands inside [GRACE, GRACE + 1.5]: the lower bound says the command really
 # got its grace, the upper says the escalation is prompt enough that the whole
 # sequence still fits inside a container engine's 10 s stop timeout. The 1.5 s
@@ -78,7 +86,7 @@ mkdir -p -- "$REPO" || exit 1
 # --------------------------------------------------------------------------
 # Cleanup
 # --------------------------------------------------------------------------
-# Assertion 6 takes the write bit off logs/ to make job-tee refuse; if it fails
+# Assertion 6 takes the write bit off logs/ to make task-tee refuse; if it fails
 # between the chmod and its partner, `rm -rf' cannot empty that directory. The
 # trap therefore puts the mode back before removing anything, unconditionally,
 # rather than trusting the assertion body to have got there.
@@ -86,11 +94,11 @@ mkdir -p -- "$REPO" || exit 1
 # --------------------------------------------------------------------------
 # Containment (stage 15): this suite starts no tmux server, and proves it
 # --------------------------------------------------------------------------
-# job-tee needs no tmux, so there is nothing here to contain -- which is
+# task-tee needs no tmux, so there is nothing here to contain -- which is
 # exactly why the guard is worth having. A suite that believes it never talks
 # to tmux is the one that would not notice if something it ran did. The check
 # costs one `list-sessions' against the user's default server at each end, and
-# that read is the only thing tests/jobs/private-tmux can even express against
+# that read is the only thing tests/tasks/private-tmux can even express against
 # it.
 typeset -g PT=${0:A:h}/private-tmux
 [[ -x $PT ]] || { print -u2 "tee-smoke: cannot execute $PT"; exit 1 }
@@ -152,33 +160,33 @@ lastline() { print -r -- "$1" | command awk 'NF { l = $0 } END { print l }' }
 oneline()  { print -r -- "${${1//$'\n'/ | }//  / }" }
 
 # --------------------------------------------------------------------------
-# Signalling a job-tee, without the shell under test being handed a crippled
+# Signalling a task-tee, without the shell under test being handed a crippled
 # signal mask
 # --------------------------------------------------------------------------
-# The obvious harness -- `job-tee ... &' and then `kill' -- cannot test INT.
-# POSIX has a shell without job control set SIGINT and SIGQUIT to SIG_IGN in
+# The obvious harness -- `task-tee ... &' and then `kill' -- cannot test INT.
+# POSIX has a shell without task control set SIGINT and SIGQUIT to SIG_IGN in
 # the children of an asynchronous list, a disposition that survives exec and
 # that no shell can undo ("signals ignored on entry to a non-interactive shell
-# cannot be trapped"), so job-tee's INT trap would never be installed and the
+# cannot be trapped"), so task-tee's INT trap would never be installed and the
 # test would hang. Measured here before this harness was written:
 #
 #   sig=TERM rc=143 caught=[TERM]        # backgrounded: TERM fine
 #   sig=INT  ... hung until killed       # backgrounded: INT never delivered
 #
-# So job-tee runs in this script's FOREGROUND, where dispositions are default,
-# and the signal comes from a bounded background poller instead. job-tee's pid
+# So task-tee runs in this script's FOREGROUND, where dispositions are default,
+# and the signal comes from a bounded background poller instead. task-tee's pid
 # is not guessed: a one-line `sh' wrapper records its own $$ and then execs
-# job-tee over itself, so the pid in the file IS the process under test.
+# task-tee over itself, so the pid in the file IS the process under test.
 #
 # Readiness is proved by the command's own output reaching the log, not by the
 # header: signalling between "== cmd" and the fork would test a different (and
 # much rarer) code path than the one these assertions are about.
 
 #
-# SIG_ELAPSED is the wall time from the signal to job-tee's return, and the
+# SIG_ELAPSED is the wall time from the signal to task-tee's return, and the
 # signaller is the only process that knows when the signal left: it stamps
 # $SECONDS into a file immediately before the kill, and the foreground shell
-# subtracts that from its own $SECONDS the moment job-tee returns. Measuring it
+# subtracts that from its own $SECONDS the moment task-tee returns. Measuring it
 # from out here instead would fold in the readiness poll, which is unbounded in
 # principle and would drown the 2 s the assertion is actually about.
 
@@ -199,7 +207,7 @@ run_signalled() {
       kill -0 "$(<$pidf)" 2>/dev/null || break
       sleep 0.1
     done
-    # A job-tee that will not die must FAIL this test, not hang it: the KILL
+    # A task-tee that will not die must FAIL this test, not hang it: the KILL
     # releases the foreground wait below and the assertions then see 137.
     kill -KILL "$(<$pidf)" 2>/dev/null
   } &
@@ -227,11 +235,11 @@ TRAPPER_EOF
 chmod +x "$TRAPPER" || exit 1
 
 # The command for section 5b: it IGNORES INT outright and then execs, because
-# SIG_IGN survives exec -- so the process job-tee signals cannot act on an INT
+# SIG_IGN survives exec -- so the process task-tee signals cannot act on an INT
 # on ANY host, whatever that host's /bin/sh decided about `trap - INT QUIT'.
 # That is what makes 5b host-independent where section 5 is host-dependent: it
 # does not need a shell that keeps INT ignored, it brings its own. It is also
-# the honest model of the real exposure, a job that simply does not answer INT.
+# the honest model of the real exposure, a task that simply does not answer INT.
 command cat > "$IGNORER" <<'IGNORER_EOF'
 #!/bin/sh
 trap '' INT
@@ -249,7 +257,7 @@ print -r -- "# zsh $ZSH_VERSION, sh -> $(command -v sh), host=$HOST, uid=$UID"
 # --------------------------------------------------------------------------
 
 sh -n "$JT" 2>/dev/null
-rc0 "pre: bin/job-tee parses as POSIX sh" "$?" "sh -n rejected $JT"
+rc0 "pre: bin/task-tee parses as POSIX sh" "$?" "sh -n rejected $JT"
 eq  "pre: the scratch repo starts with no logs/" "$([[ -e $LOGS ]] && print exists)" ""
 
 # --------------------------------------------------------------------------
@@ -258,22 +266,22 @@ eq  "pre: the scratch repo starts with no logs/" "$([[ -e $LOGS ]] && print exis
 
 typeset -g OUT RC L
 OUT=$("$JT" t1 sh -c 'echo hi; exit 0' 2>&1); RC=$?
-rc0 "1  job-tee t1 (echo hi; exit 0) exits 0" "$RC" "$OUT"
+rc0 "1  task-tee t1 (echo hi; exit 0) exits 0" "$RC" "$OUT"
 L=$(logtext t1)
 has "1  the log carries the header"           "$L" "== task           t1"
 has "1  ... the command's stdout"             "$L" "hi"
 # podman-live.zsh:268 asserts this literal prefix; smoke.zsh scrapes the same
 # line. The normal-exit footer is a parser contract and stays byte-identical.
 has "1  ... and the exit-0 footer in its exact historical format" \
-    "$L" "== job-tee exit   0 at "
+    "$L" "== task-tee exit   0 at "
 eq  "1  t1.latest.log is a symlink resolving to a real file" \
     "$([[ -L $LOGS/t1.latest.log && -f $LOGS/t1.latest.log ]] && print yes)" "yes"
-eq  "1  ... and job-tee's own stdout matched the log" "$OUT" "$L"
+eq  "1  ... and task-tee's own stdout matched the log" "$OUT" "$L"
 
 # Run through an explicit `sh' as well: the shebang above is /bin/sh, but on a
 # host where that is not what `sh' resolves to this proves both.
 OUT=$(sh "$JT" t1b sh -c 'echo via-explicit-sh' 2>&1); RC=$?
-rc0 "1  the same file run as an explicit \`sh bin/job-tee' exits 0" "$RC" "$OUT"
+rc0 "1  the same file run as an explicit \`sh bin/task-tee' exits 0" "$RC" "$OUT"
 has "1  ... and logged the run" "$(logtext t1b)" "via-explicit-sh"
 
 # --------------------------------------------------------------------------
@@ -281,8 +289,8 @@ has "1  ... and logged the run" "$(logtext t1b)" "via-explicit-sh"
 # --------------------------------------------------------------------------
 
 OUT=$("$JT" t2 sh -c 'exit 7' 2>&1); RC=$?
-rceq "2  job-tee exits with the command's own 7" "$RC" "7" "$OUT"
-has  "2  ... and the footer records 7" "$(logtext t2)" "== job-tee exit   7 at "
+rceq "2  task-tee exits with the command's own 7" "$RC" "7" "$OUT"
+has  "2  ... and the footer records 7" "$(logtext t2)" "== task-tee exit   7 at "
 
 # --------------------------------------------------------------------------
 # 3. TERM: the log gets an end
@@ -291,29 +299,29 @@ has  "2  ... and the footer records 7" "$(logtext t2)" "== job-tee exit   7 at "
 # change the log stopped at `== cmd' and the 143 existed only in the engine.
 
 run_signalled t3 TERM '^cmd-running$' sh -c 'echo cmd-running; exec sleep 300'
-rceq "3  a TERMed job-tee exits 128+15" "$SIG_RC" "143" "$(oneline "$SIG_LOG")"
-has  "3  ... and the log gained a 143 footer" "$SIG_LOG" "== job-tee exit   143 at "
+rceq "3  a TERMed task-tee exits 128+15" "$SIG_RC" "143" "$(oneline "$SIG_LOG")"
+has  "3  ... and the log gained a 143 footer" "$SIG_LOG" "== task-tee exit   143 at "
 has  "3  ... annotated with the signal that ended it" "$SIG_LOG" "(SIGTERM)"
 starts "3  ... and that footer is the log's last line" \
-       "$(lastline "$SIG_LOG")" "== job-tee exit   143 at "
+       "$(lastline "$SIG_LOG")" "== task-tee exit   143 at "
 
 # --------------------------------------------------------------------------
 # 4. The command receives the signal -- it is not orphaned
 # --------------------------------------------------------------------------
 # A footer saying 143 would be easy to write without ever telling the command
-# anything. The proof that job-tee forwarded rather than walked away is a file
+# anything. The proof that task-tee forwarded rather than walked away is a file
 # only the command can write, and it lives outside logs/ so no amount of
 # log-writing could fake it.
 
 run_signalled t4 TERM '^trapper-ready$' "$TRAPPER"
 eq    "4  the command itself caught the TERM (side file written by it)" \
       "$(command cat -- "$SIDE" 2>/dev/null)" "got-TERM"
-# ... and job-tee waited for it rather than racing it to the log.
+# ... and task-tee waited for it rather than racing it to the log.
 has  "4  ... and the command's own exit status survived into the footer" \
      "$SIG_LOG" "command exited 5"
 has  "4  ... while the recorded status stays the 128+15 the runner reports" \
-     "$SIG_LOG" "== job-tee exit   143 at "
-note "4  job-tee exited $SIG_RC; footer: [$(lastline "$SIG_LOG")]"
+     "$SIG_LOG" "== task-tee exit   143 at "
+note "4  task-tee exited $SIG_RC; footer: [$(lastline "$SIG_LOG")]"
 
 # --------------------------------------------------------------------------
 # 5. INT and HUP, the same shape
@@ -322,16 +330,16 @@ note "4  job-tee exited $SIG_RC; footer: [$(lastline "$SIG_LOG")]"
 # taking the footer with it exactly as docker-stop's TERM did.
 
 # INT reaches the COMMAND only on a host whose /bin/sh can un-ignore it, and
-# that is a property of the shell, not of job-tee. POSIX has a shell without job
+# that is a property of the shell, not of task-tee. POSIX has a shell without task
 # control set SIGINT to SIG_IGN in the children of an asynchronous list, and says
-# a signal ignored on entry cannot be trapped; job-tee's `( trap - INT QUIT;
+# a signal ignored on entry cannot be trapped; task-tee's `( trap - INT QUIT;
 # exec "$@" ) &' asks for the reset anyway because some shells grant it. Whether
-# THIS host's /bin/sh grants it is measured below with job-tee's own construct,
-# in /bin/sh (job-tee's shebang interpreter).
+# THIS host's /bin/sh grants it is measured below with task-tee's own construct,
+# in /bin/sh (task-tee's shebang interpreter).
 #
 # Since stage 13 that measurement no longer decides whether the INT assertions
-# RUN -- only what they should see. job-tee escalates an unanswered INT to TERM
-# after INT_ESCALATION_GRACE, so `an INTed job-tee exits 130 and writes a
+# RUN -- only what they should see. task-tee escalates an unanswered INT to TERM
+# after INT_ESCALATION_GRACE, so `an INTed task-tee exits 130 and writes a
 # truthful footer' is true on every host, and this section asserts it on every
 # host. The probe survives because it is still the explanation of which branch a
 # host took: `died' hosts get the historical `(SIGINT)' footer, `survived' hosts
@@ -394,8 +402,8 @@ note "5  INT probe: /bin/sh is ${SH_ID:-unknown}; async child after \`trap - INT
 
 if [[ $INT_VERDICT == died || $INT_VERDICT == survived ]]; then
   run_signalled t5i INT '^cmd-running$' sh -c 'echo cmd-running; exec sleep 300'
-  rceq "5  an INTed job-tee exits 128+2" "$SIG_RC" "130" "$(oneline "$SIG_LOG")"
-  has  "5  ... and its footer records 130" "$SIG_LOG" "== job-tee exit   130 at "
+  rceq "5  an INTed task-tee exits 128+2" "$SIG_RC" "130" "$(oneline "$SIG_LOG")"
+  has  "5  ... and its footer records 130" "$SIG_LOG" "== task-tee exit   130 at "
   if [[ $INT_VERDICT == died ]]; then
     # The command got the INT itself and died of it, so the annotation is the
     # historical one and no escalation may appear.
@@ -403,20 +411,20 @@ if [[ $INT_VERDICT == died || $INT_VERDICT == survived ]]; then
   else
     # The command could not see the INT; the footer has to say what actually
     # ended it rather than quietly claiming the INT did.
-    has "5  ... naming SIGINT and the escalation that ended the job" \
+    has "5  ... naming SIGINT and the escalation that ended the task" \
         "$SIG_LOG" "(SIGINT; escalated to SIGTERM"
   fi
   note "5  footer: [$(lastline "$SIG_LOG")]"
 else
   INT_WHY="/bin/sh is ${SH_ID:-unknown}: the probe's child never became a running sleep, so this host's INT behaviour is unmeasured"
-  skip "5  an INTed job-tee exits 128+2"     "$INT_WHY"
+  skip "5  an INTed task-tee exits 128+2"     "$INT_WHY"
   skip "5  ... and its footer records 130"   "$INT_WHY"
   skip "5  ... naming SIGINT"                "$INT_WHY"
 fi
 
 run_signalled t5h HUP '^cmd-running$' sh -c 'echo cmd-running; exec sleep 300'
-rceq "5  a HUPed job-tee exits 128+1" "$SIG_RC" "129" "$(oneline "$SIG_LOG")"
-has  "5  ... and its footer records 129" "$SIG_LOG" "== job-tee exit   129 at "
+rceq "5  a HUPed task-tee exits 128+1" "$SIG_RC" "129" "$(oneline "$SIG_LOG")"
+has  "5  ... and its footer records 129" "$SIG_LOG" "== task-tee exit   129 at "
 has  "5  ... naming SIGHUP" "$SIG_LOG" "(SIGHUP)"
 
 # --------------------------------------------------------------------------
@@ -424,17 +432,17 @@ has  "5  ... naming SIGHUP" "$SIG_LOG" "(SIGHUP)"
 # --------------------------------------------------------------------------
 # Section 5 above depends on what this host's /bin/sh does; this one does not.
 # $IGNORER sets SIGINT to SIG_IGN and execs, so the signalled process ignores
-# INT on every host, and the only thing that can still end it is job-tee's
+# INT on every host, and the only thing that can still end it is task-tee's
 # escalation. What is asserted is the whole contract in one run: the recorded
 # status is the 130 the runner reports for the event, the annotation says the
-# TERM -- not the INT -- is what ended the job, the command's own 143 survives
+# TERM -- not the INT -- is what ended the task, the command's own 143 survives
 # into the annotation instead of being replaced by it, and the escalation lands
 # inside its budget. Without the upper bound this assertion would also pass for
-# a job-tee that escalated after nine seconds, i.e. one that still loses the
+# a task-tee that escalated after nine seconds, i.e. one that still loses the
 # footer to a container engine's SIGKILL.
 
 run_signalled t5x INT '^ignorer-ready$' "$IGNORER"
-rceq "5b an INT-ignoring job is ended anyway: job-tee exits 128+2" \
+rceq "5b an INT-ignoring task is ended anyway: task-tee exits 128+2" \
      "$SIG_RC" "130" "$(oneline "$SIG_LOG")"
 has  "5b ... and the annotation names the SIGTERM that did it" \
      "$SIG_LOG" "escalated to SIGTERM"
@@ -455,22 +463,22 @@ note "5b signal -> footer: $(printf '%.2f' $SIG_ELAPSED)s; footer: [$(lastline "
 # sends INT, /bin/sh is dash or busybox ash (neither of which honours the
 # reset), and the engine's 10 s timer ends an unanswered stop with SIGKILL and
 # no footer. So the assertion is made where it matters, in both images
-# .jobs.zsh can put a job into.
+# .tasks.zsh can put a task into.
 #
-# Only bin/job-tee is bind-mounted, read-only, exactly as docker-run mounts it
-# (.jobs.zsh:965); /work is the container's own writable layer, so nothing
+# Only bin/task-tee is bind-mounted, read-only, exactly as docker-run mounts it
+# (.tasks.zsh:965); /work is the container's own writable layer, so nothing
 # outside the container is written and `--rm' takes the whole thing away. The
-# INT is sent from inside the container, to job-tee's own pid, by the same
+# INT is sent from inside the container, to task-tee's own pid, by the same
 # wrapper trick used above -- and for the same reason, since a backgrounded
-# job-tee would never receive an INT to begin with.
+# task-tee would never receive an INT to begin with.
 #
-# The engine is resolved the way .jobs.zsh resolves it (stage 06): by which CLI
+# The engine is resolved the way .tasks.zsh resolves it (stage 06): by which CLI
 # ANSWERS `info', not by which binary is on PATH. Images are never pulled: an
 # image that is not already local is a SKIP naming it, because pulling would be
 # a network dependency in a suite whose whole point is that it runs anywhere.
 
 typeset -g CTR_CLI="" c
-for c in ${JOB_CONTAINER_CLI:-} docker podman; do
+for c in ${TASK_CONTAINER_CLI:-} docker podman; do
   [[ -n $c ]] || continue
   command -v "$c" >/dev/null 2>&1 || continue
   "$c" info >/dev/null 2>&1 || continue
@@ -491,7 +499,7 @@ exec sleep 300
 CMD_EOF
 cat > wrap.sh <<\WRAP_EOF
 echo $$ > /work/jt.pid
-exec /usr/local/bin/job-tee ctr /bin/sh /work/cmd.sh
+exec /usr/local/bin/task-tee ctr /bin/sh /work/cmd.sh
 WRAP_EOF
 rm -f jt.pid
 (
@@ -518,20 +526,20 @@ typeset -g img CTR_OUT CTR_WHY
 for img in debian:stable-slim alpine:latest; do
   CTR_WHY=""
   if [[ -z $CTR_CLI ]]; then
-    CTR_WHY="no container engine answered \`info' (tried ${JOB_CONTAINER_CLI:+$JOB_CONTAINER_CLI, }docker, podman)"
+    CTR_WHY="no container engine answered \`info' (tried ${TASK_CONTAINER_CLI:+$TASK_CONTAINER_CLI, }docker, podman)"
   elif ! "$CTR_CLI" image inspect "$img" >/dev/null 2>&1; then
     CTR_WHY="$CTR_CLI has no local $img and this suite does not pull"
   fi
   if [[ -n $CTR_WHY ]]; then
-    skip "5c $img: an INTed job-tee exits 128+2"       "$CTR_WHY"
+    skip "5c $img: an INTed task-tee exits 128+2"       "$CTR_WHY"
     skip "5c $img: ... its footer records 130"         "$CTR_WHY"
     skip "5c $img: ... naming the escalation to SIGTERM" "$CTR_WHY"
     continue
   fi
-  CTR_OUT=$("$CTR_CLI" run --rm -v "$JT:/usr/local/bin/job-tee:ro" "$img" \
+  CTR_OUT=$("$CTR_CLI" run --rm -v "$JT_REAL:/usr/local/bin/task-tee:ro" "$img" \
             /bin/sh -c "$CTR_SRC" 2>&1)
-  has "5c $img: an INTed job-tee exits 128+2"       "$CTR_OUT" "RC=130"
-  has "5c $img: ... its footer records 130"         "$CTR_OUT" "== job-tee exit   130 at "
+  has "5c $img: an INTed task-tee exits 128+2"       "$CTR_OUT" "RC=130"
+  has "5c $img: ... its footer records 130"         "$CTR_OUT" "== task-tee exit   130 at "
   has "5c $img: ... naming the escalation to SIGTERM" "$CTR_OUT" "escalated to SIGTERM"
   note "5c $img: [$(lastline "$CTR_OUT")]"
 done
@@ -541,21 +549,21 @@ done
 # --------------------------------------------------------------------------
 # Stage 08's Q2 without a container: there the log directory was unreachable
 # because the container had been promoted to a non-root USER, here because the
-# mode says so. job-tee cannot tell the difference and does not need to -- what
-# matters is that it stops instead of running an unrecorded job and reporting
+# mode says so. task-tee cannot tell the difference and does not need to -- what
+# matters is that it stops instead of running an unrecorded task and reporting
 # success. `should-not-exist' is the witness: if the command ran at all, it is
 # there.
 
 # Root ignores the mode bits, so as root the log directory cannot be made
-# unwritable this way and job-tee (rightly) records the run: nothing to test.
+# unwritable this way and task-tee (rightly) records the run: nothing to test.
 if (( UID == 0 )); then
-  skip "6  job-tee refuses when it cannot write the log" "running as root, which ignores the read-only mode"
+  skip "6  task-tee refuses when it cannot write the log" "running as root, which ignores the read-only mode"
 else
   command chmod 555 "$LOGS" || fail "6  could not make $LOGS read-only"
   OUT=$("$JT" t6 sh -c 'touch should-not-exist' 2>&1); RC=$?
   command chmod 755 "$LOGS" || fail "6  could not restore the mode of $LOGS"
 
-  rceq "6  job-tee refuses with 1 when it cannot write the log" "$RC" "1" "$OUT"
+  rceq "6  task-tee refuses with 1 when it cannot write the log" "$RC" "1" "$OUT"
   has  "6  ... naming the path it could not write" "$OUT" "logs/t6."
   has  "6  ... and the uid it ran as" "$OUT" "(uid $UID)"
   eq   "6  ... in a single line on stderr" "$(print -r -- "$OUT" | command wc -l | command tr -d ' ')" "1"
@@ -569,18 +577,18 @@ fi
 # back, works.
 OUT=$("$JT" t7 sh -c 'echo back-in-business' 2>&1); RC=$?
 rc0 "6  ... and a run after the mode is restored works again" "$RC" "$OUT"
-has "6  ... logging normally" "$(logtext t7)" "== job-tee exit   0 at "
+has "6  ... logging normally" "$(logtext t7)" "== task-tee exit   0 at "
 
 # --------------------------------------------------------------------------
 # 7. The existing parsers still read these footers
 # --------------------------------------------------------------------------
 # Not a paraphrase of the parser: the literal sed program from
-# tests/jobs/smoke.zsh:1140, run over the logs written above. It is what
-# job-promote's tmux/footer cross-check reads, and a footer it cannot parse
+# tests/tasks/smoke.zsh:1140, run over the logs written above. It is what
+# task-promote's tmux/footer cross-check reads, and a footer it cannot parse
 # would silently become an empty string there rather than an error.
 
 smoke_sed() {
-  command sed -n 's/^== job-tee exit  *\([0-9][0-9]*\).*/\1/p' "$1" 2>/dev/null \
+  command sed -n 's/^== task-tee exit  *\([0-9][0-9]*\).*/\1/p' "$1" 2>/dev/null \
     | command tail -n 1
 }
 eq    "7  smoke.zsh's footer sed reads 143 out of the TERMed run" \

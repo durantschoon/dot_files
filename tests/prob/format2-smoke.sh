@@ -56,28 +56,29 @@ rm -f "$HOME/od.count" "$reg/local.job.repo.taken.conf"
 # ------------------------------------------------- 2. resolving both prefixes
 record local.job.repo.new repo-new new t-aaaa
 record local.job.repo.old repo-old old jb-bbbb
-ids=$root/bin/job-ids
-[ "$("$ids" resolve t-aaaa 2>&1)" = "t-aaaa	repo-new	down" ] || fail "2: job-ids resolve t-aaaa"; ok
-[ "$("$ids" resolve "$host/t-aaaa" 2>&1)" = "t-aaaa	repo-new	down" ] || fail "2: job-ids resolve HOST/t-aaaa"; ok
-[ "$("$ids" resolve jb-bbbb 2>&1)" = "jb-bbbb	repo-old	down" ] || fail "2: job-ids resolve legacy jb-bbbb"; ok
-[ "$("$ids" resolve "$host/jb-bbbb" 2>&1)" = "jb-bbbb	repo-old	down" ] || fail "2: job-ids resolve HOST/jb-bbbb"; ok
+ids=$root/bin/session-ids
+[ "$("$ids" resolve t-aaaa 2>&1)" = "t-aaaa	repo-new	down" ] || fail "2: session-ids resolve t-aaaa"; ok
+[ "$("$ids" resolve "$host/t-aaaa" 2>&1)" = "t-aaaa	repo-new	down" ] || fail "2: session-ids resolve HOST/t-aaaa"; ok
+[ "$("$ids" resolve jb-bbbb 2>&1)" = "jb-bbbb	repo-old	down" ] || fail "2: session-ids resolve legacy jb-bbbb"; ok
+[ "$("$ids" resolve "$host/jb-bbbb" 2>&1)" = "jb-bbbb	repo-old	down" ] || fail "2: session-ids resolve HOST/jb-bbbb"; ok
 set +e
 err=$("$ids" resolve elsewhere/t-aaaa 2>&1 >/dev/null); rc=$?
 set -e
 [ $rc -eq 1 ] || fail "2: another machine's id should exit 1, got $rc"; ok
-[ "$err" = "job-ids: elsewhere/t-aaaa names a job on elsewhere; this is $host" ] \
+[ "$err" = "session-ids: elsewhere/t-aaaa names a session on elsewhere; this is $host" ] \
   || fail "2: another machine's id: unexpected message '$err'"; ok
 
-# The same through .agent-jobs.zsh's resolver (job-rename uses it).
+# The same through the resolver of .agent-tasks.zsh (task-rename uses it), by
+# the old names of its stub and of the function, which must keep working.
 resolve() {
   zsh -f -c 'source "$1/.jobs.zsh" && source "$1/.agent-jobs.zsh" && _job_rename_resolve test "$2" && print -r -- "${reply[3]} ${reply[6]}"' _ "$root" "$1" 2>&1
 }
 [ "$(resolve t-aaaa)" = "new t-aaaa" ] || fail "2: _job_rename_resolve t-aaaa: $(resolve t-aaaa)"; ok
 [ "$(resolve "$host/t-aaaa")" = "new t-aaaa" ] || fail "2: _job_rename_resolve HOST/t-aaaa"; ok
 [ "$(resolve jb-bbbb)" = "old jb-bbbb" ] || fail "2: _job_rename_resolve jb-bbbb"; ok
-[ "$(resolve elsewhere/t-aaaa)" = "test: 'elsewhere/t-aaaa' is a job on elsewhere; this is $host. Rename it there." ] \
+[ "$(resolve elsewhere/t-aaaa)" = "test: 'elsewhere/t-aaaa' is a task on elsewhere; this is $host. Rename it there." ] \
   || fail "2: _job_rename_resolve elsewhere/t-aaaa: $(resolve elsewhere/t-aaaa)"; ok
-[ "$(resolve t-zzzz)" = "test: no registered job has the id t-zzzz (job-ids --all lists them)" ] \
+[ "$(resolve t-zzzz)" = "test: no registered task has the id t-zzzz (session-ids --all lists them)" ] \
   || fail "2: _job_rename_resolve of an unknown t- id"; ok
 
 # --------------------------------------------------- 4-6. prob-tree, format 2

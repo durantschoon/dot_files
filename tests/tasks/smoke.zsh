@@ -1,9 +1,9 @@
 #!/usr/bin/env -S zsh -f
 # -*- mode: sh; -*-
 #
-# tests/jobs/smoke.zsh -- end-to-end smoke test for .jobs.zsh and bin/job-tee.
+# tests/tasks/smoke.zsh -- end-to-end smoke test for .tasks.zsh and bin/task-tee.
 #
-#   zsh -f tests/jobs/smoke.zsh
+#   zsh -f tests/tasks/smoke.zsh
 #
 # Run it with -f (no rc files): it must pass with nothing from the developer's
 # interactive shell in scope -- no aliases, no ~/.zshrc, no ~/bin. The copies
@@ -17,24 +17,24 @@
 # `tailscale` is shadowed with a fixed status table, `fzf` with a `sed -n Np`,
 # `docker` and `podman` with scratch-dir scripts that record their argv and
 # answer `info` with a status the test flips between calls, and
-# `_job_tmux_attach` with a printer, so no assertion needs a tty.
+# `_task_tmux_attach` with a printer, so no assertion needs a tty.
 #
 # $HOME is a scratch directory, so `$HOME/.ssh` (which decides whether the
 # ControlMaster options exist) is created and removed inside the scratch tree:
 # the developer's real ~/.ssh is never read, listed or written.
 #
-# Everything the run creates carries the per-run token jobsmoke-<pid> (tmux
-# servers under $TMPDIR/jobsmoke-<pid>/, the scratch homes, the scratch repo
-# Repos/Job_Smoke.<pid> whose slug is job-smoke-<pid>, a second checkout
+# Everything the run creates carries the per-run token tasksmoke-<pid> (tmux
+# servers under $TMPDIR/tasksmoke-<pid>/, the scratch homes, the scratch repo
+# Repos/Task_Smoke.<pid> whose slug is task-smoke-<pid>, a second checkout
 # OUTSIDE those homes for the "root not under $HOME" case, and hence every
 # session, container and launchd label derived from them). The traps remove all
 # of it -- on success, on the first failing assertion, and on INT/TERM/HUP/PIPE
 # alike, the last of which an EXIT trap alone does not cover in zsh 5.9.
 # One assertion re-runs this script as a child in --signal-self-test mode; that
-# child owns the token jobsmoke-<its own pid> and cleans up after itself.
+# child owns the token tasksmoke-<its own pid> and cleans up after itself.
 #
 # Real, not simulated: the local tmux binary (on a private server), docker,
-# launchctl for one assertion, and `make -n` for the check-jobs-tests wiring.
+# launchctl for one assertion, and `make -n` for the check-tasks-tests wiring.
 
 emulate -L zsh
 setopt no_nomatch
@@ -44,11 +44,11 @@ setopt no_nomatch
 # --------------------------------------------------------------------------
 
 typeset -g SMOKE_SELF=${0:A}
-typeset -g WT=${${0:A:h}:h:h}            # worktree root: tests/jobs/.. /..
-typeset -g JOBS_ZSH=$WT/.jobs.zsh
-[[ -r $JOBS_ZSH ]] || { print -u2 "smoke: cannot read $JOBS_ZSH"; exit 1 }
+typeset -g WT=${${0:A:h}:h:h}            # worktree root: tests/tasks/.. /..
+typeset -g TASKS_ZSH=$WT/.tasks.zsh
+[[ -r $TASKS_ZSH ]] || { print -u2 "smoke: cannot read $TASKS_ZSH"; exit 1 }
 
-typeset -g TOKEN=jobsmoke-$$
+typeset -g TOKEN=tasksmoke-$$
 typeset -g BASE=${${TMPDIR:-/tmp}%/}/$TOKEN
 mkdir -p -- "$BASE" || exit 1
 BASE=${BASE:A}                            # physical path: git reports physical
@@ -57,15 +57,15 @@ typeset -g HOME_REMOTE=$BASE/home-remote
 typeset -g TMUX_LOCAL=$BASE/tmux-local
 typeset -g TMUX_REMOTE=$BASE/tmux-remote
 typeset -g PATHBIN=$BASE/pathbin          # a PATH without fzf, but with tmux
-typeset -g REPO_REL=Repos/Job_Smoke.$$
+typeset -g REPO_REL=Repos/Task_Smoke.$$
 typeset -g REPO=$HOME_LOCAL/$REPO_REL
 typeset -g REPO_REMOTE=$HOME_REMOTE/$REPO_REL
-typeset -g SLUG=job-smoke-$$              # what _job_slugify makes of the above
+typeset -g SLUG=task-smoke-$$              # what _task_slugify makes of the above
 typeset -g FZF_CAPTURE=$BASE/fzf-input.txt
 typeset -g FZF_ARGV=$BASE/fzf-argv.txt    # the fake fzf's recorded argv
 typeset -g SHADOWBIN=$BASE/shadowbin      # ssh/tailscale as REAL scripts (see below)
 typeset -g OUTSIDE=$BASE/elsewhere/repo   # a checkout that is NOT under $HOME
-typeset -g OUTSIDE_SLUG=repo              # _job_slugify of the above
+typeset -g OUTSIDE_SLUG=repo              # _task_slugify of the above
 typeset -g CTR_ARGV=$BASE/podman-argv.txt # the fake podman's recorded argv
 typeset -g ED_ARGV=$BASE/editor-argv.txt  # the fake $EDITOR's recorded argv
 
@@ -78,7 +78,7 @@ typeset -g ED_ARGV=$BASE/editor-argv.txt  # the fake $EDITOR's recorded argv
 # `kill-server' destroyed seven live Claude sessions. This suite calls
 # `kill-server' twice in its cleanup, so it is exactly the shape of thing that
 # did the damage. Every tmux invocation below therefore goes through
-# tests/jobs/private-tmux, which refuses an over-long socket path instead of
+# tests/tasks/private-tmux, which refuses an over-long socket path instead of
 # letting tmux choose for it.
 #
 # PT_DEFAULT_DIR is captured BEFORE $TMUX_TMPDIR is exported: afterwards the
@@ -196,7 +196,7 @@ export PATH=$WT/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sb
 export SHELL=/bin/sh                      # deterministic pane shell
 typeset -g FULL_PATH=$PATH
 # That PATH includes /opt/homebrew/bin, so whatever the developer happens to
-# have installed there is in scope -- notably glow, which job-note-context
+# have installed there is in scope -- notably glow, which task-note-context
 # pipes its Markdown through when present.  The context block is asserted as
 # plain text, so ask for that the way the code itself documents: NO_COLOR.
 export NO_COLOR=1
@@ -215,8 +215,9 @@ typeset -g NOFZF_PATH=$WT/bin:$PATHBIN:/usr/bin:/bin:/usr/sbin:/sbin:$SYSBIN
 # probe, not a `uname' switch, for the reason _docker_guard exists.
 typeset -g HAVE_LAUNCHD=0
 (( $+commands[launchctl] )) && HAVE_LAUNCHD=1
-unset TMUX TMUX_PANE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE JOB_DOCKER_ARGS
-unset JOB_LAUNCHD_PREFIX JOB_DOCKER_IMAGE
+unset TMUX TMUX_PANE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE TASK_DOCKER_ARGS
+unset TASK_LAUNCHD_PREFIX TASK_DOCKER_IMAGE
+unset JOB_DOCKER_ARGS JOB_LAUNCHD_PREFIX JOB_DOCKER_IMAGE   # the names before 2026-12-06, read as fallbacks
 
 # The remote simulation is switchable between POSIX sh and zsh (question 1).
 typeset -g SMOKE_REMOTE_SH=/bin/sh
@@ -226,20 +227,20 @@ typeset -g SMOKE_PICK=1
 # The launchd label is the ONE artefact of this run that is not per-run.
 #
 # A launchd label is also a row in macOS's Login Items ("Allow in the
-# Background"). With `local.job.job-smoke-<pid>.t1' every `make check-jobs-tests'
-# raised a fresh "job-tee can run in the background" notification and left a
+# Background"). With `local.task.task-smoke-<pid>.t1' every `make check-tasks-tests'
+# raised a fresh "task-tee can run in the background" notification and left a
 # dead entry behind -- measured in stage 15 against
 # /private/var/db/com.apple.backgroundtaskmanagement, which keeps the entry
 # after bootout and after the plist is deleted. So the label is pinned through
-# JOB_LAUNCHD_SLUG and macOS sees one item for this suite, once, for ever.
+# TASK_LAUNCHD_SLUG and macOS sees one item for this suite, once, for ever.
 # Everything else this run creates keeps its per-run token: the scratch trees,
 # the sessions, the containers, the repo slug itself.
 #
 # The cost is that two concurrent smoke runs would share one agent. They would
 # already share the machine's launchd domain; the start-up bootout below turns
 # that from a silent race into a stated one.
-typeset -g JOB_LAUNCHD_SLUG=jobsmoke
-typeset -g LD_LABEL=local.job.$JOB_LAUNCHD_SLUG.t1
+typeset -g TASK_LAUNCHD_SLUG=tasksmoke
+typeset -g LD_LABEL=local.task.$TASK_LAUNCHD_SLUG.t1
 typeset -g LD_PLIST=$HOME_LOCAL/Library/LaunchAgents/$LD_LABEL.plist
 
 # --------------------------------------------------------------------------
@@ -262,7 +263,7 @@ smoke_cleanup() {
   if (( HAVE_LAUNCHD )); then
     launchctl bootout "gui/$(id -u)/$LD_LABEL" >/dev/null 2>&1
     local l
-    for l in "$HOME_LOCAL"/Library/LaunchAgents/local.job.$JOB_LAUNCHD_SLUG.*.plist(N); do
+    for l in "$HOME_LOCAL"/Library/LaunchAgents/local.task.$TASK_LAUNCHD_SLUG.*.plist(N); do
       launchctl bootout "gui/$(id -u)/${${l:t}%.plist}" >/dev/null 2>&1
     done
   fi
@@ -271,7 +272,7 @@ smoke_cleanup() {
   # is a sandwich of fake engines, and the containers to remove are real.
   if [[ -n $REAL_CTR_BIN ]]; then
     local c
-    for c in ${(f)"$("$REAL_CTR_BIN" ps -aq --filter "label=job.repo=$SLUG" 2>/dev/null)"}; do
+    for c in ${(f)"$("$REAL_CTR_BIN" ps -aq --filter "label=task.repo=$SLUG" 2>/dev/null)"}; do
       "$REAL_CTR_BIN" rm -f -- "$c" >/dev/null 2>&1
     done
   fi
@@ -340,8 +341,8 @@ trap 'smoke_on_signal PIPE' PIPE
 # --------------------------------------------------------------------------
 # Signal self-test mode: this script, re-run as its own child
 # --------------------------------------------------------------------------
-# `./tests/jobs/smoke.zsh --signal-self-test READYFILE' builds the same scratch
-# tree under its OWN token (jobsmoke-<childpid>), reports where it is, and then
+# `./tests/tasks/smoke.zsh --signal-self-test READYFILE' builds the same scratch
+# tree under its OWN token (tasksmoke-<childpid>), reports where it is, and then
 # does nothing until it is killed. The parent kills it and checks both halves
 # of the contract: the 128+signal status, and an empty $TMPDIR afterwards.
 # Nothing below this point runs in that mode, so the child starts no tmux
@@ -356,7 +357,7 @@ fi
 # --------------------------------------------------------------------------
 # Guard self-test mode: prove the default-server guard can FAIL
 # --------------------------------------------------------------------------
-# `./tests/jobs/smoke.zsh --guard-self-test' answers the question a guard that
+# `./tests/tasks/smoke.zsh --guard-self-test' answers the question a guard that
 # has only ever passed cannot answer: does it notice? Two throwaway sessions
 # are created on a PRIVATE server, under names shaped like the real ones the
 # user runs, so the comparison is against something that looks like traffic
@@ -421,9 +422,9 @@ waitfor() { local i; for i in {1..20}; do "$@" >/dev/null 2>&1 && return 0; slee
 # The code under test, plus the shadows that stand in for a second machine
 # --------------------------------------------------------------------------
 
-typeset -ga JOB_HOSTS=(fakehost sleepy "${(L)HOST%%.*}" selfnode)
-typeset -g  JOB_HOST=local
-source "$JOBS_ZSH" || { print -u2 "smoke: sourcing $JOBS_ZSH failed"; exit 1 }
+typeset -ga TASK_HOSTS=(fakehost sleepy "${(L)HOST%%.*}" selfnode)
+typeset -g  TASK_HOST=local
+source "$TASKS_ZSH" || { print -u2 "smoke: sourcing $TASKS_ZSH failed"; exit 1 }
 
 # `tailscale status`: self line first, then peers. `sleepy` is offline;
 # `selfnode` is this machine under its tailnet name.
@@ -458,7 +459,7 @@ ssh() {
 # The same two shadows again, as REAL EXECUTABLES this time.
 #
 # Since stage 14 the picker's list is rebuilt by a command fzf runs in a fresh,
-# non-interactive zsh (`zsh -f -c 'source .jobs.zsh; _tmux_pick_lines'`), and a
+# non-interactive zsh (`zsh -f -c 'source .tasks.zsh; _tmux_pick_lines'`), and a
 # child process inherits none of this file's shell functions -- it would reach
 # for the developer's real ssh and the real tailnet. Section 9 has to run that
 # command for real to prove a refresh shows what a fresh invocation shows, so
@@ -491,7 +492,7 @@ printf '%s\n' "100.64.0.3      sleepy                durant@      linux    offli
 TSSHIM
 # The $EDITOR shadow, in the same style as the fzf one: a recorder, not the
 # thing itself. It writes down the argv it was called with and appends one
-# canned line to the file it was given, so `job-note' can be measured without
+# canned line to the file it was given, so `task-note' can be measured without
 # any assertion opening an editor -- let alone blocking until one is closed.
 command cat > "$SHADOWBIN/fake-editor" <<EDSHIM
 #!/bin/sh
@@ -503,7 +504,7 @@ export PATH=$SHADOWBIN:$PATH
 FULL_PATH=$PATH
 
 # No assertion may need a terminal.
-_job_tmux_attach() { print -r -- "attach $1 $2${3:+ $3}" }
+_task_tmux_attach() { print -r -- "attach $1 $2${3:+ $3}" }
 # Records BOTH halves of the call: stdin (the menu fzf was handed) and argv
 # (the bindings and header it was configured with, which is where the refresh
 # key and the poll live).
@@ -513,13 +514,13 @@ fzf() {
 }
 
 # Re-source the file under test and put the shadows back. Sourcing redefines
-# _job_tmux_attach (the only shadow that .jobs.zsh itself owns); `tailscale`,
+# _task_tmux_attach (the only shadow that .tasks.zsh itself owns); `tailscale`,
 # `ssh` and `fzf` are ours alone and survive. Needed wherever an assertion
-# changes something .jobs.zsh reads only at source time -- $HOME/.ssh for the
+# changes something .tasks.zsh reads only at source time -- $HOME/.ssh for the
 # ControlPath options, $PATH for the container CLI.
 smoke_reload() {
-  source "$JOBS_ZSH" || { print -u2 "smoke: re-sourcing $JOBS_ZSH failed"; exit 1 }
-  _job_tmux_attach() { print -r -- "attach $1 $2${3:+ $3}" }
+  source "$TASKS_ZSH" || { print -u2 "smoke: re-sourcing $TASKS_ZSH failed"; exit 1 }
+  _task_tmux_attach() { print -r -- "attach $1 $2${3:+ $3}" }
 }
 
 # (ltmux / rtmux are defined at the top, above smoke_cleanup which uses them.)
@@ -540,7 +541,7 @@ print -r -- "# zsh $ZSH_VERSION, $(ltmux -V), host=$HOST"
 # --------------------------------------------------------------------------
 # Both socket paths, and their lengths, in the output of every run. The number
 # is not decoration: it is the one that was 126 when seven live sessions died.
-# private-tmux enforces the limit on each of its own calls, but .jobs.zsh runs
+# private-tmux enforces the limit on each of its own calls, but .tasks.zsh runs
 # tmux itself from $TMUX_TMPDIR, so the suite asserts the same limit here for
 # the servers it is about to hand to the code under test.
 typeset -g SOCK_LOCAL="$(PRIVATE_TMUX_DIR=$TMUX_LOCAL "$PT" --print-socket)"
@@ -575,7 +576,7 @@ if (( HAVE_LAUNCHD )); then
   # file) points nowhere near the line.
   typeset -g STALE STALE_OUT
   STALE_OUT=$(launchctl list 2>/dev/null \
-    | command awk -v p="local.job.$JOB_LAUNCHD_SLUG." 'NR > 1 && index($3, p) == 1 { print $3 }')
+    | command awk -v p="local.task.$TASK_LAUNCHD_SLUG." 'NR > 1 && index($3, p) == 1 { print $3 }')
   for STALE in ${(f)STALE_OUT}; do
     [[ -n $STALE ]] || continue
     note "a stale agent $STALE was still loaded at start-up; booting it out"
@@ -587,39 +588,39 @@ fi
 # Preconditions (not part of the 13, but every later assertion leans on them)
 # --------------------------------------------------------------------------
 
-eq "pre: job-root is the scratch repo" "$(job-root)" "$REPO"
-eq "pre: _job_rel_root is the path under \$HOME" "$(_job_rel_root)" "$REPO_REL"
-eq "pre: job-tee resolves inside the worktree" "$(_job_tee)" "$WT/bin/job-tee"
+eq "pre: task-root is the scratch repo" "$(task-root)" "$REPO"
+eq "pre: _task_rel_root is the path under \$HOME" "$(_task_rel_root)" "$REPO_REL"
+eq "pre: task-tee resolves inside the worktree" "$(_task_tee)" "$WT/bin/task-tee"
 
 # --------------------------------------------------------------------------
 # 1. Naming
 # --------------------------------------------------------------------------
 
-eq "1a job-repo slugifies Job_Smoke.<pid>" "$(job-repo)" "$SLUG"
-eq "1b job-name is bare <repo> for the default task" "$(job-name)" "$SLUG"
-eq "1c job-name t1 appends the task" "$(job-name t1)" "$SLUG-t1"
-out=$(job-name 'bad name' 2>&1); rc=$?
-eq "1d job-name rejects an invalid task with 64" "$rc" "64"
-has "1d job-name says why" "$out" "task must match"
+eq "1a task-repo slugifies Task_Smoke.<pid>" "$(task-repo)" "$SLUG"
+eq "1b task-name is bare <repo> for the default task" "$(task-name)" "$SLUG"
+eq "1c task-name t1 appends the task" "$(task-name t1)" "$SLUG-t1"
+out=$(task-name 'bad name' 2>&1); rc=$?
+eq "1d task-name rejects an invalid task with 64" "$rc" "64"
+has "1d task-name says why" "$out" "task must match"
 
 # --------------------------------------------------------------------------
-# 2. job-init is idempotent
+# 2. task-init is idempotent
 # --------------------------------------------------------------------------
 
 printf '*.tmp' > "$REPO/.gitignore"         # deliberately no trailing newline
-job-init >/dev/null 2>&1
-eq "2a job-init adds logs/ on its own line" \
+task-init >/dev/null 2>&1
+eq "2a task-init adds logs/ on its own line" \
    "$(printf '%s' "$(cat "$REPO/.gitignore")")" "$(printf '*.tmp\nlogs/')"
-eq "2b job-init created logs/" "$([[ -d $REPO/logs ]] && print yes)" "yes"
+eq "2b task-init created logs/" "$([[ -d $REPO/logs ]] && print yes)" "yes"
 before=$(cksum < "$REPO/.gitignore")
-job-init >/dev/null 2>&1
-eq "2c a second job-init changes nothing" "$(cksum < "$REPO/.gitignore")" "$before"
+task-init >/dev/null 2>&1
+eq "2c a second task-init changes nothing" "$(cksum < "$REPO/.gitignore")" "$before"
 # A file tracked under logs/ makes plain `git check-ignore logs' answer "not
 # ignored" (it consults the index), which once appended logs/ on every run.
 print 'kept on purpose' > "$REPO/logs/README.md"
 git -C "$REPO" add -f logs/README.md
-job-init >/dev/null 2>&1
-eq "2d a tracked file under logs/ does not make job-init append again" \
+task-init >/dev/null 2>&1
+eq "2d a tracked file under logs/ does not make task-init append again" \
    "$(cksum < "$REPO/.gitignore")" "$before"
 git -C "$REPO" rm -q --cached logs/README.md; rm -f "$REPO/logs/README.md"
 
@@ -627,10 +628,10 @@ git -C "$REPO" rm -q --cached logs/README.md; rm -f "$REPO/logs/README.md"
 # 3. Host filtering
 # --------------------------------------------------------------------------
 
-_job_hosts
-eq "3  _job_hosts drops self, own \$HOST and offline peers" \
+_task_hosts
+eq "3  _task_hosts drops self, own \$HOST and offline peers" \
    "${(j: :)reply}" "local fakehost"
-eq "3  ... and answers in \$reply, printing nothing on stdout" "$(_job_hosts)" ""
+eq "3  ... and answers in \$reply, printing nothing on stdout" "$(_task_hosts)" ""
 
 # --------------------------------------------------------------------------
 # N1. A repo root outside $HOME is refused, loudly  (stage 05 assertion 1)
@@ -640,11 +641,11 @@ eq "3  ... and answers in \$reply, printing nothing on stdout" "$(_job_hosts)" "
 # remote cd silently missed. Nothing may be created on a guess.
 
 cd -- "$OUTSIDE" || exit 1
-typeset -g OUTSIDE_ROOT="$(job-root)" OUTSIDE_NAME="$(job-name x)"
-out=$(_job_rel_root 2>/dev/null); rc=$?
-nonzero "N1a _job_rel_root fails for a root outside \$HOME" "$rc" "printed: [$out]"
+typeset -g OUTSIDE_ROOT="$(task-root)" OUTSIDE_NAME="$(task-name x)"
+out=$(_task_rel_root 2>/dev/null); rc=$?
+nonzero "N1a _task_rel_root fails for a root outside \$HOME" "$rc" "printed: [$out]"
 eq "N1a ... and prints nothing on stdout" "$out" ""
-err=$(_job_rel_root 2>&1 >/dev/null)
+err=$(_task_rel_root 2>&1 >/dev/null)
 has "N1a ... its stderr names \$HOME" "$err" "$HOME"
 has "N1a ... and the offending root" "$err" "$OUTSIDE_ROOT"
 
@@ -666,31 +667,31 @@ cd -- "$REPO" || exit 1
 
 command rm -rf -- "$HOME/.ssh"
 smoke_reload
-typeset -g SSHOPTS="${(j: :)_JOB_SSH_OPTS}"
-hasnt "N5a no \$HOME/.ssh: _JOB_SSH_OPTS has no ControlMaster"  "$SSHOPTS" "ControlMaster"
+typeset -g SSHOPTS="${(j: :)_TASK_SSH_OPTS}"
+hasnt "N5a no \$HOME/.ssh: _TASK_SSH_OPTS has no ControlMaster"  "$SSHOPTS" "ControlMaster"
 hasnt "N5a ... no ControlPath"                                  "$SSHOPTS" "ControlPath"
 hasnt "N5a ... no ControlPersist"                               "$SSHOPTS" "ControlPersist"
-eq    "N5a ... and the attach carries none either" "$#_JOB_SSH_CONTROL_OPTS" "0"
+eq    "N5a ... and the attach carries none either" "$#_TASK_SSH_CONTROL_OPTS" "0"
 has   "N5a ... while the rest of the options stay" "$SSHOPTS" "BatchMode=yes"
 
 mkdir -p -- "$HOME/.ssh"
 smoke_reload
-SSHOPTS="${(j: :)_JOB_SSH_OPTS}"
+SSHOPTS="${(j: :)_TASK_SSH_OPTS}"
 has "N5b with \$HOME/.ssh: ControlMaster=auto" "$SSHOPTS" "ControlMaster=auto"
 has "N5b ... ControlPersist=10m"               "$SSHOPTS" "ControlPersist=10m"
 has "N5b ... a ControlPath built on the %C hash" "$SSHOPTS" "ControlPath=$HOME/.ssh/job-cm-%C"
 has "N5b ... and the attach reuses that exact path" \
-    "${(j: :)_JOB_SSH_CONTROL_OPTS}" "ControlPath=$HOME/.ssh/job-cm-%C"
+    "${(j: :)_TASK_SSH_CONTROL_OPTS}" "ControlPath=$HOME/.ssh/job-cm-%C"
 
 # A Unix socket path is capped at 104 bytes. %C is OpenSSH's hash of
 # %l%h%p%r -- a 40-character SHA-1 hex digest -- so the expanded length is
 # (prefix without the two-character "%C") + 40.
 typeset -g TERMUX_HOME=/data/data/com.termux/files/home
 typeset -g CP_TAIL=/.ssh/job-cm-
-typeset -g CP_LEN=$(( ${#_JOB_SSH_CONTROL_PATH} - 2 + 40 ))
+typeset -g CP_LEN=$(( ${#_TASK_SSH_CONTROL_PATH} - 2 + 40 ))
 typeset -g CP_LEN_REAL=$(( ${#REAL_HOME} + ${#CP_TAIL} + 40 ))
 typeset -g CP_LEN_TERMUX=$(( ${#TERMUX_HOME} + ${#CP_TAIL} + 40 ))
-note "Q1 ControlPath template: [$_JOB_SSH_CONTROL_PATH]"
+note "Q1 ControlPath template: [$_TASK_SSH_CONTROL_PATH]"
 note "Q1 expanded length: $CP_LEN B here (scratch \$HOME), $CP_LEN_REAL B under the real \$HOME, $CP_LEN_TERMUX B under Termux's. Cap 104."
 (( CP_LEN < 104 && CP_LEN_REAL < 104 && CP_LEN_TERMUX < 104 )) \
   && ok "N5c every expanded ControlPath fits in 104 bytes" \
@@ -704,20 +705,20 @@ note "Q1 expanded length: $CP_LEN B here (scratch \$HOME), $CP_LEN_REAL B under 
 typeset -g WNAME="it's a 'test'"
 smoke_quoting() {                      # $1 = suffix, uses $SMOKE_REMOTE_SH
   local s=$SLUG-$1
-  _job_tmux fakehost new-session -d -s "$s" -n "$WNAME"
+  _task_tmux fakehost new-session -d -s "$s" -n "$WNAME"
 }
 smoke_quoting q
 rc=$?
-eq "4a _job_tmux fakehost new-session (remote sh) succeeds" "$rc" "0"
+eq "4a _task_tmux fakehost new-session (remote sh) succeeds" "$rc" "0"
 eq "4b window name survives the hop intact (remote sh)" \
-   "$(_job_tmux fakehost list-windows -t "=$SLUG-q" -F '#W')" "$WNAME"
+   "$(_task_tmux fakehost list-windows -t "=$SLUG-q" -F '#W')" "$WNAME"
 
 SMOKE_REMOTE_SH=$SMOKE_ZSH
 smoke_quoting qz
 rc=$?
-eq "4c _job_tmux fakehost new-session (remote zsh) succeeds" "$rc" "0"
+eq "4c _task_tmux fakehost new-session (remote zsh) succeeds" "$rc" "0"
 eq "4d window name survives the hop intact (remote zsh)" \
-   "$(_job_tmux fakehost list-windows -t "=$SLUG-qz" -F '#W')" "$WNAME"
+   "$(_task_tmux fakehost list-windows -t "=$SLUG-qz" -F '#W')" "$WNAME"
 SMOKE_REMOTE_SH=/bin/sh
 rtmux kill-session -t "=$SLUG-qz" >/dev/null 2>&1   # keep later row counts small
 
@@ -741,8 +742,8 @@ has "5c ... and says so" "$out" "refusing to start a second copy"
 _t1_dead() { ltmux display-message -p -t "=$SLUG-t1:t1" '#{pane_dead}' 2>/dev/null | grep -qx 1 }
 waitfor _t1_dead || fail "5d the t1 pane never died" "$(tmux-status t1 2>&1)"
 has "5d tmux-status t1 shows the exit status" "$(tmux-status t1 2>&1)" "exited 2"
-has "5e the log carries job-tee's exit footer" \
-    "$(cat "$REPO/logs/t1.latest.log")" "== job-tee exit   2"
+has "5e the log carries task-tee's exit footer" \
+    "$(cat "$REPO/logs/t1.latest.log")" "== task-tee exit   2"
 has "5e the log carries the command output" "$(cat "$REPO/logs/t1.latest.log")" "hi"
 
 sleep 1                                  # so the second log gets its own stamp
@@ -751,7 +752,7 @@ eq "5f re-running a finished task respawns its window" "$rc" "0"
 _t1_dead0() { ltmux display-message -p -t "=$SLUG-t1:t1" '#{pane_dead_status}' 2>/dev/null | grep -qx 0 }
 waitfor _t1_dead0 || fail "5f the respawned t1 pane did not exit 0" "$(tmux-status t1 2>&1)"
 has "5f tmux-status t1 now shows exited 0" "$(tmux-status t1 2>&1)" "exited 0"
-eq "5g job-logs t1 -l lists both runs" "$(job-logs t1 -l 2>/dev/null | wc -l | tr -d ' ')" "2"
+eq "5g task-logs t1 -l lists both runs" "$(task-logs t1 -l 2>/dev/null | wc -l | tr -d ' ')" "2"
 
 # --------------------------------------------------------------------------
 # 6. One namespace -- create
@@ -806,13 +807,13 @@ has "7d the log landed in the remote checkout" \
 eq "7d ... and not in the local one" "$([[ -e $REPO/logs/claude.latest.log ]] && print yes)" ""
 _rclaude_dead() { rtmux display-message -p -t "=$SLUG-claude:claude" '#{pane_dead}' 2>/dev/null | grep -qx 1 }
 waitfor _rclaude_dead || fail "7d the remote claude pane never exited" ""
-note "Q2 remote job window #{pane_current_path} after exit (dead pane): [$(rtmux display-message -p -t "=$SLUG-claude:claude" '#{pane_current_path}')]"
-# Same window again, this time with a job that lives long enough to be sampled
+note "Q2 remote task window #{pane_current_path} after exit (dead pane): [$(rtmux display-message -p -t "=$SLUG-claude:claude" '#{pane_current_path}')]"
+# Same window again, this time with a task that lives long enough to be sampled
 # while its pane is alive -- the other half of question 2.
 tmux-run claude -- sh -c 'sleep 4' >/dev/null 2>&1
 _rclaude_alive() { [[ $(rtmux display-message -p -t "=$SLUG-claude:claude" '#{pane_dead}' 2>/dev/null) == 0 ]] }
 if waitfor _rclaude_alive; then
-  note "Q2 remote job window #{pane_current_path} while running: [$(rtmux display-message -p -t "=$SLUG-claude:claude" '#{pane_current_path}')]"
+  note "Q2 remote task window #{pane_current_path} while running: [$(rtmux display-message -p -t "=$SLUG-claude:claude" '#{pane_current_path}')]"
 else
   note "Q2 could not sample a live remote pane"
 fi
@@ -971,38 +972,38 @@ _tmux_rename_check media-announce-voice audio /x/media-announce 2>/dev/null; eq 
 _tmux_rename_check media-announce-voice media-announcex /x/media-announce 2>/dev/null; eq "9j ... even when only the dash is missing" "$?" "1"
 _tmux_rename_check media-announce-voice "media-announce-a b" /x/media-announce 2>/dev/null; eq "9j ... and one with characters tmux-pick cannot carry" "$?" "1"
 _tmux_rename_check handnamed anything /x/media-announce 2>/dev/null; eq "9j ... but cannot enforce on a hand-named session" "$?" "0"
-haslit "9j job-help lists the rename topic"          "$(job-help)" "rename"
+haslit "9j task-help lists the rename topic"          "$(task-help)" "rename"
 # The rename prompt offers the prefixed name instead of refusing, and asks again after a no.
-# tmux, job-rename and the follow-up are stubbed in a subshell: nothing real is
-# renamed. The picker hands job-rename the session and the TASK half of the new
-# name (job-rename itself is measured in claude-smoke.zsh, section 14).
+# tmux, task-rename and the follow-up are stubbed in a subshell: nothing real is
+# renamed. The picker hands task-rename the session and the NAME half of the new
+# name (task-rename itself is measured in claude-smoke.zsh, section 14).
 _rename_run() ( tmux() { print -r -- "tmux $*"; }; _tmux_rename_follow() { :; }
-  job-rename() { print -r -- "job-rename $*"; }
+  task-rename() { print -r -- "task-rename $*"; }
   _tmux_pick_row() { typeset -g _tmux_pick_host=local _tmux_pick_name=media-announce-voice _tmux_pick_task=voice; }
   _tmux_pick_rename "local|media-announce-voice" /x/media-announce <<< "$1" 2>&1 )
-haslit "9k a bare name is offered with the prefix"   "$(_rename_run $'audio\n\n')" "job-rename media-announce-voice audio"
-haslit "9k ... a no asks for another name"           "$(_rename_run $'audio\nn\nmedia-announce-sing\n')" "job-rename media-announce-voice sing"
-hasntlit "9k ... and a cancel renames nothing"       "$(_rename_run $'\n')" "job-rename "
-hasntlit "9k ... the picker no longer renames the session behind job-rename's back" "$(_rename_run $'audio\n\n')" "rename-session"
+haslit "9k a bare name is offered with the prefix"   "$(_rename_run $'audio\n\n')" "task-rename media-announce-voice audio"
+haslit "9k ... a no asks for another name"           "$(_rename_run $'audio\nn\nmedia-announce-sing\n')" "task-rename media-announce-voice sing"
+hasntlit "9k ... and a cancel renames nothing"       "$(_rename_run $'\n')" "task-rename "
+hasntlit "9k ... the picker no longer renames the session behind task-rename's back" "$(_rename_run $'audio\n\n')" "rename-session"
 # A hand-named session has no task: it keeps the plain tmux rename.
 _rename_run_hand() ( tmux() { print -r -- "tmux $*"; }; _tmux_rename_follow() { :; }
-  job-rename() { print -r -- "job-rename $*"; }
+  task-rename() { print -r -- "task-rename $*"; }
   _tmux_pick_row() { typeset -g _tmux_pick_host=local _tmux_pick_name=handnamed _tmux_pick_task=handnamed; }
   _tmux_pick_rename "local|handnamed" /x/media-announce <<< "$1" 2>&1 )
 haslit "9k ... a hand-named session is renamed by tmux alone" "$(_rename_run_hand $'other\n')" "tmux rename-session -t =handnamed other"
-hasntlit "9k ... and job-rename is not asked"         "$(_rename_run_hand $'other\n')" "job-rename "
+hasntlit "9k ... and task-rename is not asked"         "$(_rename_run_hand $'other\n')" "task-rename "
 haslit "9i ... and carries an updated stamp"         "$PICK_ARGV" "updated "
 haslit "9i ... the cursor survives a reload by key, not by index" "$PICK_ARGV" "--id-nth"
 
-# JOB_PICK_POLL is assigned, not passed as a one-shot prefix: zsh does not
+# TASK_PICK_POLL is assigned, not passed as a one-shot prefix: zsh does not
 # restore a prefix assignment made to a FUNCTION call, so the "restore" has to
 # be written out anyway -- and then it may as well be visible.
 command rm -f -- "$FZF_ARGV"
-JOB_PICK_POLL=0
+TASK_PICK_POLL=0
 tmux-pick >/dev/null 2>&1
-hasntlit "9j JOB_PICK_POLL=0 leaves no timer binding" "$(command cat "$FZF_ARGV")" "every("
+hasntlit "9j TASK_PICK_POLL=0 leaves no timer binding" "$(command cat "$FZF_ARGV")" "every("
 haslit   "9j ... but ctrl-l is still bound"           "$(command cat "$FZF_ARGV")" "ctrl-l:reload("
-JOB_PICK_POLL=120
+TASK_PICK_POLL=120
 command rm -f -- "$FZF_ARGV"
 tmux-pick --poll 0 >/dev/null 2>&1
 hasntlit "9j --poll 0 likewise"                       "$(command cat "$FZF_ARGV")" "every("
@@ -1015,7 +1016,7 @@ eq     "9j --poll wants whole seconds" "$rc" "64"
 haslit "9j ... and says so"            "$out" "whole seconds"
 
 # --- item 2: the reload command reproduces the list -------------------------
-# _job_ago renders "Ns ago", so two identical listings taken either side of a
+# _task_ago renders "Ns ago", so two identical listings taken either side of a
 # clock tick differ by a second and nothing else. The reload is therefore run
 # BETWEEN two _tmux_pick_lines calls and the comparison only counts when those
 # two agree: then no second boundary was crossed, and any difference left is a
@@ -1034,23 +1035,23 @@ smoke_pick_pair() {                       # smoke_pick_pair CMD [--all]
 }
 
 # The scalars tmux-pick exports for the duration of its call (the third,
-# JOB_CONTAINER_CLI, no picker code path reads). A `local -x' cannot be
+# TASK_CONTAINER_CLI, no picker code path reads). A `local -x' cannot be
 # observed from outside the call, so the test sets the same ones itself -- and
 # then shows below that they are load-bearing.
-export JOB_HOSTS_EXPORT="${(j: :)JOB_HOSTS}" JOB_HOST="$JOB_HOST"
+export TASK_HOSTS_EXPORT="${(j: :)TASK_HOSTS}" TASK_HOST="$TASK_HOST"
 
 command rm -f -- "$FZF_ARGV"
 tmux-pick >/dev/null 2>&1
 typeset -g RELOAD_PICK="$(smoke_reload_cmd ctrl-l)"
 eqlit "9k the reload command is a fresh zsh with no rc files" \
-      "${RELOAD_PICK%% -c *}" "'$_JOB_ZSH_BIN' -f"
+      "${RELOAD_PICK%% -c *}" "'$_TASK_ZSH_BIN' -f"
 haslit "9k ... re-sourcing this worktree's copy, not ~/dot_files" \
-       "$RELOAD_PICK" "'${JOBS_ZSH:A}'"
+       "$RELOAD_PICK" "'${TASKS_ZSH:A}'"
 smoke_pick_pair "$RELOAD_PICK" \
   || fail "9k the clock ticked on all 20 tries" "$RELOAD_PICK"
 eqlit "9k the reload reproduces tmux-pick's list byte for byte" "$RL_OUT" "$PK_OUT"
-hasntlit "9k ... and JOB_HOSTS_EXPORT is what carries the hosts: emptied, the remote's rows go" \
-         "$(JOB_HOSTS_EXPORT= "$SMOKE_ZSH" -c "$RELOAD_PICK")" "fakehost|"
+hasntlit "9k ... and TASK_HOSTS_EXPORT is what carries the hosts: emptied, the remote's rows go" \
+         "$(TASK_HOSTS_EXPORT= "$SMOKE_ZSH" -c "$RELOAD_PICK")" "fakehost|"
 
 command rm -f -- "$FZF_ARGV"
 tmux-dash >/dev/null 2>&1
@@ -1068,7 +1069,7 @@ haslit "9m a session started after fzf opened shows up in the reload" \
        "$RL_OUT" "fakehost|$SLUG-late"$'\t'
 eqlit  "9m ... and the reloaded list still matches a fresh one exactly" "$RL_OUT" "$PK_OUT"
 rtmux kill-session -t "=$SLUG-late" >/dev/null 2>&1
-unset JOB_HOSTS_EXPORT
+unset TASK_HOSTS_EXPORT
 
 # --- item 5: how a chosen row is attached is unchanged ----------------------
 _tmux_repo_rows; rows=("${reply[@]}")
@@ -1130,8 +1131,8 @@ eq "15pre the task of a bare-repo session is main" "$(_tmux_row_task "$ROW_MAIN"
 eq "15pre ... and of <repo>-<task> it is the task" "$(_tmux_row_task "$ROW_LONG")" "jobs"
 
 _tmux_label_widths --all "$ROW_SHORT" "$ROW_LONG" "$ROW_MAIN"
-eq "15a --all sizes the repo column to the longest slug"  "$_JOB_W_REPO" "21"
-eq "15a ... and the session column to the longest task"   "$_JOB_W_SESS" "4"
+eq "15a --all sizes the repo column to the longest slug"  "$_TASK_W_REPO" "21"
+eq "15a ... and the session column to the longest task"   "$_TASK_W_SESS" "4"
 typeset -g LBL_SHORT="$(_tmux_label "$ROW_SHORT" 1)"
 typeset -g LBL_LONG="$(_tmux_label "$ROW_LONG" 1)"
 typeset -g LBL_MAIN="$(_tmux_label "$ROW_MAIN" 1)"
@@ -1150,7 +1151,7 @@ eq "15d no --all label exceeds 80 columns" \
 # Without --all there is no repo column and the session column carries the
 # whole name: tmux-ls and tmux-pick are unchanged apart from their width.
 _tmux_label_widths "$ROW_SHORT" "$ROW_LONG"
-eq "15e without --all the session column fits the longest NAME" "$_JOB_W_SESS" "26"
+eq "15e without --all the session column fits the longest NAME" "$_TASK_W_SESS" "26"
 typeset -g LBL_PLAIN="$(_tmux_label "$ROW_LONG")"
 haslit "15e ... and the name is what is printed"   "$LBL_PLAIN" "guix-platform-install-jobs"
 hasntlit "15e ... with no repo column in front of it" "$LBL_PLAIN" "guix-platform-install guix"
@@ -1162,7 +1163,7 @@ eq "15e ... still inside 80 columns" "$(( ${#LBL_PLAIN} <= 80 ))" "1"
 typeset -g ROW_HUGE="local|$(printf 'z%.0s' {1..60})-$(printf 'q%.0s' {1..30})|1|0|$ROW_AGO|$BASE/$(printf 'z%.0s' {1..60})"
 _tmux_label_widths --all "$ROW_HUGE"
 eq "15f the two columns together stay inside the 80-column budget" \
-   "$(( _JOB_W_REPO + _JOB_W_SESS <= 45 ))" "1"
+   "$(( _TASK_W_REPO + _TASK_W_SESS <= 45 ))" "1"
 haslit "15f ... and the over-long value is still printed in full, not cut" \
        "$(_tmux_label "$ROW_HUGE" 1)" "$(printf 'q%.0s' {1..30})"
 
@@ -1194,33 +1195,33 @@ haslit "15g ... and FAILs on a deliberate mismatch" \
 # Placed here, while there are live sessions on BOTH servers, because the half
 # of this that is easy to get wrong is the remote half: notes and recaps live
 # beside the logs, and the logs are in the checkout on the host that runs the
-# job -- so every one of these reads has to survive an ssh hop.
+# task -- so every one of these reads has to survive an ssh hop.
 
-# --- item 1: job-recap ------------------------------------------------------
+# --- item 1: task-recap ------------------------------------------------------
 typeset -g RC_T1=$REPO/logs/t1.recap.md
 command rm -f -- "$RC_T1"
-out=$(job-recap t1 --writer gemini <<< 'the first body'); rc=$?
-eq "16a job-recap exits 0" "$rc" "0"
+out=$(task-recap t1 --writer gemini <<< 'the first body'); rc=$?
+eq "16a task-recap exits 0" "$rc" "0"
 eq "16a ... and prints the path it wrote" "$out" "$RC_T1"
 typeset -g RC_HEAD="$(command sed -n 1p "$RC_T1")"
 eq "16a its first line is '# recap <ISO-8601 stamp> <writer>'" \
    "$([[ $RC_HEAD =~ '^# recap [0-9T:+-]+ gemini$' ]] && print yes)" "yes"
 eq "16a ... and its second is the body from stdin" \
    "$(command sed -n 2p "$RC_T1")" "the first body"
-job-recap t1 --writer gemini <<< 'the second body' >/dev/null
+task-recap t1 --writer gemini <<< 'the second body' >/dev/null
 eq "16a a second recap REPLACES the file rather than appending to it" \
    "$(command wc -l < "$RC_T1" | command tr -d ' ')" "2"
 eq "16a ... and the body is the new one" "$(command sed -n 2p "$RC_T1")" "the second body"
-# $JOB_TASK is what a session created by this file now carries (16d below), so
+# $TASK_NAME is what a session created by this file now carries (16d below), so
 # a skill running inside one need not be told the session's own name.
-JOB_TASK=t2 job-recap <<< 'the t2 body' >/dev/null
-unset JOB_TASK      # zsh does not restore a prefix assignment made to a FUNCTION
-eq "16a JOB_TASK names the task when none is given" \
+TASK_NAME=t2 task-recap <<< 'the t2 body' >/dev/null
+unset TASK_NAME      # zsh does not restore a prefix assignment made to a FUNCTION
+eq "16a TASK_NAME names the task when none is given" \
    "$(command sed -n 2p "$REPO/logs/t2.recap.md")" "the t2 body"
 has "16a ... and the writer defaults to claude" \
     "$(command sed -n 1p "$REPO/logs/t2.recap.md")" "claude"
 
-# --- item 3: job-note-context, in a scratch repo of its own -----------------
+# --- item 3: task-note-context, in a scratch repo of its own -----------------
 typeset -g CTX=$BASE/ctxrepo
 mkdir -p -- "$CTX/docs/stages" "$CTX/logs" || exit 1
 command cat > "$CTX/docs/stages/stage-03-PROMPT.md" <<'STAGE3'
@@ -1235,7 +1236,7 @@ The paragraph under Motivation is the one the context block shows.
 A second paragraph, which it must not.
 STAGE3
 cd -- "$CTX" || exit 1
-out=$(job-note-context stage-03 2>/dev/null)
+out=$(task-note-context stage-03 2>/dev/null)
 haslit "16b the context names the stage prompt's title" "$out" "stage: Stage 3 — the title line"
 haslit "16b ... and its first Motivation paragraph" \
        "$out" "The paragraph under Motivation is the one the context block shows."
@@ -1245,21 +1246,29 @@ haslit "16b ... and says the report is absent" "$out" "report: absent"
 haslit "16b a task with no notes says how to start some" "$out" "(none — ctrl-e to start one)"
 : > "$CTX/docs/stages/stage-03-REPORT.md"
 haslit "16b ... and present once the report file is there" \
-       "$(job-note-context stage-03 2>/dev/null)" "report: present"
+       "$(task-note-context stage-03 2>/dev/null)" "report: present"
 
 # The per-repo override: how a repo whose unit of work is not a numbered stage
 # says what a task is about.
+mkdir -p -- "$CTX/.tasks"
+print -r -- '#!/bin/sh'                >  "$CTX/.tasks/note-context"
+print -r -- 'printf "GOAL: %s\n" "$1"' >> "$CTX/.tasks/note-context"
+chmod +x "$CTX/.tasks/note-context"    # BSD chmod has no `--'
+out=$(task-note-context stage-03 2>/dev/null)
+haslit "16b an executable .tasks/note-context replaces the stage block" "$out" "GOAL: stage-03"
+hasntlit "16b ... and the stage prompt is then not read at all" "$out" "Stage 3 — the title line"
+command rm -rf -- "$CTX/.tasks"
+# The same hook under its name before 2026-12-06, which a repo may still have.
 mkdir -p -- "$CTX/.jobs"
 print -r -- '#!/bin/sh'                >  "$CTX/.jobs/note-context"
-print -r -- 'printf "GOAL: %s\n" "$1"' >> "$CTX/.jobs/note-context"
-chmod +x "$CTX/.jobs/note-context"     # BSD chmod has no `--'
-out=$(job-note-context stage-03 2>/dev/null)
-haslit "16b an executable .jobs/note-context replaces the stage block" "$out" "GOAL: stage-03"
-hasntlit "16b ... and the stage prompt is then not read at all" "$out" "Stage 3 — the title line"
+print -r -- 'printf "OLDGOAL: %s\n" "$1"' >> "$CTX/.jobs/note-context"
+chmod +x "$CTX/.jobs/note-context"
+out=$(task-note-context stage-03 2>/dev/null)
+haslit "16b an old .jobs/note-context is still run" "$out" "OLDGOAL: stage-03"
 command rm -rf -- "$CTX/.jobs"
 
-job-recap stage-03 --writer gemini <<< 'the recap body' >/dev/null
-out=$(job-note-context stage-03 2>/dev/null)
+task-recap stage-03 --writer gemini <<< 'the recap body' >/dev/null
+out=$(task-note-context stage-03 2>/dev/null)
 eq "16b the recap's header comes back as an age and a writer" \
    "$(print -r -- "$out" | command grep -c '^recap · [0-9][0-9]*[smhd] ago · gemini$')" "1"
 haslit "16b ... with the body under it" "$out" "the recap body"
@@ -1267,7 +1276,7 @@ haslit "16b ... with the body under it" "$out" "the recap body"
 print -r -- '> waiting on review'      >  "$CTX/logs/stage-03.notes.md"
 print -r -- 'and the detail under it'  >> "$CTX/logs/stage-03.notes.md"
 haslit "16b the notes are printed verbatim after the Notes heading" \
-       "$(job-note-context stage-03 2>/dev/null)" \
+       "$(task-note-context stage-03 2>/dev/null)" \
        "### Notes"$'\n'"> waiting on review"$'\n'"and the detail under it"
 
 # Whitespace after a heading or status marker is not the user's text: one
@@ -1278,7 +1287,7 @@ print -r -- '```'                     >> "$CTX/logs/stage-03.notes.md"
 print -r -- '#   a shell comment'     >> "$CTX/logs/stage-03.notes.md"
 print -r -- '```'                     >> "$CTX/logs/stage-03.notes.md"
 print -r -- '#'                       >> "$CTX/logs/stage-03.notes.md"
-out=$(job-note-context stage-03 2>/dev/null)
+out=$(task-note-context stage-03 2>/dev/null)
 haslit "16b a heading keeps one space after its #"     "$out" $'\n''# the headline'$'\n'
 haslit "16b ... a status line one space after its >"   "$out" $'\n''> tabbed status'$'\n'
 haslit "16b ... a fenced line keeps its own spacing"   "$out" '#   a shell comment'
@@ -1288,19 +1297,19 @@ hasntlit "16b ... and the extra spaces are gone"       "$out" '#   the headline'
 # the prefix puts the far host's user-profile bins (glow, the editor) first.
 typeset -g RP_HOME=$BASE/remote-home
 mkdir -p -- "$RP_HOME/.guix-home/profile/bin" "$RP_HOME/.local/bin"
-out=$(HOME=$RP_HOME PATH=/usr/bin:/bin command zsh -f -c "${_JOB_REMOTE_PATH_SH}print -r -- \$PATH")
+out=$(HOME=$RP_HOME PATH=/usr/bin:/bin command zsh -f -c "${_TASK_REMOTE_PATH_SH}print -r -- \$PATH")
 eq "16b the remote shell puts ~/.local/bin first" "${out%%:*}" "$RP_HOME/.local/bin"
 haslit "16b ... then the Guix Home profile" "$out" "$RP_HOME/.local/bin:$RP_HOME/.guix-home/profile/bin:"
 hasntlit "16b ... and skips profiles that are not there" "$out" "$RP_HOME/.guix-profile/bin"
 haslit "16b ... keeping the transport's PATH after them" "$out" ":/usr/bin:/bin"
 
-# --- item 4: job-note, through the recorded $EDITOR -------------------------
+# --- item 4: task-note, through the recorded $EDITOR -------------------------
 typeset -g CTX_NOTES=$CTX/logs/n1.notes.md
 command rm -f -- "$ED_ARGV"
 EDITOR=$SHADOWBIN/fake-editor
 VISUAL=
-job-note n1; rc=$?
-eq "16c job-note exits with the editor's own status" "$rc" "0"
+task-note n1; rc=$?
+eq "16c task-note exits with the editor's own status" "$rc" "0"
 eq "16c ... having created the notes file" "$([[ -f $CTX_NOTES ]] && print yes)" "yes"
 typeset -g CTX_NOTES_TXT="$(command cat "$CTX_NOTES")"
 # The template is a bare heading to fill in (c5df622 dropped the old hint text).
@@ -1309,40 +1318,43 @@ haslit "16c ... and the canned line the shim wrote"    "$CTX_NOTES_TXT" "> edite
 eq "16c ... and the shim's argv ends in that path" \
    "$(command tail -n 1 "$ED_ARGV")" "$CTX_NOTES"
 EDITOR=false
-job-note n1; rc=$?
+task-note n1; rc=$?
 nonzero "16c an editor that fails is reported as a failure" "$rc"
 EDITOR=$SHADOWBIN/fake-editor
 cd -- "$REPO" || exit 1
 
-# --- item 5: JOB_TASK / JOB_REPO in the session environment -----------------
+# --- item 5: TASK_NAME / TASK_REPO in the session environment -----------------
 tmux-new e1 >/dev/null 2>&1
-eq "16d a session created by tmux-new carries JOB_TASK" \
-   "$(ltmux show-environment -t "=$SLUG-e1" JOB_TASK 2>/dev/null)" "JOB_TASK=e1"
-eq "16d ... and JOB_REPO beside it" \
-   "$(ltmux show-environment -t "=$SLUG-e1" JOB_REPO 2>/dev/null)" "JOB_REPO=$SLUG"
+eq "16d a session created by tmux-new carries TASK_NAME" \
+   "$(ltmux show-environment -t "=$SLUG-e1" TASK_NAME 2>/dev/null)" "TASK_NAME=e1"
+eq "16d ... and TASK_REPO beside it" \
+   "$(ltmux show-environment -t "=$SLUG-e1" TASK_REPO 2>/dev/null)" "TASK_REPO=$SLUG"
 tmux-run e2 -- true >/dev/null 2>&1
 eq "16d one created by tmux-run carries it too" \
-   "$(ltmux show-environment -t "=$SLUG-e2" JOB_TASK 2>/dev/null)" "JOB_TASK=e2"
+   "$(ltmux show-environment -t "=$SLUG-e2" TASK_NAME 2>/dev/null)" "TASK_NAME=e2"
 tmux-new e3 --on fakehost >/dev/null 2>&1
 eq "16d ... and so does one created over the ssh hop" \
-   "$(rtmux show-environment -t "=$SLUG-e3" JOB_TASK 2>/dev/null)" "JOB_TASK=e3"
+   "$(rtmux show-environment -t "=$SLUG-e3" TASK_NAME 2>/dev/null)" "TASK_NAME=e3"
 eq "16d ... with its repo slug" \
-   "$(rtmux show-environment -t "=$SLUG-e3" JOB_REPO 2>/dev/null)" "JOB_REPO=$SLUG"
-# The session environment is not the point; the job's own process seeing it is.
-tmux-run e4 -- sh -c 'printf "JT=%s JR=%s\n" "$JOB_TASK" "$JOB_REPO"' >/dev/null 2>&1
+   "$(rtmux show-environment -t "=$SLUG-e3" TASK_REPO 2>/dev/null)" "TASK_REPO=$SLUG"
+# The session environment is not the point; the task's own process seeing it is.
+tmux-run e4 -- sh -c 'printf "JT=%s JR=%s\n" "$TASK_NAME" "$TASK_REPO"' >/dev/null 2>&1
 _e4_log() { [[ -s $REPO/logs/e4.latest.log ]] }
-waitfor _e4_log || fail "16d the e4 job produced no log" "$(tmux-status e4 2>&1)"
-haslit "16d and the job's own process reads both out of its environment" \
+waitfor _e4_log || fail "16d the e4 task produced no log" "$(tmux-status e4 2>&1)"
+haslit "16d and the task's own process reads both out of its environment" \
        "$(command cat "$REPO/logs/e4.latest.log")" "JT=e4 JR=$SLUG"
-note "Q2 tmux here is [$(ltmux -V)]; _job_tmux_env_ok local says $(_job_tmux_env_ok local && print yes || print no)"
+note "Q2 tmux here is [$(ltmux -V)]; _task_tmux_env_ok local says $(_task_tmux_env_ok local && print yes || print no)"
 
 # --- item 6: what the picker hands fzf --------------------------------------
 # The remote side needs the dotfiles where the preview assumes they are. That
 # is the host layer's standing premise -- the same checkout at the same path
-# under $HOME -- applied to ~/dot_files/.jobs.zsh, so it is set up here rather
-# than worked around.
+# under $HOME -- applied to ~/dot_files/.tasks.zsh, so it is set up here rather
+# than worked around. The remote snippets source ~/dot_files/.jobs.zsh, the
+# name a checkout from before the 2026-12-06 rename also has; here it is the
+# one-line stub, which finds .tasks.zsh beside the file it links to.
 mkdir -p -- "$HOME_REMOTE/dot_files" || exit 1
-ln -sfn -- "$JOBS_ZSH" "$HOME_REMOTE/dot_files/.jobs.zsh"
+ln -sfn -- "$TASKS_ZSH" "$HOME_REMOTE/dot_files/.tasks.zsh"
+ln -sfn -- "${TASKS_ZSH:h}/.jobs.zsh" "$HOME_REMOTE/dot_files/.jobs.zsh"
 
 # The value word that follows an option in the recorded argv (one word a line).
 smoke_fzf_opt() { command awk -v o="$1" 'p { print; exit } $0 == o { p = 1 }' "$FZF_ARGV" }
@@ -1384,45 +1396,45 @@ command rm -f -- "$FZF_ARGV"
 tmux-pick >/dev/null 2>&1
 typeset -g PV_CMD="$(smoke_fzf_opt --preview)"
 eqlit "16e the preview command is a fresh zsh with no rc files" \
-      "${PV_CMD%% -c *}" "'$_JOB_ZSH_BIN' -f"
+      "${PV_CMD%% -c *}" "'$_TASK_ZSH_BIN' -f"
 haslit "16e ... re-sourcing this worktree's copy, not ~/dot_files" \
-       "$PV_CMD" "'${JOBS_ZSH:A}'"
+       "$PV_CMD" "'${TASKS_ZSH:A}'"
 haslit "16e ... and taking the row's key and its hidden session path" \
        "$PV_CMD" "{1} {3}"
 
 # The scalars tmux-pick exports for the duration of its call cannot be seen
-# from outside it, so the test sets the same ones. JOB_LAUNCHD_SLUG is this
+# from outside it, so the test sets the same ones. TASK_LAUNCHD_SLUG is this
 # suite's own (it pins the launchd label); exported so that the child shell
 # names the same agent the parent does, and unexported again afterwards.
-export JOB_HOSTS_EXPORT="${(j: :)JOB_HOSTS}" JOB_HOST="$JOB_HOST"
-export JOB_LAUNCHD_SLUG
+export TASK_HOSTS_EXPORT="${(j: :)TASK_HOSTS}" TASK_HOST="$TASK_HOST"
+export TASK_LAUNCHD_SLUG
 
-# job-note-context renders "Ns ago", so two identical blocks taken either side
+# task-note-context renders "Ns ago", so two identical blocks taken either side
 # of a clock tick differ by a second and nothing else -- the same trick 9k uses
 # for the reload: run the command BETWEEN two references and only believe the
 # comparison when those two agree.
 typeset -g CTX_RUN= CTX_WANT=
-smoke_ctx_pair() {                        # smoke_ctx_pair CMD DIR TASK
+smoke_ctx_pair() {                        # smoke_ctx_pair CMD DIR NAME
   local i before after
   for i in {1..20}; do
-    before=$(cd -- "$2" && job-note-context "$3" 2>/dev/null)
+    before=$(cd -- "$2" && task-note-context "$3" 2>/dev/null)
     CTX_RUN=$("$SMOKE_ZSH" -c "$1" 2>/dev/null)
-    after=$(cd -- "$2" && job-note-context "$3" 2>/dev/null)
+    after=$(cd -- "$2" && task-note-context "$3" 2>/dev/null)
     [[ $before == "$after" ]] && { CTX_WANT=$before; return 0 }
   done
   return 1
 }
 smoke_ctx_pair "$(smoke_fzf_subst "$PV_CMD" "local|$SLUG-t1" "$REPO")" "$REPO" t1 \
   || fail "16e the clock ticked on all 20 tries" "$PV_CMD"
-eqlit "16e the preview prints exactly what job-note-context prints for that row" \
+eqlit "16e the preview prints exactly what task-note-context prints for that row" \
       "$CTX_RUN" "$CTX_WANT"
 haslit "16e ... and what it printed really is the context block" "$CTX_RUN" "### Notes"
 
 # The remote row: same preview command, answered on the other host.
 # Short on purpose: these two statuses are asserted in a REAL row further
 # down, where the 80-column budget is mostly spent on a per-run session name
-# like job-smoke-<pid>-nohome, and a long one would arrive truncated.
-_job_sh fakehost "mkdir -p ${(qq)REPO_REMOTE}/logs && printf '%s\n' '> a remote note' > ${(qq)REPO_REMOTE}/logs/claude.notes.md"
+# like task-smoke-<pid>-nohome, and a long one would arrive truncated.
+_task_sh fakehost "mkdir -p ${(qq)REPO_REMOTE}/logs && printf '%s\n' '> a remote note' > ${(qq)REPO_REMOTE}/logs/claude.notes.md"
 typeset -g RPV_OUT
 RPV_OUT=$("$SMOKE_ZSH" -c "$(smoke_fzf_subst "$PV_CMD" "fakehost|$SLUG-claude" "$REPO_REMOTE")" 2>/dev/null)
 haslit "16e a remote row's preview is answered in the remote checkout" \
@@ -1477,7 +1489,7 @@ haslit "16f ... with the session name still in front of it" "$SLBL" "abc-s1"
 # A template that shipped a live status would have every freshly created note
 # claim something its owner never wrote, so the template's `> ' line is empty
 # and the first NON-empty one is what counts.
-_job_notes_template s1 > "$BASE/abc/logs/s1.notes.md"
+_task_notes_template s1 > "$BASE/abc/logs/s1.notes.md"
 _tmux_row_statuses "$SROW"
 eq "16f a freshly created notes file claims no status at all" "$reply[1]" ""
 print -r -- '> now it says something' >> "$BASE/abc/logs/s1.notes.md"
@@ -1539,9 +1551,9 @@ haslit "16g ... on a notes file"     "$(command cat "$ED_ARGV")" ".notes.md"
 
 # Put the picker's world back: no notes, no recaps, no exported scalars.
 command rm -f -- "$REPO/logs/t1.notes.md" "$REPO/logs/t1.recap.md"
-_job_sh fakehost "rm -f ${(qq)REPO_REMOTE}/logs/claude.notes.md"
-unset JOB_HOSTS_EXPORT
-typeset +x JOB_LAUNCHD_SLUG
+_task_sh fakehost "rm -f ${(qq)REPO_REMOTE}/logs/claude.notes.md"
+unset TASK_HOSTS_EXPORT
+typeset +x TASK_LAUNCHD_SLUG
 
 # --------------------------------------------------------------------------
 # 10. Stop and rm across hosts
@@ -1568,7 +1580,7 @@ eq "10c tmux-ls prints nothing" "$(tmux-ls 2>/dev/null)" ""
 # The label is stable across runs and the program has a per-task NAME -- the
 # two things stage 15 changed about launchd agents, and both of them are about
 # what macOS shows the user rather than about what runs.
-typeset -g LD_SUPPORT=$HOME_LOCAL/Library/Application\ Support/local.job/$LD_LABEL
+typeset -g LD_SUPPORT=$HOME_LOCAL/Library/Application\ Support/local.task/$LD_LABEL
 typeset -g LD_PROG=$LD_SUPPORT/$SLUG-t1
 smoke_plist_args() {                      # the <string>s of ProgramArguments
   typeset -ga reply
@@ -1581,17 +1593,17 @@ if (( HAVE_LAUNCHD )); then
   eq "11a launchd-run loads the agent" "$rc" "0"
   eq "11a ... the plist was written" "$([[ -f $LD_PLIST ]] && print yes)" "yes"
   eq "11a ... under a label with NO per-run token in it" \
-     "$(launchd-label t1)" "local.job.jobsmoke.t1"
+     "$(launchd-label t1)" "local.task.tasksmoke.t1"
   hasntlit "11a ... so the pid is nowhere in the label" "$(launchd-label t1)" "$$"
   has "11b launchd-status shows the label" "$(launchd-status t1 2>&1)" "$LD_LABEL"
   # Per-task program name: what Login Items will show for this agent.
   smoke_plist_args "$LD_PLIST"
-  eq "11b' ProgramArguments[0] is the per-task name, not job-tee" \
+  eq "11b' ProgramArguments[0] is the per-task name, not task-tee" \
      "$reply[1]" "$LD_PROG"
   eq "11b' ... it lives under the label's Application Support directory" \
      "${reply[1]:h}" "$LD_SUPPORT"
-  eq "11b' ... and is a symlink to the one real job-tee" \
-     "$([[ -L $LD_PROG ]] && print -r -- "${LD_PROG:A}")" "$WT/bin/job-tee"
+  eq "11b' ... and is a symlink to the one real task-tee" \
+     "$([[ -L $LD_PROG ]] && print -r -- "${LD_PROG:A}")" "$WT/bin/task-tee"
   eq "11b' ... the argv after it is unchanged" "${(j:|:)reply[2,4]}" "t1|sh|-c"
   out=$(launchd-rm t1 2>&1); rc=$?
   eq "11c launchd-rm succeeds" "$rc" "0"
@@ -1602,7 +1614,7 @@ if (( HAVE_LAUNCHD )); then
      "$(launchctl print "gui/$(id -u)/$LD_LABEL" >/dev/null 2>&1 && print loaded)" ""
   # The whole point of pinning the label: no per-run agent is left anywhere.
   eq "11d no agent carries a per-run token" \
-     "$(launchctl list 2>/dev/null | command grep -c "local.job.$SLUG.")" "0"
+     "$(launchctl list 2>/dev/null | command grep -c "local.task.$SLUG.")" "0"
   # A plist from before per-task program names has no Application Support
   # directory. launchd-rm once ended on a false `[[ -d ]]' there and returned
   # 1 after removing everything, so agent-rm stopped before killing tmux.
@@ -1618,9 +1630,9 @@ else
     "11a ... under a label with NO per-run token in it" \
     "11a ... so the pid is nowhere in the label" \
     "11b launchd-status shows the label" \
-    "11b' ProgramArguments[0] is the per-task name, not job-tee" \
+    "11b' ProgramArguments[0] is the per-task name, not task-tee" \
     "11b' ... it lives under the label's Application Support directory" \
-    "11b' ... and is a symlink to the one real job-tee" \
+    "11b' ... and is a symlink to the one real task-tee" \
     "11b' ... the argv after it is unchanged" \
     "11c launchd-rm succeeds" \
     "11c ... the plist is gone" \
@@ -1645,10 +1657,10 @@ fi
 if [[ -n $REAL_CTR ]]; then
   out=$(docker-run t1 --restart no -- true 2>&1); rc=$?
   eq "12a docker-run starts the container" "$rc" "0"
-  eq "12b the job.root label is the scratch repo" \
-     "$(rctr inspect -f '{{index .Config.Labels "job.root"}}' "$SLUG-t1" 2>&1)" "$REPO"
-  eq "12b the job.repo label is the slug" \
-     "$(rctr inspect -f '{{index .Config.Labels "job.repo"}}' "$SLUG-t1" 2>&1)" "$SLUG"
+  eq "12b the task.root label is the scratch repo" \
+     "$(rctr inspect -f '{{index .Config.Labels "task.root"}}' "$SLUG-t1" 2>&1)" "$REPO"
+  eq "12b the task.repo label is the slug" \
+     "$(rctr inspect -f '{{index .Config.Labels "task.repo"}}' "$SLUG-t1" 2>&1)" "$SLUG"
   docker-rm --all >/dev/null 2>&1
   eq "12c docker-rm --all removes it" \
      "$(rctr container inspect "$SLUG-t1" >/dev/null 2>&1 && print yes)" ""
@@ -1658,59 +1670,59 @@ if [[ -n $REAL_CTR ]]; then
   # than assuming it, so a machine without docker reports honestly -- which is
   # this machine: the engine that answers here is podman.
   eq "N6a the default CLI is the engine that answered at start-up" \
-     "$JOB_CONTAINER_CLI" "$REAL_CTR"
+     "$TASK_CONTAINER_CLI" "$REAL_CTR"
   note "the real container engine for this run is [$REAL_CTR] at [$REAL_CTR_BIN]"
 else
   skip_all "no container engine answered \`info' on this host" \
     "12a docker-run starts the container" \
-    "12b the job.root label is the scratch repo" \
-    "12b the job.repo label is the slug" \
+    "12b the task.root label is the scratch repo" \
+    "12b the task.repo label is the slug" \
     "12c docker-rm --all removes it" \
     "12c docker-ls prints nothing" \
     "N6a the default CLI is the engine that answered at start-up"
 fi
 
 # --------------------------------------------------------------------------
-# N6. JOB_CONTAINER_CLI  (stage 05 assertion 6)
+# N6. TASK_CONTAINER_CLI  (stage 05 assertion 6)
 # --------------------------------------------------------------------------
 
-typeset -g CLI_SAVED=$JOB_CONTAINER_CLI
-JOB_CONTAINER_CLI=/nonexistent/ctr
+typeset -g CLI_SAVED=$TASK_CONTAINER_CLI
+TASK_CONTAINER_CLI=/nonexistent/ctr
 out=$(docker-ls 2>&1); rc=$?
-nonzero "N6b docker-ls with an unusable JOB_CONTAINER_CLI fails" "$rc" "$out"
+nonzero "N6b docker-ls with an unusable TASK_CONTAINER_CLI fails" "$rc" "$out"
 has "N6b ... and the message names the value it tried" "$out" "/nonexistent/ctr"
-JOB_CONTAINER_CLI=$CLI_SAVED
+TASK_CONTAINER_CLI=$CLI_SAVED
 
 # (c) docker off PATH, a fake podman that records its argv. A script, not a
-# shell function: _job_ctr goes through `command', as it must for a real CLI.
+# shell function: _task_ctr goes through `command', as it must for a real CLI.
 print -r -- '#!/bin/sh'                                    >  "$PATHBIN/podman"
 print -r -- "printf '%s\\n' \"\$*\" >> ${(qq)CTR_ARGV}"    >> "$PATHBIN/podman"
 chmod +x "$PATHBIN/podman"                 # BSD chmod has no `--'
 command rm -f -- "$PATHBIN/docker"        # the symlink made at start-up
 PATH=$NOFZF_PATH                          # no /usr/local/bin, no /opt/homebrew/bin
 eq "N6c docker really is off this PATH" "$(command -v docker)" ""
-unset JOB_CONTAINER_CLI
+unset TASK_CONTAINER_CLI
 smoke_reload
 # Stage 06 item 1 moved this decision out of source time: sourcing no longer
 # picks a CLI at all (assertion N9a below measures that directly). The first
 # verb picks podman, because it is the only candidate whose `info' answers.
-eq "N6c sourcing picks no CLI any more" "${JOB_CONTAINER_CLI-unset}" "unset"
+eq "N6c sourcing picks no CLI any more" "${TASK_CONTAINER_CLI-unset}" "unset"
 docker-ls >/dev/null 2>&1
-eq "N6c the first verb selects podman by reachability" "$JOB_CONTAINER_CLI" "podman"
+eq "N6c the first verb selects podman by reachability" "$TASK_CONTAINER_CLI" "podman"
 command rm -f -- "$CTR_ARGV"
 docker-ls >/dev/null 2>&1                 # the CLI is cached now: no probe line
 typeset -g CTR_LINE="$(command head -n 1 -- "$CTR_ARGV" 2>/dev/null)"
 starts "N6c docker-ls drives podman with the expected argv" \
-       "$CTR_LINE" "ps -a --filter label=job.repo=$SLUG"
+       "$CTR_LINE" "ps -a --filter label=task.repo=$SLUG"
 
 command rm -f -- "$PATHBIN/podman"
 PATH=$FULL_PATH
-unset JOB_CONTAINER_CLI
+unset TASK_CONTAINER_CLI
 smoke_reload
 if [[ -n $REAL_CTR ]]; then
   docker-ls >/dev/null 2>&1
   eq "N6c ... and with the real engine back on PATH the choice is that engine again" \
-     "$JOB_CONTAINER_CLI" "$REAL_CTR"
+     "$TASK_CONTAINER_CLI" "$REAL_CTR"
 else
   skip "N6c ... and with the real engine back on PATH the choice is that engine again" \
        "no container engine answered \`info' on this host"
@@ -1722,7 +1734,7 @@ fi
 # Two fake engines, both on PATH, each recording its argv and each answering
 # `info' with an exit status the test can flip between calls. That separates
 # the two things the old code conflated: a binary being present, and its engine
-# being up. A shell function will not do -- _job_ctr goes through `command'.
+# being up. A shell function will not do -- _task_ctr goes through `command'.
 #
 # Every verb below is run in THIS shell (stderr to a file) rather than through
 # `$( )': whether the answer got cached is half of what is being measured, and
@@ -1750,24 +1762,27 @@ eq "N9  both engines on PATH are the fakes" \
 # (a) Sourcing must not run an engine: this is in the start-up path of every
 #     interactive shell, and an engine round-trip does not belong there.
 smoke_ctr_info docker 0; smoke_ctr_info podman 0
-unset JOB_CONTAINER_CLI
+unset TASK_CONTAINER_CLI
 smoke_ctr_reset
 smoke_reload
-eq "N9a sourcing .jobs.zsh runs neither engine" "$(command cat "$CTR_REC")" ""
-eq "N9a ... and leaves JOB_CONTAINER_CLI unset" "${JOB_CONTAINER_CLI-unset}" "unset"
+eq "N9a sourcing .tasks.zsh runs neither engine" "$(command cat "$CTR_REC")" ""
+eq "N9a ... and leaves TASK_CONTAINER_CLI unset" "${TASK_CONTAINER_CLI-unset}" "unset"
 
 # (b) A present-but-dead docker loses to a live podman -- the whole point.
 smoke_ctr_info docker 1; smoke_ctr_info podman 0
-unset JOB_CONTAINER_CLI
+unset TASK_CONTAINER_CLI
 smoke_ctr_reset
 docker-ls >/dev/null 2>"$N9_ERR"
-eq "N9b an unreachable docker loses to a reachable podman" "$JOB_CONTAINER_CLI" "podman"
+eq "N9b an unreachable docker loses to a reachable podman" "$TASK_CONTAINER_CLI" "podman"
 typeset -ga N9_LINES; N9_LINES=(${(f)"$(command cat "$CTR_REC")"})
 eq "N9b ... docker was asked first" "$N9_LINES[1]" "docker info"
 eq "N9b ... then podman"            "$N9_LINES[2]" "podman info"
 starts "N9b ... and then podman did the work" \
-       "$N9_LINES[3]" "podman ps -a --filter label=job.repo=$SLUG"
-eq "N9b ... and nothing else was run" "$#N9_LINES" "3"
+       "$N9_LINES[3]" "podman ps -a --filter label=task.repo=$SLUG"
+# The second query finds containers labelled before the 2026-12-06 rename.
+starts "N9b ... under both label sets" \
+       "$N9_LINES[4]" "podman ps -a --filter label=job.repo=$SLUG"
+eq "N9b ... and nothing else was run" "$#N9_LINES" "4"
 smoke_ctr_reset
 docker-ls >/dev/null 2>"$N9_ERR"
 eq "N9b a second verb in the same shell re-probes nothing" \
@@ -1775,31 +1790,31 @@ eq "N9b a second verb in the same shell re-probes nothing" \
 
 # (c) An explicit knob is authority: the user already answered the question.
 smoke_ctr_info docker 1                   # would fail the probe, never asked
-JOB_CONTAINER_CLI=docker
+TASK_CONTAINER_CLI=docker
 smoke_ctr_reset
 docker-ls >/dev/null 2>"$N9_ERR"; rc=$?
-eq "N9c an explicit JOB_CONTAINER_CLI is used as-is" "$rc" "0"
+eq "N9c an explicit TASK_CONTAINER_CLI is used as-is" "$rc" "0"
 typeset -g N9C="$(command cat "$CTR_REC")"
 hasnt "N9c ... with no probe at all" "$N9C" "info"
-starts "N9c ... it just drove docker" "$N9C" "docker ps -a --filter label=job.repo=$SLUG"
+starts "N9c ... it just drove docker" "$N9C" "docker ps -a --filter label=task.repo=$SLUG"
 
 # (d) Neither engine answers: fail loudly, name both, and cache NOTHING.
 smoke_ctr_info docker 1; smoke_ctr_info podman 1
-unset JOB_CONTAINER_CLI
+unset TASK_CONTAINER_CLI
 smoke_ctr_reset
 docker-ls >/dev/null 2>"$N9_ERR"; rc=$?
 typeset -g N9D="$(command cat "$N9_ERR")"
 nonzero "N9d docker-ls fails when no engine answers" "$rc" "$N9D"
 has "N9d ... the message names docker and why" "$N9D" "docker: on PATH but its engine did not answer"
 has "N9d ... and podman and why"               "$N9D" "podman: on PATH but its engine did not answer"
-eq  "N9d ... and JOB_CONTAINER_CLI stays unset" "${JOB_CONTAINER_CLI-unset}" "unset"
+eq  "N9d ... and TASK_CONTAINER_CLI stays unset" "${TASK_CONTAINER_CLI-unset}" "unset"
 
 # (e) ... so starting an engine and retrying works in the SAME shell. A cached
 #     negative would have made the user open a new terminal to recover.
 smoke_ctr_info podman 0
 docker-ls >/dev/null 2>"$N9_ERR"; rc=$?
 eq "N9e starting an engine and retrying succeeds (no negative cache)" "$rc" "0"
-eq "N9e ... and podman is what got cached" "$JOB_CONTAINER_CLI" "podman"
+eq "N9e ... and podman is what got cached" "$TASK_CONTAINER_CLI" "podman"
 
 # --------------------------------------------------------------------------
 # N10. The default image follows the engine  (stage 06 item 2)
@@ -1808,41 +1823,41 @@ eq "N9e ... and podman is what got cached" "$JOB_CONTAINER_CLI" "podman"
 # asks which registry to pull from, and `run -d' has no TTY to answer on. The
 # image is therefore decided after the guard, by the CLI that won.
 
-# The image is the argv word just before `job-tee' on the recorded `run' line.
+# The image is the argv word just before `task-tee' on the recorded `run' line.
 smoke_run_image() {
   smoke_ctr_reset
   docker-run "$@" >/dev/null 2>&1
-  command awk '$2 == "run" { for (i = 3; i <= NF; i++) if ($i == "job-tee") { print $(i-1); exit } }' \
+  command awk '$2 == "run" { for (i = 3; i <= NF; i++) if ($i == "task-tee") { print $(i-1); exit } }' \
     "$CTR_REC"
 }
 
 smoke_ctr_info docker 1; smoke_ctr_info podman 0
-unset JOB_CONTAINER_CLI
+unset TASK_CONTAINER_CLI
 docker-ls >/dev/null 2>"$N9_ERR"
-eq "N10 podman is the engine for this section" "$JOB_CONTAINER_CLI" "podman"
+eq "N10 podman is the engine for this section" "$TASK_CONTAINER_CLI" "podman"
 
 eq "N10a under podman the default image is fully qualified" \
    "$(smoke_run_image t1 --restart no -- true)" "docker.io/library/debian:stable-slim"
-JOB_DOCKER_IMAGE=alpine
-eq "N10b JOB_DOCKER_IMAGE replaces the built-in default" \
+TASK_DOCKER_IMAGE=alpine
+eq "N10b TASK_DOCKER_IMAGE replaces the built-in default" \
    "$(smoke_run_image t1 --restart no -- true)" "alpine"
-eq "N10c --image wins over JOB_DOCKER_IMAGE" \
+eq "N10c --image wins over TASK_DOCKER_IMAGE" \
    "$(smoke_run_image t1 --image busybox --restart no -- true)" "busybox"
-unset JOB_DOCKER_IMAGE
+unset TASK_DOCKER_IMAGE
 eq "N10c ... and a user's image is never qualified for them" \
    "$(smoke_run_image t1 --image busybox --restart no -- true)" "busybox"
 
 smoke_ctr_info docker 0
-unset JOB_CONTAINER_CLI
+unset TASK_CONTAINER_CLI
 docker-ls >/dev/null 2>"$N9_ERR"
-eq "N10d docker is the engine now" "$JOB_CONTAINER_CLI" "docker"
+eq "N10d docker is the engine now" "$TASK_CONTAINER_CLI" "docker"
 eq "N10d under docker the default image stays the short name" \
    "$(smoke_run_image t1 --restart no -- true)" "debian:stable-slim"
 
 # Put the real world back for the sections that use it.
 command rm -f -- "$PATHBIN/docker" "$PATHBIN/podman"
 PATH=$FULL_PATH
-unset JOB_CONTAINER_CLI
+unset TASK_CONTAINER_CLI
 # What must be true is that the FAKES are gone, which is not the same as "no
 # podman anywhere": on a host whose real engine IS podman the name still
 # resolves, to the real one. Asserted against $PATHBIN, the way N14 below
@@ -1858,7 +1873,7 @@ hasnt "N10 ... the fake docker too"  "$(command -v docker)" "$PATHBIN"
 # look like it already had a container, and so make every promotion ambiguous.
 # This one keeps one marker file per container name -- line 1 its Running
 # flag, line 2 its exit code -- so "does it exist", "is it running" and "what
-# did it exit with" are three questions the test sets and job-promote reads.
+# did it exit with" are three questions the test sets and task-promote reads.
 # Its paths arrive through the environment, so the script itself can be a
 # quoted heredoc with nothing interpolated into it.
 
@@ -1915,61 +1930,61 @@ smoke_run_words() { typeset -ga reply; reply=("${(f)$(command cat "$P_RUNW" 2>/d
 
 smoke_promote_engine || fail "N13 could not install the promote engine" ""
 PATH=$NOFZF_PATH                              # the fake is the only docker here
-unset JOB_CONTAINER_CLI
+unset TASK_CONTAINER_CLI
 eq "N13 the container engine for this section is the fake" \
    "$(command -v docker)" "$PATHBIN/docker"
 
 # --------------------------------------------------------------------------
-# N13. The per-task record logs/<task>.job  (stage 07 item 1)
+# N13. The per-task record logs/<task>.task  (stage 07 item 1)
 # --------------------------------------------------------------------------
-# job-tee's `== cmd' header prints "$*", so `sh -c 'echo "a b"; exit 0'` reads
+# task-tee's `== cmd' header prints "$*", so `sh -c 'echo "a b"; exit 0'` reads
 # back as five words that no longer mean what they meant. A promoter that
 # believed that header would re-run something else. Hence a second, quoted
 # record of the argv -- and the command below is chosen to break the header:
 # a space inside a quoted word, and a `;' that would split it.
 
 typeset -g CMD_A='echo "a b"; exit 0'
-typeset -g REC_T1=$REPO/logs/t1.job
+typeset -g REC_T1=$REPO/logs/t1.task
 
 out=$(tmux-run t1 -- sh -c "$CMD_A" 2>&1); rc=$?
 eq "N13a tmux-run t1 starts" "$rc" "0"
 waitfor _t1_dead || fail "N13a the t1 pane never died" "$(tmux-status t1 2>&1)"
 eq "N13a it wrote a record"                  "$([[ -f $REC_T1 ]] && print yes)" "yes"
-eq "N13a the latest runner is tmux"          "$(_job_record_get t1 runner)" "tmux"
-eq "N13a root= is the scratch repo"          "$(_job_record_get t1 root)" "$REPO"
+eq "N13a the latest runner is tmux"          "$(_task_record_get t1 runner)" "tmux"
+eq "N13a root= is the scratch repo"          "$(_task_record_get t1 root)" "$REPO"
 eq "N13a at= is an ISO-8601 local stamp"     \
-   "$([[ $(_job_record_get t1 at) == <->-<->-<->T<->:<->:<->[-+]<-> ]] && print yes)" "yes"
+   "$([[ $(_task_record_get t1 at) == <->-<->-<->T<->:<->:<->[-+]<-> ]] && print yes)" "yes"
 eq "N13a every line of the record is a key=value" \
    "$(command grep -cv '^[a-z][a-z]*=' "$REC_T1")" "0"
 
-_job_record_cmd t1 || fail "N13b _job_record_cmd t1 found no cmd" "$(command cat "$REC_T1")"
+_task_record_cmd t1 || fail "N13b _task_record_cmd t1 found no cmd" "$(command cat "$REC_T1")"
 typeset -ga REC_CMD; REC_CMD=("${reply[@]}")
 eq "N13b the recorded argv is three words" "$#REC_CMD" "3"
 eq "N13b ... and all three came back as given" \
    "${(j:|:)REC_CMD}" "sh|-c|$CMD_A"
 # The loss this record exists to end, measured rather than remembered.
-note "Q1 job-tee's header for the same argv: [$(command sed -n 's/^== cmd  *//p' "$REPO/logs/t1.latest.log")]"
-note "Q1 the record's cmd= for it:           [$(_job_record_get t1 cmd)]"
+note "Q1 task-tee's header for the same argv: [$(command sed -n 's/^== cmd  *//p' "$REPO/logs/t1.latest.log")]"
+note "Q1 the record's cmd= for it:           [$(_task_record_get t1 cmd)]"
 
-# job-record: the latest value of every key, plus how many starts.
-typeset -g JR="$(job-record t1 2>&1)"
-has "N13c job-record t1 prints the latest runner" "$JR" "runner=tmux"
+# task-record: the latest value of every key, plus how many starts.
+typeset -g JR="$(task-record t1 2>&1)"
+has "N13c task-record t1 prints the latest runner" "$JR" "runner=tmux"
 has "N13c ... a cmd= line"                        "$JR" "cmd="
 has "N13c ... a root= line"                       "$JR" "root=$REPO"
 has "N13c ... and the block count"                "$JR" "blocks="
 eq  "N13c ... exactly one line per key, latest wins" \
     "$(print -r -- "$JR" | command grep -c '^runner=')" "1"
-out=$(job-record nosuchtask 2>&1); rc=$?
-nonzero "N13c job-record for an unknown task fails" "$rc" "$out"
-has "N13c ... naming the file it looked for" "$out" "logs/nosuchtask.job"
+out=$(task-record nosuchtask 2>&1); rc=$?
+nonzero "N13c task-record for an unknown task fails" "$rc" "$out"
+has "N13c ... naming the file it looked for" "$out" "logs/nosuchtask.task"
 
 # The same contract from launchd ...
 if (( HAVE_LAUNCHD )); then
   out=$(launchd-run t1 --restart no -- sh -c "$CMD_A" 2>&1); rc=$?
   eq "N13d launchd-run t1 loads the agent" "$rc" "0"
-  eq "N13d the latest runner is launchd"   "$(_job_record_get t1 runner)" "launchd"
-  eq "N13d ... with restart=no"            "$(_job_record_get t1 restart)" "no"
-  _job_record_cmd t1; REC_CMD=("${reply[@]}")
+  eq "N13d the latest runner is launchd"   "$(_task_record_get t1 runner)" "launchd"
+  eq "N13d ... with restart=no"            "$(_task_record_get t1 restart)" "no"
+  _task_record_cmd t1; REC_CMD=("${reply[@]}")
   eq "N13d ... and the same three-word argv" "${(j:|:)REC_CMD}" "sh|-c|$CMD_A"
   launchd-rm t1 >/dev/null 2>&1
 else
@@ -1983,13 +1998,13 @@ fi
 # ... and from Docker, which adds the two keys only it has.
 out=$(docker-run t1 --image alpine --restart always -- sh -c "$CMD_A" 2>&1); rc=$?
 eq "N13e docker-run t1 starts under the fake engine" "$rc" "0"
-eq "N13e the latest runner is docker"  "$(_job_record_get t1 runner)" "docker"
-eq "N13e ... image= is what was resolved" "$(_job_record_get t1 image)" "alpine"
+eq "N13e the latest runner is docker"  "$(_task_record_get t1 runner)" "docker"
+eq "N13e ... image= is what was resolved" "$(_task_record_get t1 image)" "alpine"
 # `always' reaches the engine as `unless-stopped', but a record that said so
-# could not be fed back: _job_parse_run rejects it. The user's spelling is kept.
+# could not be fed back: _task_parse_run rejects it. The user's spelling is kept.
 eq "N13e ... restart= keeps the spelling --restart accepts" \
-   "$(_job_record_get t1 restart)" "always"
-_job_record_cmd t1; REC_CMD=("${reply[@]}")
+   "$(_task_record_get t1 restart)" "always"
+_task_record_cmd t1; REC_CMD=("${reply[@]}")
 eq "N13e ... and the argv is still intact" "${(j:|:)REC_CMD}" "sh|-c|$CMD_A"
 docker-rm t1 >/dev/null 2>&1
 
@@ -1997,30 +2012,30 @@ docker-rm t1 >/dev/null 2>&1
 # the record can be asked to hold, written to a real file and read back from
 # it. The newline is the one that decides the FORMAT -- (qq) would leave it
 # literal and the single `cmd=' line would silently become two, which is the
-# same loss the record exists to end (see _job_quote_argv).
+# same loss the record exists to end (see _task_quote_argv).
 typeset -ga NASTY
 NASTY=( 'plain' $'nl\nhere' $'tab\there' 'back\slash' '' "sq'uote" 'a b' )
-_job_record nasty "at=$(_job_now)" runner=tmux "root=$REPO" \
-            "cmd=$(_job_quote_argv "${NASTY[@]}")"
+_task_record nasty "at=$(_task_now)" runner=tmux "root=$REPO" \
+            "cmd=$(_task_quote_argv "${NASTY[@]}")"
 eq "N13f a newline in the argv still leaves one line per key" \
-   "$(command grep -cv '^[a-z][a-z]*=' "$REPO/logs/nasty.job")" "0"
-_job_record_cmd nasty || fail "N13f _job_record_cmd nasty failed" \
-   "$(command cat "$REPO/logs/nasty.job")"
+   "$(command grep -cv '^[a-z][a-z]*=' "$REPO/logs/nasty.task")" "0"
+_task_record_cmd nasty || fail "N13f _task_record_cmd nasty failed" \
+   "$(command cat "$REPO/logs/nasty.task")"
 eq "N13f ... and every word came back" "$#reply" "$#NASTY"
 eqlit "N13f ... byte for byte, empty string and all" \
       "${(j:@:)reply}" "${(j:@:)NASTY}"
 # The regression that guards: written inline inside double quotes the splice
 # emitted literal backslashes instead of an escape, and (z) then read FOUR
 # words where seven had been written -- a silently wrong command to re-run.
-_job_record nlonly "at=$(_job_now)" runner=tmux "root=$REPO" \
-            "cmd=$(_job_quote_argv a $'b\nc' d)"
-_job_record_cmd nlonly || fail "N13f the newline-only record did not read back" \
-   "$(command cat "$REPO/logs/nlonly.job")"
+_task_record nlonly "at=$(_task_now)" runner=tmux "root=$REPO" \
+            "cmd=$(_task_quote_argv a $'b\nc' d)"
+_task_record_cmd nlonly || fail "N13f the newline-only record did not read back" \
+   "$(command cat "$REPO/logs/nlonly.task")"
 eq    "N13f a word containing a newline stays ONE word" "$#reply" "3"
 eqlit "N13f ... with the newline still in it"           "$reply[2]" $'b\nc'
 
 # --------------------------------------------------------------------------
-# N14. job-promote  (stage 07 items 2 and 3)
+# N14. task-promote  (stage 07 items 2 and 3)
 # --------------------------------------------------------------------------
 # Promotion is a RESTART: stop the task where it is, start the same command
 # under the target with the same name and the same logs.
@@ -2029,8 +2044,8 @@ sleep 1                                       # a fresh log stamp for the re-run
 tmux-run t1 -- sh -c "$CMD_A" >/dev/null 2>&1
 waitfor _t1_dead || fail "N14a t1 did not finish before the promotion" "$(tmux-status t1 2>&1)"
 command rm -f -- "$P_RUNW"
-out=$(job-promote t1 2>&1); rc=$?
-eq  "N14a job-promote t1 (finished tmux -> docker) succeeds" "$rc" "0"
+out=$(task-promote t1 2>&1); rc=$?
+eq  "N14a task-promote t1 (finished tmux -> docker) succeeds" "$rc" "0"
 has "N14a the trail names both runners"           "$out" "promoted tmux -> docker"
 has "N14a ... and the source's last exit status"  "$out" "source last exit status 0"
 has "N14a ... and where the logs continue"        "$out" "logs/t1.latest.log"
@@ -2038,10 +2053,10 @@ eq  "N14a the tmux window is gone" \
     "$(ltmux list-windows -t "=$SLUG-t1" -F '#W' 2>/dev/null | command grep -cx t1)" "0"
 eq  "N14a logs/t1.latest.log still resolves" \
     "$([[ -e $REPO/logs/t1.latest.log ]] && print yes)" "yes"
-eq  "N14a the record's latest runner is docker" "$(_job_record_get t1 runner)" "docker"
+eq  "N14a the record's latest runner is docker" "$(_task_record_get t1 runner)" "docker"
 smoke_run_words
 eq  "N14b the engine's run argv ends with the recorded command, word for word" \
-    "${(j:|:)reply[-5,-1]}" "job-tee|t1|sh|-c|$CMD_A"
+    "${(j:|:)reply[-5,-1]}" "task-tee|t1|sh|-c|$CMD_A"
 # The note is written BEFORE the block it explains, so the file reads as
 # history: what happened, then what was started because of it.
 typeset -g NOTE_LN="$(command awk '/^note=promoted tmux->docker$/ { n = NR } END { print n + 0 }' "$REC_T1")"
@@ -2054,26 +2069,26 @@ typeset -g AT_LN="$(command awk '/^at=/ { n = NR } END { print n + 0 }' "$REC_T1
 # A running source is not promoted without being told to: the in-flight work
 # is lost, and nothing else in this file loses work without being asked.
 out=$(tmux-run t2 -- sh -c 'sleep 30' 2>&1); rc=$?
-eq "N14c tmux-run t2 starts a long job" "$rc" "0"
+eq "N14c tmux-run t2 starts a long task" "$rc" "0"
 _t2_alive() { [[ $(ltmux display-message -p -t "=$SLUG-t2:t2" '#{pane_dead}' 2>/dev/null) == 0 ]] }
 waitfor _t2_alive || fail "N14c t2 never came up" "$(tmux-status t2 2>&1)"
-out=$(job-promote t2 2>&1); rc=$?
-eq  "N14c job-promote of a running task exits 1" "$rc" "1"
+out=$(task-promote t2 2>&1); rc=$?
+eq  "N14c task-promote of a running task exits 1" "$rc" "1"
 has "N14c ... saying the command is restarted from scratch" "$out" "restarts the command from scratch"
 has "N14c ... and naming the flag that consents"            "$out" "--now"
 eq  "N14c ... the window is still alive" \
     "$(ltmux display-message -p -t "=$SLUG-t2:t2" '#{pane_dead}' 2>/dev/null)" "0"
-eq  "N14c ... and the record still says tmux" "$(_job_record_get t2 runner)" "tmux"
+eq  "N14c ... and the record still says tmux" "$(_task_record_get t2 runner)" "tmux"
 
 command rm -f -- "$P_RUNW"
-out=$(job-promote t2 --now 2>&1); rc=$?
-eq "N14d job-promote t2 --now succeeds" "$rc" "0"
+out=$(task-promote t2 --now 2>&1); rc=$?
+eq "N14d task-promote t2 --now succeeds" "$rc" "0"
 eq "N14d ... the window is gone" \
    "$(ltmux list-windows -t "=$SLUG-t2" -F '#W' 2>/dev/null | command grep -cx t2)" "0"
 smoke_run_words
 eq "N14d ... and the engine recorded the run" \
-   "${(j:|:)reply[-5,-1]}" "job-tee|t2|sh|-c|sleep 30"
-eq "N14d ... with the record following it" "$(_job_record_get t2 runner)" "docker"
+   "${(j:|:)reply[-5,-1]}" "task-tee|t2|sh|-c|sleep 30"
+eq "N14d ... with the record following it" "$(_task_record_get t2 runner)" "docker"
 
 # Image precedence, all three branches: the flag, then the record, then the
 # engine-appropriate default.
@@ -2083,34 +2098,34 @@ smoke_wait_dead() { Q3_TASK=$1; waitfor _q3_dead }
 
 tmux-run t3 -- sh -c "$CMD_A" >/dev/null 2>&1
 smoke_wait_dead t3 || fail "N14e t3 never finished" "$(tmux-status t3 2>&1)"
-out=$(job-promote t3 2>&1); rc=$?
+out=$(task-promote t3 2>&1); rc=$?
 eq "N14e no --image and no docker block yet: the built-in default is used" "$rc" "0"
-eq "N14e ... and recorded" "$(_job_record_get t3 image)" "debian:stable-slim"
+eq "N14e ... and recorded" "$(_task_record_get t3 image)" "debian:stable-slim"
 
-job-promote t3 --to tmux --now >/dev/null 2>&1
+task-promote t3 --to tmux --now >/dev/null 2>&1
 smoke_wait_dead t3 || fail "N14f t3 never finished after the demotion" "$(tmux-status t3 2>&1)"
-out=$(job-promote t3 --image busybox 2>&1); rc=$?
+out=$(task-promote t3 --image busybox 2>&1); rc=$?
 eq "N14f --image wins over the record" "$rc" "0"
-eq "N14f ... and is what gets recorded" "$(_job_record_get t3 image)" "busybox"
+eq "N14f ... and is what gets recorded" "$(_task_record_get t3 image)" "busybox"
 
-job-promote t3 --to tmux --now >/dev/null 2>&1
+task-promote t3 --to tmux --now >/dev/null 2>&1
 smoke_wait_dead t3 || fail "N14g t3 never finished after the second demotion" "$(tmux-status t3 2>&1)"
 command rm -f -- "$P_RUNW"
-out=$(job-promote t3 2>&1); rc=$?
+out=$(task-promote t3 2>&1); rc=$?
 eq "N14g with no --image the record's own image is reused" "$rc" "0"
-eq "N14g ... it is still busybox"  "$(_job_record_get t3 image)" "busybox"
+eq "N14g ... it is still busybox"  "$(_task_record_get t3 image)" "busybox"
 smoke_run_words
 eq "N14g ... and busybox is what the engine was handed" \
-   "$reply[$(( ${reply[(i)job-tee]} - 1 ))]" "busybox"
+   "$reply[$(( ${reply[(i)task-tee]} - 1 ))]" "busybox"
 
 # The four refusals.
-out=$(job-promote norecord 2>&1); rc=$?
+out=$(task-promote norecord 2>&1); rc=$?
 eq  "N14h a task with no record exits 1" "$rc" "1"
-has "N14h ... naming the file it needed" "$out" "logs/norecord.job"
+has "N14h ... naming the file it needed" "$out" "logs/norecord.task"
 
 tmux-run t4 -- sh -c "$CMD_A" >/dev/null 2>&1
 smoke_wait_dead t4 || fail "N14i t4 never finished" "$(tmux-status t4 2>&1)"
-out=$(job-promote t4 --to tmux 2>&1); rc=$?
+out=$(task-promote t4 --to tmux 2>&1); rc=$?
 eq  "N14i promoting to the runner it already lives on exits 1" "$rc" "1"
 has "N14i ... and says so" "$out" "already on tmux"
 
@@ -2118,13 +2133,13 @@ has "N14i ... and says so" "$out" "already on tmux"
 # belongs to are on the other machine, so this machine must not promote it.
 tmux-run claude -- sh -c "$CMD_A" >/dev/null 2>&1
 smoke_wait_dead claude || fail "N14j the local claude run never finished" "$(tmux-status claude 2>&1)"
-eq "N14j a local run wrote the record" "$(_job_record_get claude runner)" "tmux"
+eq "N14j a local run wrote the record" "$(_task_record_get claude runner)" "tmux"
 tmux-rm claude >/dev/null 2>&1
 tmux-run claude --on fakehost -- sh -c "$CMD_A" >/dev/null 2>&1
 _rem_claude() { rtmux list-windows -t "=$SLUG-claude" -F '#W' 2>/dev/null | command grep -qx claude }
 waitfor _rem_claude || fail "N14j the remote claude window never appeared" \
   "$(rtmux list-sessions -F '#S' 2>&1)"
-out=$(job-promote claude 2>&1); rc=$?
+out=$(task-promote claude 2>&1); rc=$?
 eq  "N14j a task living in tmux on another host exits 1" "$rc" "1"
 has "N14j ... naming that host"  "$out" "fakehost"
 has "N14j ... and saying why"    "$out" "promote where the task's logs are"
@@ -2132,13 +2147,13 @@ eq  "N14j ... and the remote window is untouched" \
     "$(rtmux list-windows -t "=$SLUG-claude" -F '#W' 2>/dev/null | command grep -cx claude)" "1"
 # A remote run writes no record of its own, by design (stage 07 open question).
 eq  "N14j a remote tmux-run adds no block" \
-    "$(_job_record_get claude root)" "$REPO"
+    "$(_task_record_get claude root)" "$REPO"
 
 # Two definitions, one name: the promoter must not choose for the user.
 tmux-run amb -- sh -c "$CMD_A" >/dev/null 2>&1
 smoke_wait_dead amb || fail "N14k amb never finished" "$(tmux-status amb 2>&1)"
 smoke_ctr_mark "$SLUG-amb" false 0
-out=$(job-promote amb 2>&1); rc=$?
+out=$(task-promote amb 2>&1); rc=$?
 eq  "N14k a task on two runners at once exits 1" "$rc" "1"
 has "N14k ... calling it ambiguous" "$out" "ambiguous"
 has "N14k ... naming tmux"          "$out" "tmux"
@@ -2148,26 +2163,26 @@ eq  "N14k ... and the tmux window is untouched" \
 command rm -f -- "$P_STATE/$SLUG-amb"
 
 # Promotion to launchd, through the real launchctl under the scratch $HOME.
-typeset -g LD_T5_LABEL=local.job.$JOB_LAUNCHD_SLUG.t5
+typeset -g LD_T5_LABEL=local.task.$TASK_LAUNCHD_SLUG.t5
 typeset -g LD_T5=$HOME_LOCAL/Library/LaunchAgents/$LD_T5_LABEL.plist
 if (( HAVE_LAUNCHD )); then
   tmux-run t5 -- sh -c "$CMD_A" >/dev/null 2>&1
   smoke_wait_dead t5 || fail "N14l t5 never finished" "$(tmux-status t5 2>&1)"
-  out=$(job-promote t5 --to launchd 2>&1); rc=$?
-  eq "N14l job-promote t5 --to launchd succeeds" "$rc" "0"
+  out=$(task-promote t5 --to launchd 2>&1); rc=$?
+  eq "N14l task-promote t5 --to launchd succeeds" "$rc" "0"
   eq "N14l ... the plist was written" "$([[ -f $LD_T5 ]] && print yes)" "yes"
-  eq "N14l ... the record follows"    "$(_job_record_get t5 runner)" "launchd"
+  eq "N14l ... the record follows"    "$(_task_record_get t5 runner)" "launchd"
   typeset -ga PA
   PA=("${(f)$(command sed -n '/<key>ProgramArguments<\/key>/,/<\/array>/p' "$LD_T5" \
               | command sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')}")
   eq "N14l ... and ProgramArguments ends in the recorded argv" \
      "${(j:|:)PA[-3,-1]}" "sh|-c|$CMD_A"
-  # Since stage 15 the program is the agent's own per-task NAME for job-tee,
-  # not job-tee's own path: what changed is the name macOS shows, not what runs.
-  eq "N14l ... wrapped in the per-task name for job-tee, under the task name" \
-     "${(j:|:)PA[-5,-4]}" "$HOME_LOCAL/Library/Application Support/local.job/$LD_T5_LABEL/$SLUG-t5|t5"
-  eq "N14l ... and that name really resolves to job-tee" \
-     "${${PA[-5]}:A}" "$WT/bin/job-tee"
+  # Since stage 15 the program is the agent's own per-task NAME for task-tee,
+  # not task-tee's own path: what changed is the name macOS shows, not what runs.
+  eq "N14l ... wrapped in the per-task name for task-tee, under the task name" \
+     "${(j:|:)PA[-5,-4]}" "$HOME_LOCAL/Library/Application Support/local.task/$LD_T5_LABEL/$SLUG-t5|t5"
+  eq "N14l ... and that name really resolves to task-tee" \
+     "${${PA[-5]}:A}" "$WT/bin/task-tee"
   out=$(launchd-rm t5 2>&1); rc=$?
   eq "N14m launchd-rm cleans the promoted agent" "$rc" "0"
   eq "N14m ... the plist is gone" "$([[ -e $LD_T5 ]] && print yes)" ""
@@ -2175,11 +2190,11 @@ if (( HAVE_LAUNCHD )); then
      "$(launchctl print "gui/$(id -u)/$LD_T5_LABEL" >/dev/null 2>&1 && print loaded)" ""
 else
   skip_all "no launchctl on this host" \
-    "N14l job-promote t5 --to launchd succeeds" \
+    "N14l task-promote t5 --to launchd succeeds" \
     "N14l ... the plist was written" \
     "N14l ... the record follows" \
     "N14l ... and ProgramArguments ends in the recorded argv" \
-    "N14l ... wrapped in job-tee under the task name" \
+    "N14l ... wrapped in task-tee under the task name" \
     "N14m launchd-rm cleans the promoted agent" \
     "N14m ... the plist is gone" \
     "N14m ... and it is unloaded"
@@ -2188,23 +2203,23 @@ fi
 # --------------------------------------------------------------------------
 # Q2/Q3. Measurements behind the trail -- notes, not pass/fail
 # --------------------------------------------------------------------------
-# job-promote --now stops a running tmux task with tmux-stop, so what that
-# delivers to the job is part of the promise. A child that traps all three
+# task-promote --now stops a running tmux task with tmux-stop, so what that
+# delivers to the task is part of the promise. A child that traps all three
 # writes down which one arrived.
 
 typeset -g SIGFILE=$REPO/logs/sigprobe.txt
 command rm -f -- "$SIGFILE"
 tmux-run sigp -- sh -c "trap 'echo HUP >> $SIGFILE; exit 0' HUP; trap 'echo TERM >> $SIGFILE; exit 0' TERM; trap 'echo INT >> $SIGFILE; exit 0' INT; echo up; while :; do sleep 0.2; done" >/dev/null 2>&1
 _sigp_up() { [[ -s $REPO/logs/sigp.latest.log ]] }
-waitfor _sigp_up || note "Q2 the sigp job never produced a log"
+waitfor _sigp_up || note "Q2 the sigp task never produced a log"
 tmux-stop sigp >/dev/null 2>&1
 _sigp_gone() { (( $(ltmux list-windows -t "=$SLUG-sigp" -F '#W' 2>/dev/null | command grep -cx sigp) == 0 )) }
 waitfor _sigp_gone || note "Q2 the sigp window outlived tmux-stop"
 sleep 1                                       # let any trap handler finish
 note "Q2 what the trapping child caught from tmux kill-window: [$(command cat "$SIGFILE" 2>/dev/null)] (empty = no catchable signal reached it)"
-note "Q2 job-tee's exit footer in that run's log: [$(command sed -n 's/^== job-tee exit  *//p' "$REPO/logs/sigp.latest.log" 2>/dev/null)] (empty = the footer was never written)"
+note "Q2 task-tee's exit footer in that run's log: [$(command sed -n 's/^== task-tee exit  *//p' "$REPO/logs/sigp.latest.log" 2>/dev/null)] (empty = the footer was never written)"
 
-# job-promote reads #{pane_dead_status} for a tmux source: it is the runner's
+# task-promote reads #{pane_dead_status} for a tmux source: it is the runner's
 # own account and it survives a log that was never written. The footer is the
 # other candidate; both are sampled for the same runs.
 smoke_q3() {
@@ -2212,7 +2227,7 @@ smoke_q3() {
   tmux-run "$task" -- sh -c "$cmdstr" >/dev/null 2>&1
   smoke_wait_dead "$task" || { note "Q3 $task never finished"; return }
   pds="$(ltmux display-message -p -t "=$SLUG-$task:$task" '#{pane_dead_status}' 2>/dev/null)"
-  foot="$(command sed -n 's/^== job-tee exit  *\([0-9][0-9]*\).*/\1/p' "$REPO/logs/$task.latest.log" 2>/dev/null | command tail -n 1)"
+  foot="$(command sed -n 's/^== task-tee exit  *\([0-9][0-9]*\).*/\1/p' "$REPO/logs/$task.latest.log" 2>/dev/null | command tail -n 1)"
   note "Q3 $task [$cmdstr]: pane_dead_status=[$pds] footer=[$foot] $( [[ $pds == $foot ]] && print agree || print DISAGREE )"
 }
 smoke_q3 q3a 'exit 0'
@@ -2222,7 +2237,7 @@ smoke_q3 q3c 'kill -TERM $$'
 # Put the real world back for the sections that use it.
 command rm -f -- "$PATHBIN/docker"
 PATH=$FULL_PATH
-unset JOB_CONTAINER_CLI SMOKE_CTR_REC SMOKE_CTR_RUNW SMOKE_CTR_STATE
+unset TASK_CONTAINER_CLI SMOKE_CTR_REC SMOKE_CTR_RUNW SMOKE_CTR_STATE
 hasnt "N14 the promote engine is off PATH again" "$(command -v docker)" "$PATHBIN"
 if [[ -n $REAL_CTR ]]; then
   eq  "N14 ... and a real engine answers again" \
@@ -2233,52 +2248,52 @@ else
 fi
 
 # --------------------------------------------------------------------------
-# N7. job-ls says which runners are local-only  (stage 05 assertion 7)
+# N7. task-ls says which runners are local-only  (stage 05 assertion 7)
 # --------------------------------------------------------------------------
 
-typeset -g JOBLS="$(job-ls 2>&1)"
-has "N7 job-ls labels launchd as this machine only" "$JOBLS" "launchd (this machine)"
-has "N7 job-ls labels docker as this machine only"  "$JOBLS" "docker (this machine)"
+typeset -g TASKLS="$(task-ls 2>&1)"
+has "N7 task-ls labels launchd as this machine only" "$TASKLS" "launchd (this machine)"
+has "N7 task-ls labels docker as this machine only"  "$TASKLS" "docker (this machine)"
 
 # --------------------------------------------------------------------------
-# N8. make check-jobs-tests is wired up, and is NOT part of make check
+# N8. make check-tasks-tests is wired up, and is NOT part of make check
 # --------------------------------------------------------------------------
-# Dry runs only: `make check-jobs-tests' would re-enter this script, and `make check'
+# Dry runs only: `make check-tasks-tests' would re-enter this script, and `make check'
 # reaches out to tailscaled and the container engine. Both are run for real as
 # gates, from the worktree root, outside this file.
 
 typeset -g MK_HELP="$(command make -C "$WT" help 2>&1)"
-has "N8a make help lists check-jobs-tests" "$MK_HELP" "make check-jobs-tests"
-typeset -g MK_JOBS_DRY="$(command make -C "$WT" -n check-jobs-tests 2>&1)"
-has "N8b make check-jobs-tests runs this script" "$MK_JOBS_DRY" "./tests/jobs/smoke.zsh"
+has "N8a make help lists check-tasks-tests" "$MK_HELP" "make check-tasks-tests"
+typeset -g MK_TASKS_DRY="$(command make -C "$WT" -n check-tasks-tests 2>&1)"
+has "N8b make check-tasks-tests runs this script" "$MK_TASKS_DRY" "./tests/tasks/smoke.zsh"
 typeset -g MK_CHECK_DRY="$(command make -C "$WT" -n check 2>&1)"
 hasnt "N8c make check does not run it" "$MK_CHECK_DRY" "smoke.zsh"
 
 # --------------------------------------------------------------------------
 # N4. No tailscale: filtering is off, and it says so once  (assertion 4)
 # --------------------------------------------------------------------------
-# Left until last on purpose: without the shadow, _job_hosts stops filtering,
+# Left until last on purpose: without the shadow, _task_hosts stops filtering,
 # and every later lookup would probe the extra hosts through the ssh shim.
 
 unfunction tailscale
 PATH=$NOFZF_PATH                          # $PATHBIN holds tmux/git/docker only
 command rm -f -- "$PATHBIN/tailscale"
-unset _job_ts_warned _job_ts_out _job_ts_at
+unset _task_ts_warned _task_ts_out _task_ts_at
 eq "N4a tailscale really is off this PATH" "$(command -v tailscale)" ""
 
 typeset -g TS_ERR1=$BASE/ts-err1.txt TS_ERR2=$BASE/ts-err2.txt
 typeset -g TS_FD1=$BASE/ts-out1.txt TS_FD2=$BASE/ts-out2.txt
 # Called directly, NOT through `$( )': a command substitution is a subshell,
 # and the warned-once guard a subshell sets is thrown away on return. That is
-# why _job_hosts answers in `reply' now -- "once per shell" can only be
+# why _task_hosts answers in `reply' now -- "once per shell" can only be
 # observed from the shell that owns the variable, which is also the only place
 # a user ever benefits from it. Only stdout/stderr are redirected to files.
-_job_hosts >"$TS_FD1" 2>"$TS_ERR1"; typeset -ga TS_REPLY1=("${reply[@]}")
-_job_hosts >"$TS_FD2" 2>"$TS_ERR2"; typeset -ga TS_REPLY2=("${reply[@]}")
+_task_hosts >"$TS_FD1" 2>"$TS_ERR1"; typeset -ga TS_REPLY1=("${reply[@]}")
+_task_hosts >"$TS_FD2" 2>"$TS_ERR2"; typeset -ga TS_REPLY2=("${reply[@]}")
 # `sleepy' was the offline peer and `selfnode' this machine's tailnet name:
 # both were tailscale's to know, so both now survive. Only the plain $HOST
 # match still filters, and it needs no CLI.
-eq "N4b _job_hosts now lists everything nothing can filter" \
+eq "N4b _task_hosts now lists everything nothing can filter" \
    "${(j: :)TS_REPLY1}" "local fakehost sleepy selfnode"
 eq "N4b ... and a second call agrees" "${(j: :)TS_REPLY2}" "${(j: :)TS_REPLY1}"
 eq "N4b ... and neither call printed anything on stdout" \
@@ -2294,14 +2309,14 @@ eq "N4d ... and the second call is silent" "$(command cat "$TS_ERR2")" ""
 # --------------------------------------------------------------------------
 # N11. Once per shell means once per SHELL, not once per subshell (item 4)
 # --------------------------------------------------------------------------
-# The regression this guards: while _job_hosts printed its answer, every caller
-# reached it through `$( )', so _job_ts_warned was set in a subshell and thrown
+# The regression this guards: while _task_hosts printed its answer, every caller
+# reached it through `$( )', so _task_ts_warned was set in a subshell and thrown
 # away -- a phone without the tailscale CLI got the paragraph above on every
 # single tmux-ls. tmux-ls is the end-to-end version of the N4c/N4d pair: it is
-# three call layers above _job_ts_status, and none of them may be a subshell.
+# three call layers above _task_ts_status, and none of them may be a subshell.
 
 typeset -g W_ERR1=$BASE/warn-err1.txt W_ERR2=$BASE/warn-err2.txt
-unset _job_ts_warned _job_ts_out _job_ts_at
+unset _task_ts_warned _task_ts_out _task_ts_at
 tmux-ls >/dev/null 2>"$W_ERR1"
 tmux-ls >/dev/null 2>"$W_ERR2"
 eq "N11a the first tmux-ls warns exactly once" \
@@ -2317,7 +2332,7 @@ tailscale() {
   print -r -- "100.64.0.2      fakehost              durant@      macOS    -"
   print -r -- "100.64.0.3      sleepy                durant@      linux    offline"
 }
-unset _job_ts_warned _job_ts_out _job_ts_at
+unset _task_ts_warned _task_ts_out _task_ts_at
 
 # --------------------------------------------------------------------------
 # N12. Cleanup survives signals, not just a clean exit  (stage 06 item 3)
@@ -2327,7 +2342,7 @@ unset _job_ts_warned _job_ts_out _job_ts_at
 # when the script dies of an uncaught signal (measured, stage 06 Q2: TERM ->
 # 143 and PIPE -> 141, trap never entered). Asserted, not assumed: a CHILD copy
 # of this very script builds its own scratch tree under its own token
-# (jobsmoke-<childpid>) and waits to be killed.
+# (tasksmoke-<childpid>) and waits to be killed.
 
 typeset -g SIG_READY=$BASE/selftest-base.txt
 typeset -g SIG_BASE SIG_RC
@@ -2354,7 +2369,7 @@ smoke_sig_run() {
 }
 
 smoke_sig_run TERM
-starts "N12a the child built a scratch tree under its own token" "${SIG_BASE:t}" "jobsmoke-"
+starts "N12a the child built a scratch tree under its own token" "${SIG_BASE:t}" "tasksmoke-"
 eq "N12a ... which is not this run's tree" "$([[ $SIG_BASE == $BASE ]] && print same)" ""
 eq "N12b TERM yields the conventional 128+15" "$SIG_RC" "143"
 eq "N12b ... and the child's scratch tree is gone" \
@@ -2401,9 +2416,9 @@ eq "16a tmux-run hib1 starts successfully" "$rc" "0"
 out=$(tmux-run hib2 -- sh -c 'echo hib2 running; sleep 10' 2>&1); rc=$?
 eq "16b tmux-run hib2 starts successfully" "$rc" "0"
 
-out=$(JOB_CONFIRM=no tmux-hibernate 2>&1); rc=$?
+out=$(TASK_CONFIRM=no tmux-hibernate 2>&1); rc=$?
 eq "16c tmux-hibernate succeeds" "$rc" "0"
-has "16c ... says it saved and stopped jobs" "$out" "jobs saved to "
+has "16c ... says it saved and stopped tasks" "$out" "tasks saved to "
 has "16c ... saved hib1" "$out" "saved and stopped 'hib1'"
 has "16c ... saved hib2" "$out" "saved and stopped 'hib2'"
 
@@ -2417,26 +2432,26 @@ eq "16e hibernation file exists" "$([[ -f $hib_file ]] && print yes)" "yes"
 
 out=$(tmux-revive 2>&1); rc=$?
 eq "16f tmux-revive succeeds" "$rc" "0"
-has "16f ... says it revived jobs" "$out" "revived "
+has "16f ... says it revived tasks" "$out" "revived "
 
 _hib1_running() { tmux-status hib1 2>&1 | grep -q 'running' }
 waitfor _hib1_running || fail "16g hib1 never reported running after revive" "$(tmux-status hib1 2>&1)"
 ok "16g hib1 is running again"
 
-# A failing autosave stops the hibernation before any job is touched;
-# JOB_AUTOSAVE=no skips the snapshot.
+# A failing autosave stops the hibernation before any task is touched;
+# TASK_AUTOSAVE=no skips the snapshot.
 fake_autosave=$HOME_LOCAL/Repos/ds/central-command/scripts/autosave-worktrees.sh
 mkdir -p -- "${fake_autosave:h}"
 print -r -- '#!/bin/sh
 echo "autosave FAILED (fake)"; exit 1' > "$fake_autosave"
 chmod +x -- "$fake_autosave"
-out=$(JOB_CONFIRM=no tmux-hibernate 2>&1); rc=$?
+out=$(TASK_CONFIRM=no tmux-hibernate 2>&1); rc=$?
 eq "16h tmux-hibernate refuses when autosave fails" "$rc" "1"
 has "16h ... says nothing was stopped" "$out" "nothing stopped"
 out=$(tmux-status hib1 2>&1)
 has "16h ... hib1 still running" "$out" "running"
-out=$(JOB_AUTOSAVE=no JOB_CONFIRM=no tmux-hibernate 2>&1); rc=$?
-eq "16i JOB_AUTOSAVE=no skips the snapshot" "$rc" "0"
+out=$(TASK_AUTOSAVE=no TASK_CONFIRM=no tmux-hibernate 2>&1); rc=$?
+eq "16i TASK_AUTOSAVE=no skips the snapshot" "$rc" "0"
 hasnt "16i ... autosave not run" "$out" "FAILED"
 command rm -rf -- "$HOME_LOCAL/Repos/ds"
 
@@ -2445,24 +2460,24 @@ tmux-stop hib2 >/dev/null 2>&1
 command rm -f -- "$hib_file"
 
 # --------------------------------------------------------------------------
-# N15. TASK completion and the doubled-prefix hint
+# N15. NAME completion and the doubled-prefix hint
 # --------------------------------------------------------------------------
-# Every verb takes a TASK, but `tmux ls' shows <repo>-<task>, and typing that
-# doubles the prefix.  _job_task_candidates must offer tasks WITHOUT the
-# prefix, from a live session and from a logs/<task>.job record alike; the
-# no-session paths must say what was probably meant; and _job_complete must
+# Every verb takes a NAME, but `tmux ls' shows <repo>-<task>, and typing that
+# doubles the prefix.  _task_task_candidates must offer tasks WITHOUT the
+# prefix, from a live session and from a logs/<task>.task record alike; the
+# no-session paths must say what was probably meant; and _task_complete must
 # route values and the *-run command line correctly.  The completion system is
 # not loaded under -f, so its three entry points are stubbed in a subshell.
 
 cd -- "$REPO" || exit 1
 tmux-new comptask >/dev/null 2>&1
 waitfor ltmux has-session -t "=$SLUG-comptask" || fail "N15 setup: tmux-new comptask made no session"
-mkdir -p logs && print -r -- "at=now" > logs/comprec.job
+mkdir -p logs && print -r -- "at=now" > logs/comprec.task
 
-_job_task_candidates
-haslit "N15a a live session is offered as its bare task" "${_job_task_where[comptask]}" "tmux@local"
-eq  "N15a a logs/<task>.job record is offered too"    "${_job_task_where[comprec]}" "log"
-hasnt "N15a no candidate carries the repo prefix" "${(j: :)${(k)_job_task_where}}" "$SLUG-"
+_task_task_candidates
+haslit "N15a a live session is offered as its bare task" "${_task_task_where[comptask]}" "tmux@local"
+eq  "N15a a logs/<task>.task record is offered too"    "${_task_task_where[comprec]}" "log"
+hasnt "N15a no candidate carries the repo prefix" "${(j: :)${(k)_task_task_where}}" "$SLUG-"
 
 out=$(tmux-status "$SLUG-comptask" 2>&1)
 has "N15b tmux-status with the prefix says which task was meant" "$out" "did you mean 'comptask'?"
@@ -2471,13 +2486,13 @@ has "N15b tmux-stop with the prefix says it too" "$out" "did you mean 'nosuch'?"
 out=$(tmux-status nosuch 2>&1)
 hasnt "N15b a plain unknown task gets no prefix hint" "$out" "did you mean"
 out=$(tmux-status "$SLUG" 2>&1)
-has "N15b the bare repo name points at the default task" "$out" "leave TASK out, or say 'main'"
+has "N15b the bare repo name points at the default task" "$out" "leave NAME out, or say 'main'"
 
 out=$(
   compadd()   { print -r -- "compadd: ${(j: :)@:#--}" }
   _describe() { local -a d; d=("${(@P)4}"); print -r -- "describe: ${(j:; :)d}" }
   _normal()   { print -r -- "normal: ${words[*]} @$CURRENT" }
-  try() { local PREFIX=$1; shift; local -a words=("$@"); local CURRENT=$# service=$1; _job_complete }
+  try() { local PREFIX=$1; shift; local -a words=("$@"); local CURRENT=$# service=$1; _task_complete }
   try '' tmux-stop ''
   try '' tmux-go --on ''
   try '' launchd-run t --restart ''
@@ -2487,17 +2502,17 @@ out=$(
   try '' tmux-run t make ''
   try '' docker-run t --image i -- git ''
 )
-has "N15c TASK position offers bare tasks with where they were seen" "$out" "describe: "
+has "N15c NAME position offers bare tasks with where they were seen" "$out" "describe: "
 haslit "N15c ... including the live session"     "$out" "comptask:tmux@local"
 has "N15c --on offers hosts"                      "$out" "compadd: local"
 has "N15c --restart offers its policies"          "$out" "compadd: no on-failure always"
 has "N15c '-' on an rm verb offers --all"         "$out" "compadd: --all"
 has "N15c '-' on tmux-remote-launch offers --on"   "$out" "compadd: --on"
 has "N15c agent-* asks for the engine first"      "$out" "compadd: claude agy codex grok"
-has "N15c *-run hands the words after TASK to _normal" "$out" "normal: make  @2"
+has "N15c *-run hands the words after NAME to _normal" "$out" "normal: make  @2"
 has "N15c ... and the words after --"             "$out" "normal: git  @2"
 
-tmux-rm comptask >/dev/null 2>&1; command rm -f -- logs/comprec.job
+tmux-rm comptask >/dev/null 2>&1; command rm -f -- logs/comprec.task
 
 # --------------------------------------------------------------------------
 # 13(b). Measurement for question 3 -- not a pass/fail assertion

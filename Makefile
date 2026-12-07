@@ -411,9 +411,10 @@ help-text:
 	@echo ""
 	@echo "Verification and Smoke Tests:"
 	@echo "  make check         - Run all repo config, secrets, and coupling integrity checks"
-	@echo "  make check-jobs-tests - Run the bin/job-tee, .jobs.zsh and .agent-jobs.zsh smoke tests (not part of 'make check': they start containers, tmux servers and a launchd agent)"
-	@echo "                       (tests/jobs/tee-smoke.zsh runs first and needs none of that, so it works on any host)"
-	@echo "  make check-jobs-live-tests - Run the .jobs.zsh container assertions against a REAL engine"
+	@echo "  make check-tasks-tests - Run the bin/task-tee, .tasks.zsh and .agent-tasks.zsh smoke tests (not part of 'make check': they start containers, tmux servers and a launchd agent)"
+	@echo "                       (tests/tasks/tee-smoke.zsh runs first and needs none of that, so it works on any host)"
+	@echo "                       (check-jobs-tests, its name before 2026-12-06, still works)"
+	@echo "  make check-tasks-live-tests - Run the .tasks.zsh container assertions against a REAL engine"
 	@echo "                       (needs a live container engine; skips loudly without one; not part of 'make check')"
 	@echo "  make check-home-ownership-tests - Run the bin/check-home-ownership smoke test (fake HOME in a temp dir)"
 	@echo ""
@@ -1916,7 +1917,7 @@ EWM_DIR := $(firstword $(wildcard $(HOME)/src/ewm $(HOME)/ewm) $(HOME)/src/ewm)
 
 # ewm-pull -- safely pull (git pull --rebase --autostash) in EWM_DIR and ~/.spacemacs.d.
 # In EWM_DIR (upstream clone), any local unstaged/staged additions to .gitignore
-# (such as `logs/` from `job-init`) are migrated into .git/info/exclude and
+# (such as `logs/` from `task-init`) are migrated into .git/info/exclude and
 # .gitignore is restored to HEAD so upstream .gitignore changes never conflict.
 ewm-pull:
 	@set -u; \
@@ -2522,7 +2523,7 @@ cloud-creds-strip:
 # The cloud test suites.  Both hermetic -- dirs-smoke uses a scratch HOME and a
 # scratch stand-in for the Proton root; creds-smoke puts a stub rclone in front
 # of the real one on PATH -- so neither needs an account, a network or rclone
-# itself.  Kept out of `make check' for the same reason check-jobs-tests is: `check'
+# itself.  Kept out of `make check' for the same reason check-tasks-tests is: `check'
 # reports on THIS machine's state, while these prove the scripts' behaviour.
 .PHONY: check-cloud-tests
 check-cloud-tests:
@@ -2664,13 +2665,14 @@ endif
 # build-aux/guix-container-tailscale.sh installs the static binary and runs
 # tailscaled in userspace mode; the entrypoint starts it on every container
 # start.  Runs from the Mac (through docker exec) or from inside the container,
-# recognised by JOB_CONTAINER_SELF or, for a container created before compose
-# set that, by /.dockerenv.  `tailscale up' prints a URL to open once; the
-# node's identity then lives on the guix-dev-home volume.
+# recognised by TASK_CONTAINER_SELF (JOB_CONTAINER_SELF, its name before
+# 2026-12-06, which compose.guix.yaml still sets) or, for a container created
+# before compose set that, by /.dockerenv.  `tailscale up' prints a URL to
+# open once; the node's identity then lives on the guix-dev-home volume.
 CONTAINER_TS_HOSTNAME ?= orb-guix
 CONTAINER_TS_SCRIPT   := /root/dot_files/build-aux/guix-container-tailscale.sh
 CONTAINER_TS          := /root/.local/bin/tailscale
-IN_CONTAINER := $(or $(JOB_CONTAINER_SELF),$(wildcard /.dockerenv))
+IN_CONTAINER := $(or $(TASK_CONTAINER_SELF),$(JOB_CONTAINER_SELF),$(wildcard /.dockerenv))
 ctr-exec    = $(if $(IN_CONTAINER),,$(GUIX_DOCKER) exec $(1) orb-guix)
 ctr-exec-bg = $(if $(IN_CONTAINER),setsid,$(GUIX_DOCKER) exec -d orb-guix)
 
@@ -3614,42 +3616,55 @@ endif
 check-sshd-for-ingress-tests:
 	@python3 "$(CURDIR)/tests/ssh/bootstrap.py"
 
-# The end-to-end gate for .jobs.zsh and bin/job-tee.  Deliberately NOT a
+# The end-to-end gate for .tasks.zsh and bin/task-tee.  Deliberately NOT a
 # prerequisite of `check': every other check above only reads files, while this
 # one starts two tmux servers, a container and a launchd agent (all under a
 # per-run scratch $TMPDIR that its EXIT trap removes).  `check' must stay
 # something you can run on any machine at any time without side effects.
 # tee-smoke.zsh goes first because it is the only one of the three that runs
-# ANYWHERE: bin/job-tee needs a scratch directory, a real /bin/sh and a signal,
+# ANYWHERE: bin/task-tee needs a scratch directory, a real /bin/sh and a signal,
 # none of which are a machine's to refuse, while the two below need tmux and
 # launchd. It is also the layer underneath them, so a failure there explains
-# failures in the others rather than being explained by them.
-.PHONY: check-jobs-tests
-check-jobs-tests:
-	@python3 tests/jobs/mr-agents.py
-	@./tests/jobs/tee-smoke.zsh
-	@./tests/jobs/smoke.zsh
-	@./tests/jobs/claude-smoke.zsh
-	@./tests/jobs/hibernate-smoke.zsh
+# failures in the others rather than being explained by them. It runs twice:
+# the second time against bin/job-tee, the old name launchd plists written
+# before 2026-12-06 still run, which must behave exactly like bin/task-tee.
+# compat-smoke.zsh proves the other old names (files, commands, variables,
+# live state) still work, with a scratch HOME and a private tmux server, and
+# no-job-word.zsh that no `job' is left outside its allowlist.
+#
+# check-jobs-tests and check-jobs-live-tests are the targets' names before the
+# rename, kept as aliases.
+.PHONY: check-tasks-tests check-jobs-tests
+check-tasks-tests:
+	@python3 tests/tasks/mr-agents.py
+	@./tests/tasks/tee-smoke.zsh
+	@TEE_SMOKE_TEE=bin/job-tee ./tests/tasks/tee-smoke.zsh
+	@./tests/tasks/compat-smoke.zsh
+	@./tests/tasks/no-job-word.zsh
+	@./tests/tasks/smoke.zsh
+	@./tests/tasks/claude-smoke.zsh
+	@./tests/tasks/hibernate-smoke.zsh
+check-jobs-tests: check-tasks-tests
 
-# The container half of .jobs.zsh against a REAL engine -- the one thing
-# check-jobs-tests above cannot do, because its `docker' and `podman' are scratch-dir
+# The container half of .tasks.zsh against a REAL engine -- the one thing
+# check-tasks-tests above cannot do, because its `docker' and `podman' are scratch-dir
 # scripts that record argv and so can only prove what was ASKED, never what was
 # ANSWERED.  Needs a live container engine (podman or docker); without one the
 # script prints one SKIP line and exits 0, so it is safe to invoke anywhere.
-# Like check-jobs-tests, deliberately NOT a prerequisite of `check': it starts real
+# Like check-tasks-tests, deliberately NOT a prerequisite of `check': it starts real
 # containers, and `check' must stay something you can run on any machine at any
 # time without side effects.
-.PHONY: check-jobs-live-tests
-check-jobs-live-tests:
-	@./tests/jobs/podman-live.zsh
+.PHONY: check-tasks-live-tests check-jobs-live-tests
+check-tasks-live-tests:
+	@./tests/tasks/podman-live.zsh
+check-jobs-live-tests: check-tasks-live-tests
 
 # bin/submodule-publish and the rewritten submodule-pull, against scratch repos
 # built in a `mktemp -d' area the test removes again: a bare "remote", a clone
 # acting as a submodule's origin, and superprojects carrying them.  No network,
 # and this repo's own `claude' and `espanso/private' are never touched.
 #
-# Deliberately NOT a prerequisite of `check', for the same reason as check-jobs-tests:
+# Deliberately NOT a prerequisite of `check', for the same reason as check-tasks-tests:
 # it makes commits and pushes (inside the scratch area), and `check' must stay
 # something you can run on any machine at any time without side effects.
 .PHONY: check-submodule-publish-tests check-remindme-tests
