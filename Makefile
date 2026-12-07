@@ -2722,7 +2722,9 @@ RADICLE_PLIST_DST   := $(HOME)/Library/LaunchAgents/$(RADICLE_LABEL).plist
 RADICLE_SYSTEMD_SRC := system/systemd/radicle-node.service
 RADICLE_SYSTEMD_DST := $(HOME)/.config/systemd/user/radicle-node.service
 RADICLE_NODE_BIN    := $(firstword $(wildcard /opt/homebrew/bin/radicle-node /usr/local/bin/radicle-node $(HOME)/.local/bin/radicle-node $(HOME)/.radicle/bin/radicle-node) $(shell command -v radicle-node 2>/dev/null))
-RADICLE_SERVICE_BIN := $(CURDIR)/bin/radicle-node-service
+# Stage executors run `make check' from linked worktrees, and the deployed plist must
+# compare equal from all of them, so name the script in the MAIN checkout (git common dir).
+RADICLE_SERVICE_BIN := $(or $(patsubst %/.git,%,$(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)),$(CURDIR))/bin/radicle-node-service
 RADICLE_HOME        := $(or $(RAD_HOME),$(HOME)/.radicle)
 RADICLE_LOG         := $(RADICLE_HOME)/node/node.log
 render-radicle-plist   = sed -e 's|@RADICLE_NODE@|$(RADICLE_NODE_BIN)|' \
