@@ -801,7 +801,19 @@ socket alone, which any Linux X session has."
     "gnupg"
     "perl"
     "tree"
-    "zig"))
+    "zig"
+    ;; emacs-guix: M-x guix, the Emacs front-end for Guix itself.  Every
+    ;; session, because every host this config deploys to runs a local guix
+    ;; daemon -- `guix home' needs one -- and .spacemacs.d/init.el warns at
+    ;; startup whenever `guix' is on PATH and (require 'guix) fails.  It was
+    ;; Wayland-only until 2026-12-07 on the premise that foreign hosts have
+    ;; no daemon to drive; the orb-guix container has one, and its Emacs
+    ;; printed that warning on every start.  From Guix and NOT from
+    ;; MELPA/package.el -- upstream warns a mixed install desyncs the Scheme
+    ;; sources from the compiled .go files, and Guix builds this against its
+    ;; own guix so the two stay in ABI lockstep (the failure mode of Guix
+    ;; bug #59864).
+    "emacs-guix"))
 
 ;; Wayland-session-only packages (make add-pkg PKG=<spec> WAYLAND_ONLY=1).
 (define %wayland-packages
@@ -816,15 +828,6 @@ socket alone, which any Linux X session has."
     ;; Permit explicitly authorized rootless containers to display GUI apps
     ;; through the GNOME session's XWayland server.
     "xhost"
-    ;; emacs-guix: M-x guix, the Emacs front-end for Guix itself.  Wayland
-    ;; session because that IS the Guix System box; the foreign session's
-    ;; hosts have no local guix daemon to drive.  From Guix and NOT from
-    ;; MELPA/package.el -- upstream warns a mixed install desyncs the Scheme
-    ;; sources from the compiled .go files, and Guix builds this against its
-    ;; own guix so the two stay in ABI lockstep (the failure mode of Guix
-    ;; bug #59864).  The elisp side (guarded require) lives in
-    ;; .spacemacs.d/init.el.
-    "emacs-guix"
     ;; emacs-pinentry: minibuffer pinentry for GnuPG inside Emacs.
     ;; Resolves the TTY / headless pinentry failure under EWM and Wayland
     ;; when GNOME's Gcr System Prompter is absent.
