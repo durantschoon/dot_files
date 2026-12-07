@@ -10,7 +10,12 @@ Needs: `tmux -V`, `zsh --version`, `python3 --version`, `plutil -help >/dev/null
 
 Durant confirmed the two words that were marked PROPOSED (`TASK_NAME` / "NAME",
 and `.task`) on 2026-12-07; the vocabulary table is complete and this file is ready
-to launch. A fresh review
+to launch. **Relaunch note (2026-12-07):** the first attempt was BLOCKED because
+`make check` failed at the base on minius (see the BLOCKED section of the REPORT, which
+stays as written); stages 41 and 42 fixed that. The executor APPENDS an "Attempt 2"
+section to the existing `docs/stages/stage-40-REPORT.md` and rewrites nothing above it.
+The live-state migration this file calls "stage 41" is now "a later stage" (41 and 42
+were taken by the fixes); read every "stage 41" below that way. A fresh review
 (2026-12-06, a read-only Fable pass) found the first draft too large for one executor
 and short of several names; this version is the first half. **40b**, authored after
 40a merges, covers the Python readers (`bin/mr-agents`, `bin/tmux-hygiene`,
@@ -144,7 +149,7 @@ has `agent-jobs` all keep working.
 
 ### 3. Docs and tests
 
-- Update current-behavior prose to the new vocabulary: `README.md`, the usage headers in
+- Update current-behavior prose to the new vocabulary (NOT `README.md`, which is 40b): the usage headers in
   the two zsh files, `job-help` (now `task-help`), the Makefile help text and the
   `docs/` files that tell someone how to use a command today. List every doc you left
   alone and why in the report.
@@ -257,7 +262,9 @@ repo name in `docs/WORKTREE_HERDR_AGENTS.md`, `tests/prob/job-line-smoke.sh`,
 
 Run each at the pinned revision FIRST and record the baseline:
 
-- `make check` exits 0.
+- `make check` exits 0. If shellcheck is still not installed on minius, the one permitted
+  failure is `check-shellcheck` with `ShellCheck missing`; then run `make -k check`, record
+  that it is the only failing target, and say so.
 - `zsh tests/jobs/hibernate-smoke.zsh` (renamed path afterwards): record pass and fail.
 - `zsh tests/jobs/tee-smoke.zsh`, `zsh tests/jobs/smoke.zsh`, `zsh tests/jobs/claude-smoke.zsh`:
   record pass, fail and skip counts and the failing assertions for each. Measure them;
