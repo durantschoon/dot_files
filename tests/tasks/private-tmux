@@ -1,12 +1,12 @@
 #!/usr/bin/env -S zsh -f
 # -*- mode: sh; -*-
 #
-# tests/jobs/private-tmux -- the ONLY way a test or a probe in this repo may
+# tests/tasks/private-tmux -- the ONLY way a test or a probe in this repo may
 # reach tmux.
 #
-#   PRIVATE_TMUX_DIR=DIR tests/jobs/private-tmux [tmux ARGS...]
-#   tests/jobs/private-tmux --print-socket
-#   PRIVATE_TMUX_DEFAULT_DIR=/tmp tests/jobs/private-tmux --default-ls
+#   PRIVATE_TMUX_DIR=DIR tests/tasks/private-tmux [tmux ARGS...]
+#   tests/tasks/private-tmux --print-socket
+#   PRIVATE_TMUX_DEFAULT_DIR=/tmp tests/tasks/private-tmux --default-ls
 #
 # Why this file exists, measured (stage 14 D1, and the reason stage 15 was
 # written): a throwaway measurement harness set TMUX_TMPDIR to a path under the

@@ -101,11 +101,11 @@ class AgentsTest(unittest.TestCase):
             self.assertEqual(file.read_text(), original)
 
     def test_pause_guard_blocks_relaunch_including_pinned_agents(self):
-        script = '''source "$1/.jobs.zsh"
-source "$1/.agent-jobs.zsh"
-_agent_job_guard() { return 0; }
+        script = '''source "$1/.tasks.zsh"
+source "$1/.agent-tasks.zsh"
+_agent_task_guard() { return 0; }
 _agent_engine_check() { return 0; }
-_agent_job_labels() { print label.sol; }
+_agent_task_labels() { print label.sol; }
 _agent_agent_session() { print repo-sol; }
 _agent_agent_engine() { print codex; }
 _agent_agent_wd() { print /tmp/repo; }
@@ -130,15 +130,15 @@ agent-relaunch codex --all
             self.assertNotIn("kickstarting", result.stderr)
 
     def login_gate(self, env_org, task, live="", pinned=False):
-        """Exit status of `agent-relaunch claude --check TASK` for two agents (a older, b newer)
+        """Exit status of `agent-relaunch claude --check NAME` for two agents (a older, b newer)
         sharing one checkout, with every function that would touch launchd or tmux stubbed."""
-        script = f'''source "$1/.jobs.zsh"
-source "$1/.agent-jobs.zsh"
-_agent_job_guard() {{ return 0; }}
+        script = f'''source "$1/.tasks.zsh"
+source "$1/.agent-tasks.zsh"
+_agent_task_guard() {{ return 0; }}
 _agent_engine_check() {{ return 0; }}
-_agent_job_check_owner() {{ return 0; }}
-launchd-label() {{ print local.job.$1; }}
-_agent_job_labels() {{ print local.job.a; print local.job.b; }}
+_agent_task_check_owner() {{ return 0; }}
+launchd-label() {{ print local.task.$1; }}
+_agent_task_labels() {{ print local.task.a; print local.task.b; }}
 _agent_agent_session() {{ print repo-${{1##*.}}; }}
 _agent_agent_engine() {{ print claude; }}
 _agent_agent_wd() {{ print /tmp/repo; }}

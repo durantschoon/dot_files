@@ -1,14 +1,14 @@
 #!/usr/bin/env -S zsh -f
 # -*- mode: sh; -*-
 #
-# tests/jobs/podman-live.zsh -- the container half of .jobs.zsh against a REAL
+# tests/tasks/podman-live.zsh -- the container half of .tasks.zsh against a REAL
 # engine.
 #
-#   ./tests/jobs/podman-live.zsh          (also: make check-jobs-live-tests)
+#   ./tests/tasks/podman-live.zsh          (also: make check-tasks-live-tests)
 #
-# tests/jobs/smoke.zsh next door covers the same verbs, but its `docker' and
+# tests/tasks/smoke.zsh next door covers the same verbs, but its `docker' and
 # `podman' are scratch-dir scripts that record their argv: it can prove what
-# .jobs.zsh ASKS an engine for and nothing about what an engine ANSWERS.  Every
+# .tasks.zsh ASKS an engine for and nothing about what an engine ANSWERS.  Every
 # Podman-shaped decision in the container layer -- the reachability probe, the
 # fully-qualified default image, --init, the `always' -> `unless-stopped'
 # rewrite, and the premise that a rootless container writing into the
@@ -19,17 +19,17 @@
 # Run with -f (no rc files): it must pass with nothing from the developer's
 # interactive shell in scope.  The copy under test is the one next to this file
 # (${0:A:h}/../..), never ~/dot_files -- $WT/bin goes on the front of PATH so
-# the job-tee that gets bind-mounted into the container is the WORKTREE's and
-# not the fallback in _job_tee (.jobs.zsh:101).
+# the task-tee that gets bind-mounted into the container is the WORKTREE's and
+# not the fallback in _task_tee (.tasks.zsh:101).
 #
 # Preflight: without a reachable podman this prints one SKIP line and exits 0,
 # so it is safe to invoke anywhere, including a Mac that has no podman at all.
 # A skipped run proves nothing and says so.
 #
 # It must leave the machine as it found it.  Everything it creates carries the
-# per-run token jobpodman-<pid>: a scratch git repo under $TMPDIR whose slug is
-# job-podman-<pid>, and hence containers named job-podman-<pid>-t<N> carrying
-# the label job.repo=job-podman-<pid>.  The cleanup removes every container
+# per-run token taskpodman-<pid>: a scratch git repo under $TMPDIR whose slug is
+# task-podman-<pid>, and hence containers named task-podman-<pid>-t<N> carrying
+# the label task.repo=task-podman-<pid>.  The cleanup removes every container
 # matching that label filter and then the scratch tree -- on success, on the
 # first failing assertion, and on INT/TERM/HUP/PIPE alike.  It never runs
 # `rmi': the debian image predates this test and outlives it.
@@ -46,9 +46,9 @@ emulate -L zsh
 setopt no_nomatch
 zmodload zsh/datetime 2>/dev/null
 
-typeset -g WT=${${0:A:h}:h:h}            # worktree root: tests/jobs/.. /..
-typeset -g JOBS_ZSH=$WT/.jobs.zsh
-[[ -r $JOBS_ZSH ]] || { print -u2 "podman-live: cannot read $JOBS_ZSH"; exit 1 }
+typeset -g WT=${${0:A:h}:h:h}            # worktree root: tests/tasks/.. /..
+typeset -g TASKS_ZSH=$WT/.tasks.zsh
+[[ -r $TASKS_ZSH ]] || { print -u2 "podman-live: cannot read $TASKS_ZSH"; exit 1 }
 
 # --------------------------------------------------------------------------
 # Preflight, and the first half of question 1
@@ -68,7 +68,7 @@ typeset -g JOBS_ZSH=$WT/.jobs.zsh
 typeset -g SKIP_LINE="SKIP: no reachable docker or podman -- nothing tested"
 
 # Which engine SHOULD win the probe, worked out here rather than asked of the
-# code under test: the first candidate, in _job_ctr's order, that is both on
+# code under test: the first candidate, in _task_ctr's order, that is both on
 # PATH and answers `info'.  On the Linux host this test was written for that is
 # podman, because docker is not installed at all -- so assertion 1 watches the
 # first candidate fall through for real instead of through a fake with a
@@ -107,29 +107,29 @@ done
 # Paths, identity, environment
 # --------------------------------------------------------------------------
 
-typeset -g TOKEN=jobpodman-$$
+typeset -g TOKEN=taskpodman-$$
 typeset -g BASE=${${TMPDIR:-/tmp}%/}/$TOKEN
 mkdir -p -- "$BASE" || exit 1
 BASE=${BASE:A}                            # physical path: git reports physical
-typeset -g REPO=$BASE/Job_Podman.$$
-typeset -g SLUG=job-podman-$$             # what _job_slugify makes of the above
+typeset -g REPO=$BASE/Task_Podman.$$
+typeset -g SLUG=task-podman-$$             # what _task_slugify makes of the above
 mkdir -p -- "$REPO" || exit 1
 git init -q -- "$REPO" 2>/dev/null || { print -u2 "podman-live: git init failed"; exit 1 }
 
-# $WT/bin first so the bind-mounted job-tee is the worktree's copy, not the
-# ~/dot_files fallback in _job_tee.  Nothing else about the environment is
+# $WT/bin first so the bind-mounted task-tee is the worktree's copy, not the
+# ~/dot_files fallback in _task_tee.  Nothing else about the environment is
 # faked: this test wants the real engine and the real filesystem.
 export PATH=$WT/bin:$PATH
-unset JOB_CONTAINER_CLI JOB_DOCKER_IMAGE
-typeset -ga JOB_DOCKER_ARGS=()
-# No host in JOB_HOSTS: job-promote's source survey asks tmux "where is this
+unset TASK_CONTAINER_CLI TASK_DOCKER_IMAGE JOB_CONTAINER_CLI JOB_DOCKER_IMAGE   # (old names are read as fallbacks)
+typeset -ga TASK_DOCKER_ARGS=()
+# No host in TASK_HOSTS: task-promote's source survey asks tmux "where is this
 # session" on every host in it, and the default (minius) would put a real ssh
 # with a 3 s connect timeout in the middle of an offline test.  The only network
 # this file may touch is podman's own registry access.
-typeset -ga JOB_HOSTS=()
-typeset -g  JOB_HOST=local
+typeset -ga TASK_HOSTS=()
+typeset -g  TASK_HOST=local
 
-# Independent verification goes straight to the engine, never through _job_ctr.
+# Independent verification goes straight to the engine, never through _task_ctr.
 xctr() { command "$ENGINE" "$@" }
 # The default image _docker_image should land on for the engine that won.
 typeset -g WANT_IMAGE=debian:stable-slim
@@ -138,8 +138,8 @@ typeset -g WANT_IMAGE=debian:stable-slim
 # --------------------------------------------------------------------------
 # Cleanup: every container of this run, then the scratch tree
 # --------------------------------------------------------------------------
-# The label filter is the contract: docker-run stamps job.repo=<slug> on every
-# container it starts (.jobs.zsh:962), so asking the engine for that label is
+# The label filter is the contract: docker-run stamps task.repo=<slug> on every
+# container it starts (.tasks.zsh:962), so asking the engine for that label is
 # asking for exactly this run's containers and nothing else.  Names are NOT
 # enumerated here -- a promotion can start a container for any task, so the set
 # is not known in advance, which is the same lesson stage 07 taught the smoke
@@ -149,7 +149,7 @@ typeset -g WANT_IMAGE=debian:stable-slim
 # one drives a container engine and never tmux, so there is nothing here to
 # contain -- which is the reason to check rather than the reason not to. A
 # suite that is sure it never talks to tmux is precisely the one that would
-# not notice if something it ran did. tests/jobs/private-tmux's --default-ls
+# not notice if something it ran did. tests/tasks/private-tmux's --default-ls
 # is the only thing any test here can express against the user's own server,
 # and reading is all it does.
 typeset -g PT=${0:A:h}/private-tmux
@@ -166,7 +166,7 @@ live_cleanup() {
   LIVE_CLEANED=1
   cd / 2>/dev/null                        # so $BASE can be removed from under us
   local n
-  for n in ${(f)"$(xctr ps -a --filter "label=job.repo=$SLUG" --format '{{.Names}}' 2>/dev/null)"}; do
+  for n in ${(f)"$(xctr ps -a --filter "label=task.repo=$SLUG" --format '{{.Names}}' 2>/dev/null)"}; do
     [[ -n $n ]] && xctr rm -f -- "$n" >/dev/null 2>&1
   done
   command rm -rf -- "$BASE"
@@ -213,7 +213,7 @@ owner_uid() { command stat -L -c '%u' -- "$1" 2>/dev/null || command stat -L -f 
 # A log line collapsed to one line, for a note.
 oneline() { print -r -- "${${1//$'\n'/ | }//  / }" }
 
-source "$JOBS_ZSH" || { print -u2 "podman-live: sourcing $JOBS_ZSH failed"; exit 1 }
+source "$TASKS_ZSH" || { print -u2 "podman-live: sourcing $TASKS_ZSH failed"; exit 1 }
 
 cd -- "$REPO" || exit 1
 print -r -- "# podman-live $TOKEN  repo=$REPO  slug=$SLUG"
@@ -223,21 +223,21 @@ print -r -- "# zsh $ZSH_VERSION, $(command $ENGINE --version), host=$HOST, uid=$
 # Preconditions (not among the ten, but every assertion below leans on them)
 # --------------------------------------------------------------------------
 
-eqlit "pre: job-root is the scratch repo"        "$(job-root)" "$REPO"
-eqlit "pre: job-repo is this run's slug"         "$(job-repo)" "$SLUG"
-eqlit "pre: job-tee resolves inside the worktree" "$(_job_tee)" "$WT/bin/job-tee"
+eqlit "pre: task-root is the scratch repo"        "$(task-root)" "$REPO"
+eqlit "pre: task-repo is this run's slug"         "$(task-repo)" "$SLUG"
+eqlit "pre: task-tee resolves inside the worktree" "$(_task_tee)" "$WT/bin/task-tee"
 eq    "pre: no container of this slug exists yet" \
-      "$(xctr ps -a --filter "label=job.repo=$SLUG" --format '{{.Names}}' 2>&1)" ""
+      "$(xctr ps -a --filter "label=task.repo=$SLUG" --format '{{.Names}}' 2>&1)" ""
 
 # --------------------------------------------------------------------------
 # 1. The probe resolves a real engine, lazily
 # --------------------------------------------------------------------------
 
-eq   "1  sourcing .jobs.zsh picks no CLI" "${JOB_CONTAINER_CLI-unset}" "unset"
+eq   "1  sourcing .tasks.zsh picks no CLI" "${TASK_CONTAINER_CLI-unset}" "unset"
 note "1  docker on PATH: [${DOCKER_WHERE:-absent}]"
 docker-ls >/dev/null 2>&1                 # in THIS shell: the cache is the point
 eqlit "1  the first docker-* verb resolves the engine by reachability" \
-      "${JOB_CONTAINER_CLI-unset}" "$ENGINE"
+      "${TASK_CONTAINER_CLI-unset}" "$ENGINE"
 note "1  ... and that engine is [$ENGINE], so the default image is [$WANT_IMAGE]"
 
 # --------------------------------------------------------------------------
@@ -249,7 +249,7 @@ note "1  ... and that engine is [$ENGINE], so the default image is [$WANT_IMAGE]
 # to be the one that either starts the container or does not.
 
 out=$(docker-run t1 -- sh -c 'echo hi; exit 0' 2>&1); rc=$?
-rc0   "2  docker-run t1 with no --image and no JOB_DOCKER_IMAGE exits 0" "$rc" "$out"
+rc0   "2  docker-run t1 with no --image and no TASK_DOCKER_IMAGE exits 0" "$rc" "$out"
 eqlit "2  the engine started it from the fully-qualified default" \
       "$(xctr container inspect -f '{{.Config.Image}}' "$SLUG-t1" 2>&1)" "$WANT_IMAGE"
 
@@ -261,12 +261,12 @@ waitfor ctr_stopped "$SLUG-t1" \
   || fail "3  t1's container finished within 30 s" "state: [$(ctr_state "$SLUG-t1")]"
 ok "3  t1's container finished (bounded poll, 30 s)"
 
-typeset -g LOG; LOG=$(job-logfile t1)
-eqlit "3  job-logfile resolves the latest-log symlink" "$LOG" "$REPO/logs/t1.latest.log"
+typeset -g LOG; LOG=$(task-logfile t1)
+eqlit "3  task-logfile resolves the latest-log symlink" "$LOG" "$REPO/logs/t1.latest.log"
 eq    "3  ... and it is a real file on the host" "$([[ -f $LOG ]] && print yes)" "yes"
 typeset -g LOGTXT; LOGTXT=$(command cat -- "$LOG" 2>&1)
 has   "3  the container's stdout crossed the mount" "$LOGTXT" "hi"
-has   "3  job-tee wrote its exit footer for status 0" "$LOGTXT" "== job-tee exit   0 at "
+has   "3  task-tee wrote its exit footer for status 0" "$LOGTXT" "== task-tee exit   0 at "
 # The rootless mapping in practice: the container ran as its own root, and this
 # user is what that root is on this side of the mount.
 eqlit "3  the host user owns the file the container wrote" "$(owner_uid "$LOG")" "$UID"
@@ -275,9 +275,9 @@ eqlit "3  the host user owns the file the container wrote" "$(owner_uid "$LOG")"
 # 4. The record says what was actually run
 # --------------------------------------------------------------------------
 
-eqlit "4  logs/t1.job records runner=docker" "$(_job_record_get t1 runner)" "docker"
+eqlit "4  logs/t1.task records runner=docker" "$(_task_record_get t1 runner)" "docker"
 eqlit "4  ... and the image that was RESOLVED, not the one that was asked for" \
-      "$(_job_record_get t1 image)" "$WANT_IMAGE"
+      "$(_task_record_get t1 image)" "$WANT_IMAGE"
 
 # --------------------------------------------------------------------------
 # 5. A second run replaces the exited container
@@ -322,19 +322,19 @@ eqlit "7  ... and the engine says it is not running" "$(ctr_state "$SLUG-t2")" "
 
 # ---- question 3, measured here while t2 is stopped but not yet restarted ----
 # docker-stop is `stop', so the engine sends SIGTERM to pid 1 -- which is the
-# --init process, not job-tee.  Stage 08 measured what that used to cost: the
+# --init process, not task-tee.  Stage 08 measured what that used to cost: the
 # container exited 143 in 87 ms, and the log ended at `== cmd sleep 300' with
-# no footer, so the job's own status existed nowhere but the engine's records.
-# job-tee now traps the signal, forwards it to the command, waits, and writes
+# no footer, so the task's own status existed nowhere but the engine's records.
+# task-tee now traps the signal, forwards it to the command, waits, and writes
 # the footer before it goes -- so there are two independent accounts of the
 # same death here and the point of this block is that they agree.
 typeset -g Q3_EXIT; Q3_EXIT=$(xctr container inspect -f '{{.State.ExitCode}}' "$SLUG-t2" 2>&1)
-typeset -g Q3_LOG;  Q3_LOG=$(job-logfile t2)
+typeset -g Q3_LOG;  Q3_LOG=$(task-logfile t2)
 typeset -g Q3_TXT;  Q3_TXT=$(command cat -- "$Q3_LOG" 2>/dev/null)
 typeset -g Q3_FOOT
-Q3_FOOT=$(print -r -- "$Q3_TXT" | command awk '/^== job-tee exit/ { print; f = 1 } END { if (!f) print "(no exit footer in the log)" }')
+Q3_FOOT=$(print -r -- "$Q3_TXT" | command awk '/^== task-tee exit/ { print; f = 1 } END { if (!f) print "(no exit footer in the log)" }')
 typeset -g Q3_LAST; Q3_LAST=$(print -r -- "$Q3_TXT" | command awk 'NF { l = $0 } END { print l }')
-typeset -g Q3_PREFIX="== job-tee exit   143 at "
+typeset -g Q3_PREFIX="== task-tee exit   143 at "
 
 eqlit "Q3 the engine's account of the stopped container is 143" "$Q3_EXIT" "143"
 has   "Q3 the host log now ends with a footer recording that same 143" "$Q3_TXT" "$Q3_PREFIX"
@@ -372,7 +372,7 @@ rc0   "8  docker-run t3 --restart always exits 0" "$rc" "$out"
 eqlit "8  the engine was given unless-stopped, not always" \
       "$(xctr container inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$SLUG-t3" 2>&1)" "unless-stopped"
 eqlit "8  the record keeps the policy as the USER spelled it" \
-      "$(_job_record_get t3 restart)" "always"
+      "$(_task_record_get t3 restart)" "always"
 waitfor ctr_running "$SLUG-t3" || fail "8  t3 is running within 30 s" "state: [$(ctr_state "$SLUG-t3")]"
 out=$(docker-stop t3 2>&1); rc=$?
 rc0 "8  docker-stop t3 exits 0" "$rc" "$out"
@@ -383,25 +383,25 @@ rc0 "8  docker-rm t3 exits 0" "$rc" "$out"
 eq  "8  ... and the container is gone" "$(ctr_gone "$SLUG-t3" && print gone)" "gone"
 
 # --------------------------------------------------------------------------
-# 9. job-promote reads LIVE state, not the record
+# 9. task-promote reads LIVE state, not the record
 # --------------------------------------------------------------------------
 
 waitfor ctr_stopped "$SLUG-t1" \
   || fail "9  t1's replacement container has finished" "state: [$(ctr_state "$SLUG-t1")]"
-out=$(job-promote t1 --to docker 2>&1); rc=$?
-rceq "9  job-promote t1 --to docker is refused: it is already there" "$rc" "1" "$out"
+out=$(task-promote t1 --to docker 2>&1); rc=$?
+rceq "9  task-promote t1 --to docker is refused: it is already there" "$rc" "1" "$out"
 has  "9  ... and says so" "$out" "already on docker"
 
 docker-rm t1 >/dev/null 2>&1
 eq "9  after docker-rm t1 the engine holds nothing for the task" \
    "$(ctr_gone "$SLUG-t1" && print gone)" "gone"
-out=$(job-promote t1 2>&1); rc=$?
-rc0 "9  job-promote t1 (source none -> docker) exits 0" "$rc" "$out"
+out=$(task-promote t1 2>&1); rc=$?
+rc0 "9  task-promote t1 (source none -> docker) exits 0" "$rc" "$out"
 has "9  ... and the trail names the move" "$out" "promoted none -> docker"
 waitfor ctr_exists "$SLUG-t1" || fail "9  the promotion started a real container" "$out"
 ok    "9  ... and a real container exists again"
 eqlit "9  ... running the image the record named" \
-      "$(xctr container inspect -f '{{.Config.Image}}' "$SLUG-t1" 2>&1)" "$(_job_record_get t1 image)"
+      "$(xctr container inspect -f '{{.Config.Image}}' "$SLUG-t1" 2>&1)" "$(_task_record_get t1 image)"
 
 # --------------------------------------------------------------------------
 # Question 2: who owns what the container writes, and what a non-root USER does
@@ -409,15 +409,15 @@ eqlit "9  ... running the image the record named" \
 # Rootless Podman maps the container's root to THIS user, which is why
 # assertion 3 could read the log at all.  An image with a non-root USER lands
 # somewhere else in the subuid range, and logs/ was created on the host side by
-# job-init -- so the interesting question is not ownership of what it writes
+# task-init -- so the interesting question is not ownership of what it writes
 # but whether it gets to write anything.  Measured with --user 1000:1000 on a
 # throwaway task, removed by the same label filter as the rest.
 #
 # Stage 08 measured the whole chain reporting success over an empty logs/: ln
 # and tee each said `Permission denied' into the engine's ring buffer, the
-# command ran anyway, and docker-run, the container and job-tee's own footer
-# all said 0.  A job promoted to a non-root USER would have looked perfect and
-# kept no evidence of having run.  job-tee now proves it can write the log
+# command ran anyway, and docker-run, the container and task-tee's own footer
+# all said 0.  A task promoted to a non-root USER would have looked perfect and
+# kept no evidence of having run.  task-tee now proves it can write the log
 # BEFORE running anything, so the same setup fails loudly instead -- which is
 # what is asserted here.  The one thing that has NOT changed is docker-run's
 # own status: it starts a detached container and reports on the start, not on
@@ -425,9 +425,9 @@ eqlit "9  ... running the image the record named" \
 
 note "Q2 logs/ on the host is owned by uid [$(owner_uid "$REPO/logs")]; this user is [$UID]"
 note "Q2 t1's log file is owned by uid [$(owner_uid "$LOG")] (container ran as its own root)"
-JOB_DOCKER_ARGS=(--user 1000:1000)
+TASK_DOCKER_ARGS=(--user 1000:1000)
 out=$(docker-run t4 --restart no -- sh -c 'echo from-a-non-root-user' 2>&1); rc=$?
-JOB_DOCKER_ARGS=()
+TASK_DOCKER_ARGS=()
 rc0 "Q2 docker-run t4 --user 1000:1000 still exits 0 -- it only reports the START" "$rc" "$out"
 ctr_exists "$SLUG-t4" || fail "Q2 the engine created a container for t4" "$(oneline "$out")"
 ok "Q2 ... and a container really was created"
@@ -439,8 +439,8 @@ typeset -g Q2_ENGLOG; Q2_ENGLOG=$(xctr logs "$SLUG-t4" 2>&1)
 
 # Which half of the contract applies depends on the engine's bind mount, not
 # on the code under test.  Rootless podman maps uid 1000 into the subuid
-# range, where it cannot write the host's logs/, so job-tee must refuse.
-# OrbStack's docker on macOS lets it write, so the job runs and must leave a
+# range, where it cannot write the host's logs/, so task-tee must refuse.
+# OrbStack's docker on macOS lets it write, so the task runs and must leave a
 # real log.  The failure stage 08 found -- exit 0 with no log -- fails both.
 if [[ $Q2_EXIT == 0 ]]; then
   note  "Q2 this engine's bind mount let uid 1000 write logs/ -- the recorded-run half applies"
@@ -450,12 +450,12 @@ if [[ $Q2_EXIT == 0 ]]; then
     && ok   "Q2 the container exits 0 AND logs/ gains a log file for t4" \
     || fail "Q2 the container exits 0 AND logs/ gains a log file for t4" \
             "logs/: [$(print -r -- $REPO/logs/*(N:t))]"
-  has   "Q2 ... which job-tee started properly" "$(command cat -- "$Q2_LOG" 2>/dev/null)" "== job-tee start"
+  has   "Q2 ... which task-tee started properly" "$(command cat -- "$Q2_LOG" 2>/dev/null)" "== task-tee start"
   eq    "Q2 ... and which holds the command's own output line" \
         "$(command awk '{ sub(/\r$/, "") } $0 == "from-a-non-root-user" { print "it-ran"; exit }' "$Q2_LOG" 2>/dev/null)" "it-ran"
 else
   eqlit "Q2 the container exits 1 where stage 08 measured a silent 0" "$Q2_EXIT" "1"
-  has   "Q2 ... and job-tee's refusal names the log path it could not write" "$Q2_ENGLOG" "logs/t4."
+  has   "Q2 ... and task-tee's refusal names the log path it could not write" "$Q2_ENGLOG" "logs/t4."
   has   "Q2 ... and the uid it ran as, which nothing outside the container could guess" \
         "$Q2_ENGLOG" "(uid 1000)"
   has   "Q2 ... and says plainly that it refused" "$Q2_ENGLOG" "refusing to run unrecorded"
@@ -463,23 +463,23 @@ else
   # output would be in the engine's ring buffer even with logs/ unwritable, which
   # is exactly how stage 08 saw `from-a-non-root-user' there over an empty logs/.
   # The test is a WHOLE-LINE match, not a substring: the refusal quotes the
-  # command it is refusing, so `*from-a-non-root-user*' matches job-tee's own
+  # command it is refusing, so `*from-a-non-root-user*' matches task-tee's own
   # diagnostic and proves nothing. (It did, on this block's first run.)
   eq    "Q2 ... and the command never ran at all" \
         "$(print -r -- "$Q2_ENGLOG" | command awk '{ sub(/\r$/, "") } $0 == "from-a-non-root-user" { print "it-ran"; exit }')" ""
   eq    "Q2 ... having stopped before it wrote even a log header" \
-        "$([[ $Q2_ENGLOG == *"== job-tee start"* ]] && print started)" ""
-  # Specifically no LOG. logs/t4.job is there and should be: the per-task record
+        "$([[ $Q2_ENGLOG == *"== task-tee start"* ]] && print started)" ""
+  # Specifically no LOG. logs/t4.task is there and should be: the per-task record
   # is written on the HOST by docker-run before any container exists, so it says
   # what was asked for, while the missing t4.*.log says the container never got
   # to answer. Globbing logs/t4.* instead would conflate the two.
   eq    "Q2 ... while logs/ gains no log file for t4" "$(print -r -- $REPO/logs/t4.*.log(N))" ""
 fi
 eqlit "Q2 ... though the host-written task record is there, as it always is" \
-      "$(print -r -- $REPO/logs/t4.job(N:t))" "t4.job"
+      "$(print -r -- $REPO/logs/t4.task(N:t))" "t4.task"
 note  "Q2 docker-run said: [$(oneline "$out")]"
 note  "Q2 the engine's view of the container's output: [$(oneline "$Q2_ENGLOG")]"
-note  "Q2 job-logfile t4: [$(job-logfile t4 2>/dev/null || print nothing)]"
+note  "Q2 task-logfile t4: [$(task-logfile t4 2>/dev/null || print nothing)]"
 
 # --------------------------------------------------------------------------
 # Question 1, second half: `$ENGINE info' once everything above has warmed it
@@ -501,7 +501,7 @@ note "Q1 $ENGINE info, three more after all the container work: ${(j:, :)WARM_MS
 
 live_cleanup
 eq "10 the cleanup removed every container of this run" \
-   "$(xctr ps -a --filter "label=job.repo=$SLUG" --format '{{.Names}}' 2>&1)" ""
+   "$(xctr ps -a --filter "label=task.repo=$SLUG" --format '{{.Names}}' 2>&1)" ""
 eq "10 ... and the scratch tree" "$([[ -e $BASE ]] && print left-behind)" ""
 eq "10 ... and the image it borrowed is still in the store" \
    "$(xctr image inspect "$WANT_IMAGE" >/dev/null 2>&1 && print present)" "present"

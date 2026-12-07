@@ -18,7 +18,8 @@ Everything outside the root field blocks (entries, resolved, closed sessions,
 headings, blank lines) is byte-identical.  Running --apply again changes nothing.
 
 The format is the one bin/prob-tree reads; the id prefixes come from
-bin/job-id-prefixes.
+bin/session-id-prefixes (bin/job-id-prefixes before 2026-12-06, still read
+from a checkout that predates the rename).
 
 Exit status: 0 converted or nothing to do, 2 usage error or unreadable file.
 """
@@ -33,10 +34,12 @@ UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 
 
 def id_prefixes():
-    """The session id prefixes of bin/job-id-prefixes; None when it cannot be read."""
+    """The session id prefixes of bin/session-id-prefixes; None when it cannot be read."""
     here = os.path.dirname(os.path.realpath(__file__))
-    for path in (os.path.join(here, "job-id-prefixes"),
-                 os.path.join(HOME, "dot_files", "bin", "job-id-prefixes")):
+    paths = []
+    for name in ("session-id-prefixes", "job-id-prefixes"):   # the old name last
+        paths += [os.path.join(here, name), os.path.join(HOME, "dot_files", "bin", name)]
+    for path in paths:
         try:
             lines = open(path, encoding="utf-8").read().splitlines()
         except OSError:
@@ -51,7 +54,7 @@ def id_prefixes():
                 return None
             found.append(cells[0])
         return found
-    sys.stderr.write("prob-format-migrate: cannot read bin/job-id-prefixes\n")
+    sys.stderr.write("prob-format-migrate: cannot read bin/session-id-prefixes\n")
     return None
 
 

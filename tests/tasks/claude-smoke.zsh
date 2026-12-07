@@ -1,18 +1,18 @@
 #!/usr/bin/env -S zsh -f
 # -*- mode: sh; -*-
 #
-# tests/jobs/claude-smoke.zsh -- smoke test for .agent-jobs.zsh, covering the
-# Claude, Codex and AGY wrappers on top of .jobs.zsh. Historical filename kept
+# tests/tasks/claude-smoke.zsh -- smoke test for .agent-tasks.zsh, covering the
+# Claude, Codex and AGY wrappers on top of .tasks.zsh. Historical filename kept
 # so existing make/CI invocations still run the suite.
 #
-#   zsh -f tests/jobs/claude-smoke.zsh
+#   zsh -f tests/tasks/claude-smoke.zsh
 #
 # Same discipline as smoke.zsh: -f (no rc files), the copies under test are the
 # ones next to this file, $HOME is a scratch directory, tmux runs on a private
 # server under a scratch TMUX_TMPDIR, `claude` is a fake on PATH that records
-# its argv and sleeps, and _job_tmux_attach is shadowed with a printer so no
+# its argv and sleeps, and _task_tmux_attach is shadowed with a printer so no
 # assertion needs a tty. One REAL launchd agent is bootstrapped (label
-# local.job.claude-smoke-<pid>.t1, in the scratch $HOME's LaunchAgents) and
+# local.task.claude-smoke-<pid>.t1, in the scratch $HOME's LaunchAgents) and
 # the EXIT trap boots it out again, on success and on the first failure alike.
 
 emulate -L zsh
@@ -26,7 +26,7 @@ typeset -g WT=${${0:A:h}:h:h}
 # agent-run's second half used to be launchd and nothing else, so off darwin
 # every claude-* verb returned before doing anything and this suite skipped
 # itself whole. That is no longer true: the registry under
-# ${XDG_DATA_HOME:-$HOME/.local/share}/agent-jobs carries the same definition
+# ${XDG_DATA_HOME:-$HOME/.local/share}/agent-tasks carries the same definition
 # on every platform, and agent-relaunch kickstarts from it with `sh -c'. So the
 # suite now RUNS on Linux, Guix and WSL, and only the genuinely
 # launchd-specific assertions are skipped one at a time.
@@ -65,7 +65,7 @@ mkdir -p -- "$REPO" "$FAKEBIN" "$BASE/tmux" "$HOME_LOCAL/Library/LaunchAgents" |
 git init -q -- "$REPO" || { print -u2 "claude-smoke: git init failed"; exit 1 }
 
 # --------------------------------------------------------------------------
-# Containment (stage 15): tests/jobs/private-tmux is the only route to tmux
+# Containment (stage 15): tests/tasks/private-tmux is the only route to tmux
 # --------------------------------------------------------------------------
 # This suite calls `kill-server' in its cleanup, which is the command that
 # destroyed seven of the user's live Claude sessions in stage 14 after an
@@ -89,8 +89,8 @@ typeset -g CS_SOCK="$(PRIVATE_TMUX_DIR=$BASE/tmux "$PT" --print-socket)"
 # label is a row in macOS's Login Items, and a fresh one per run means a fresh
 # "can run in the background" notification per run plus a dead entry left
 # behind. Everything else keeps its claudesmoke-<pid> token.
-typeset -g JOB_LAUNCHD_SLUG=claudesmoke
-typeset -g LD_LABEL=local.job.$JOB_LAUNCHD_SLUG.t1
+typeset -g TASK_LAUNCHD_SLUG=claudesmoke
+typeset -g LD_LABEL=local.task.$TASK_LAUNCHD_SLUG.t1
 typeset -g LD_PLIST=$HOME_LOCAL/Library/LaunchAgents/$LD_LABEL.plist
 
 # The fake claude: append its argv, one per line, then wait to be killed.
@@ -110,16 +110,16 @@ if [ "\$(cat "$BASE/claude-fail-mode" 2>/dev/null)" = exit-1 ]; then
   echo "No conversation found to continue." >&2
   exit 1
 fi
-# Exit on demand, per task: with claude-exit-on-TASK present, wait for
-# claude-exit-now-TASK and exit with the status it holds (section 7).
-if [ -n "\$JOB_TASK" ] && [ -e "$BASE/claude-exit-on-\$JOB_TASK" ]; then
-  while [ ! -e "$BASE/claude-exit-now-\$JOB_TASK" ]; do sleep 0.2; done
-  exit "\$(cat "$BASE/claude-exit-now-\$JOB_TASK")"
+# Exit on demand, per task: with claude-exit-on-NAME present, wait for
+# claude-exit-now-NAME and exit with the status it holds (section 7).
+if [ -n "\$TASK_NAME" ] && [ -e "$BASE/claude-exit-on-\$TASK_NAME" ]; then
+  while [ ! -e "$BASE/claude-exit-now-\$TASK_NAME" ]; do sleep 0.2; done
+  exit "\$(cat "$BASE/claude-exit-now-\$TASK_NAME")"
 fi
 exec sleep 300
 FAKE
 chmod +x "$FAKEBIN/claude"
-ln -sfn -- "$WT/bin/job-tee" "$FAKEBIN/job-tee"
+ln -sfn -- "$WT/bin/task-tee" "$FAKEBIN/task-tee"
 
 # A space and apostrophe in the executable path exercise BOTH quoting layers:
 # the initial tmux pane command and the launchd -> tmux -> shell resume command.
@@ -146,7 +146,7 @@ FAKE
 done
 
 export HOME=$HOME_LOCAL
-# The registry is ${XDG_DATA_HOME:-$HOME/.local/share}/agent-jobs, so
+# The registry is ${XDG_DATA_HOME:-$HOME/.local/share}/agent-tasks (agent-jobs before 2026-12-06), so
 # redirecting HOME alone does NOT contain it: on any host where XDG_DATA_HOME
 # is set (Guix sets it), the agents this suite registers land in the USER'S
 # real registry, where a later agent-relaunch would try to kickstart them --
@@ -159,17 +159,18 @@ export XDG_DATA_HOME=$HOME_LOCAL/.local/share
 # USER'S table, and its result depended on it) and the session log the tmux
 # hooks write.
 export XDG_STATE_HOME=$HOME_LOCAL/.local/state
-# Run from an agent's shell, the suite inherits that session's job variables.
-# AGENT_JOB_CONFIRM=no is the one that mattered: it is the permission the
+# Run from an agent's shell, the suite inherits that session's task variables.
+# AGENT_JOB_CONFIRM=no (today AGENT_TASK_CONFIRM) is the one that mattered: it is the permission the
 # "refuses without a terminal" cases assert is missing, and with it 27 of them
 # failed (measured 2026-12-04 from a session on orb-guix, whose tmux server
 # had it in its global environment).
-unset AGENT_JOB_CONFIRM CLAUDE_JOB_CONFIRM JOB_TASK JOB_REPO JOB_AGENT_ENGINE
+unset AGENT_TASK_CONFIRM CLAUDE_TASK_CONFIRM TASK_NAME TASK_REPO TASK_AGENT_ENGINE \
+      AGENT_JOB_CONFIRM CLAUDE_JOB_CONFIRM JOB_TASK JOB_REPO JOB_AGENT_ENGINE   # and their names before 2026-12-06, which are read as fallbacks
 export TMUX_TMPDIR=$BASE/tmux
 export PATH=$FAKEBIN:$PATH
-export CLAUDE_JOB_BIN=$FAKEBIN/claude
-export CODEX_JOB_BIN=$CODEX_FAKE
-export AGY_JOB_BIN=$FAKEBIN/agy
+export CLAUDE_TASK_BIN=$FAKEBIN/claude
+export CODEX_TASK_BIN=$CODEX_FAKE
+export AGY_TASK_BIN=$FAKEBIN/agy
 unset TMUX
 
 typeset -g FAILS=0 N=0 N_SKIP=0
@@ -191,7 +192,7 @@ reg_refute() { local msg=$1; shift; (( HAS_LAUNCHD )) && { skip "$msg" "registry
 # Where an agent's definition lives on this host, and what to call it. The
 # registry conf and the plist carry the same relaunch command, so every
 # assertion about the CONTENT of a definition runs on both.
-typeset -g REG_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/agent-jobs"
+typeset -g REG_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/agent-tasks"
 typeset -g DEFKIND=plist
 (( HAS_LAUNCHD )) || DEFKIND="registry conf"
 def_file() { if (( HAS_LAUNCHD )); then print -r -- "$HOME_LOCAL/Library/LaunchAgents/$1.plist"; else print -r -- "$REG_DIR/$1.conf"; fi }
@@ -235,7 +236,7 @@ typeset -g LD_DEF="$(def_file "$LD_LABEL")"
 # bounded (10 s in 0.5 s steps); never a fixed sleep.
 wait_for_argv() { local pat=$1 file=${2:-$ARGV_FILE} i; for i in {1..20}; do grep -qx -- "$pat" "$file" 2>/dev/null && return 0; sleep 0.5; done; return 1 }
 # `launchctl bootstrap' returns before the RunAtLoad program has run, and that
-# program's whole job is to recreate a missing session. A session killed in
+# program's whole task is to recreate a missing session. A session killed in
 # that window therefore comes straight back on its own, and a test that then
 # asked claude-relaunch to bring it back would be measuring launchd (measured:
 # section 3(b)'s t3 case failed exactly this way). So wait until the agent has
@@ -294,7 +295,7 @@ cleanup() {
   local pl; for pl in p1 p2 p3 p4 e1 e2 q1 u1; do
     ptmux kill-session -t "=${PRUNE_SLUG_OF[$pl]:-none}" >/dev/null 2>&1
     ptmux kill-session -t "=${ENDED_SLUG_OF[$pl]:-none}" >/dev/null 2>&1
-    _agent_prune_remove "local.job.$JOB_LAUNCHD_SLUG.$pl" >/dev/null 2>&1
+    _agent_prune_remove "local.task.$TASK_LAUNCHD_SLUG.$pl" >/dev/null 2>&1
   done
   cd "$REPO" 2>/dev/null && codex-rm cx >/dev/null 2>&1
   cd "$REPO" 2>/dev/null && codex-rm sx >/dev/null 2>&1
@@ -304,7 +305,7 @@ cleanup() {
   [[ -n ${REPO6-} ]] && cd "$REPO6" 2>/dev/null && claude-rm g0 >/dev/null 2>&1
   local l
   if (( HAS_LAUNCHD )); then
-    for l in "$HOME_LOCAL"/Library/LaunchAgents/local.job.$JOB_LAUNCHD_SLUG.*.plist(N); do
+    for l in "$HOME_LOCAL"/Library/LaunchAgents/local.task.$TASK_LAUNCHD_SLUG.*.plist(N); do
       launchctl bootout "gui/$(id -u)/${${l:t}%.plist}" >/dev/null 2>&1
     done
     launchctl bootout "gui/$(id -u)/$LD_LABEL" >/dev/null 2>&1
@@ -318,15 +319,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-source "$WT/.jobs.zsh" || exit 1
-source "$WT/.agent-jobs.zsh" || exit 1
+source "$WT/.tasks.zsh" || exit 1
+source "$WT/.agent-tasks.zsh" || exit 1
 # No tty here: record the attach instead of doing it.
-_job_tmux_attach() { print -r -- "attach $1 $2" >> "$BASE/attach.txt" }
+_task_tmux_attach() { print -r -- "attach $1 $2" >> "$BASE/attach.txt" }
 # The reminder-and-Enter before a new session would block on a terminal
 # stdin; shadow it, after checking the real one is a no-op off a terminal.
-_agent_job_confirm </dev/null t0 claude-smoke-t0 claude; typeset -g RC=$?
-assert "_agent_job_confirm is a no-op when stdin is not a terminal" test $RC -eq 0
-_agent_job_confirm() { print -r -- "confirm $1 $2" >> "$BASE/confirm.txt" }
+_agent_task_confirm </dev/null t0 claude-smoke-t0 claude; typeset -g RC=$?
+assert "_agent_task_confirm is a no-op when stdin is not a terminal" test $RC -eq 0
+_agent_task_confirm() { print -r -- "confirm $1 $2" >> "$BASE/confirm.txt" }
 
 cd "$REPO" || exit 1
 print "claude-smoke: $SLUG in $BASE"
@@ -347,7 +348,7 @@ assert "the agent registry is inside this run's scratch tree" \
 typeset -g STALE STALE_OUT
 if (( HAS_LAUNCHD )); then
   STALE_OUT=$(launchctl list 2>/dev/null \
-    | awk -v p="local.job.$JOB_LAUNCHD_SLUG." 'NR > 1 && index($3, p) == 1 { print $3 }')
+    | awk -v p="local.task.$TASK_LAUNCHD_SLUG." 'NR > 1 && index($3, p) == 1 { print $3 }')
   for STALE in ${(f)STALE_OUT}; do
     [[ -n $STALE ]] || continue
     print "  note a stale agent $STALE was still loaded at start-up; booting it out"
@@ -355,7 +356,7 @@ if (( HAS_LAUNCHD )); then
   done
 fi
 
-# 1. claude-run TASK PROMPT: session, argv, agent, attach.
+# 1. claude-run NAME PROMPT: session, argv, agent, attach.
 claude-run t1 "first prompt" 2>"$BASE/run1.err"; typeset -g RC=$?
 assert "claude-run exits 0" test $RC -eq 0
 assert "tmux session $SLUG-t1 exists" ptmux has-session -t "=$SLUG-t1"
@@ -372,16 +373,16 @@ assert "$DEFKIND relaunch carries --continue" grep -q -- '--continue' "$LD_DEF"
 # running inside it can write logs/<task>.recap.md without being told. Asserted
 # on the relaunch command too, because a session brought back after a reboot
 # must know the same things the one it replaces knew.
-assert "$DEFKIND relaunch carries the task identity too" grep -q -- 'JOB_TASK=t1' "$LD_DEF"
-assert "the session carries JOB_TASK" \
-  test "$(ptmux show-environment -t "=$SLUG-t1" JOB_TASK 2>/dev/null)" = "JOB_TASK=t1"
-assert "… and JOB_REPO" \
-  test "$(ptmux show-environment -t "=$SLUG-t1" JOB_REPO 2>/dev/null)" = "JOB_REPO=$SLUG"
-# The agent's program is its own per-task name for job-tee, so Login Items can
+assert "$DEFKIND relaunch carries the task identity too" grep -q -- 'TASK_NAME=t1' "$LD_DEF"
+assert "the session carries TASK_NAME" \
+  test "$(ptmux show-environment -t "=$SLUG-t1" TASK_NAME 2>/dev/null)" = "TASK_NAME=t1"
+assert "… and TASK_REPO" \
+  test "$(ptmux show-environment -t "=$SLUG-t1" TASK_REPO 2>/dev/null)" = "TASK_REPO=$SLUG"
+# The agent's program is its own per-task name for task-tee, so Login Items can
 # tell one Claude session from another (stage 15 item 3).
-typeset -g CS_PROG="$HOME/Library/Application Support/local.job/$LD_LABEL/$SLUG-t1"
-ld_assert "the agent's program is a per-task name, not job-tee" grep -q -- "$SLUG-t1</string>" "$LD_DEF"
-ld_assert "… and that name is a symlink to job-tee" test "${CS_PROG:A}" = "$WT/bin/job-tee"
+typeset -g CS_PROG="$HOME/Library/Application Support/local.task/$LD_LABEL/$SLUG-t1"
+ld_assert "the agent's program is a per-task name, not task-tee" grep -q -- "$SLUG-t1</string>" "$LD_DEF"
+ld_assert "… and that name is a symlink to task-tee" test "${CS_PROG:A}" = "$WT/bin/task-tee"
 assert "attached once" test "$(wc -l < "$BASE/attach.txt")" -eq 1
 # RunAtLoad ran the relaunch immediately: with the session present it must be a no-op.
 assert "recovery did not start a second claude" test "$(grep -c -- '^--$' "$ARGV_FILE")" -eq 1
@@ -415,7 +416,7 @@ assert "relaunched claude did not get the old prompt" test "$(grep -cx -- 'first
 # the user will spend an evening looking for.
 claude-run t2 "second task prompt" 2>"$BASE/run-t2.err" >/dev/null
 assert "a second claude-run in the same checkout starts" ptmux has-session -t "=$SLUG-t2"
-assert_registered "local.job.$JOB_LAUNCHD_SLUG.t2"
+assert_registered "local.task.$TASK_LAUNCHD_SLUG.t2"
 
 # claude-status with no argument lists every loaded claude-run agent.
 typeset -g CS_ST="$(claude-status 2>&1)"
@@ -433,17 +434,17 @@ assert "… lists t1 and t2 under it"               test "$(grep -c -- "$SLUG-t[
 assert "… prints no heading for an empty engine"  test "$(grep -c -- '^== ' <<<"$AS_ALL")" -eq 1
 assert "… and no per-engine 'no agents' noise"    test "$(grep -c -- 'no .* agents are' <<<"$AS_ALL")" -eq 0
 agent-status all t1 >/dev/null 2>&1; RC=$?
-assert "agent-status all TASK is a usage error"   test $RC -eq 64
+assert "agent-status all NAME is a usage error"   test $RC -eq 64
 
 # agent-status any finds a session by task, session name or label, from any
 # directory, and leaves the caller's cwd where it was.
 cd "$BASE" || exit 1
 typeset -g AS_ANY; AS_ANY="$(agent-status any t1 2>&1)"; RC=$?
-assert "agent-status any TASK works from outside the repo" test $RC -eq 0
+assert "agent-status any NAME works from outside the repo" test $RC -eq 0
 assert "… and reports that session"               grep -q -- "$SLUG-t1" <<<"$AS_ANY"
 assert "… without moving the caller"              test "$PWD" = "$BASE"
 assert "agent-status any SESSION works"           grep -q -- "$SLUG-t2" <<<"$(agent-status any "$SLUG-t2" 2>&1)"
-agent-status any "local.job.$JOB_LAUNCHD_SLUG.t1" >/dev/null 2>&1; RC=$?
+agent-status any "local.task.$TASK_LAUNCHD_SLUG.t1" >/dev/null 2>&1; RC=$?
 assert "agent-status any LABEL works"             test $RC -eq 0
 typeset -g AS_NONE; AS_NONE="$(agent-status any no-such-task 2>&1)"; RC=$?
 assert "agent-status any with no match fails"     test $RC -eq 1
@@ -454,8 +455,8 @@ assert "… and says nothing is named that"         grep -q -- "no agent session
 # the duplicate comes from a stubbed lookup rather than a real collision.
 typeset -g AS_DUP="$(
   _agent_find_any() {
-    print -r -- "local.job.a.dup"$'\t'"claude"$'\t'"dup"$'\t'"a-dup"$'\t'"/r/a"
-    print -r -- "local.job.b.dup"$'\t'"agy"$'\t'"dup"$'\t'"b-dup"$'\t'"/r/b"
+    print -r -- "local.task.a.dup"$'\t'"claude"$'\t'"dup"$'\t'"a-dup"$'\t'"/r/a"
+    print -r -- "local.task.b.dup"$'\t'"agy"$'\t'"dup"$'\t'"b-dup"$'\t'"/r/b"
   }
   agent-status any dup </dev/null 2>&1; print "rc=$?")"
 assert "several matches with no terminal fail"    grep -qx -- "rc=1" <<<"$AS_DUP"
@@ -470,16 +471,16 @@ assert "… and t1 is untouched"                    ptmux has-session -t "=$SLUG
 cd "$REPO" || exit 1
 
 # The ranking rule under test is "whose task was started most recently, per
-# that checkout's own record". _job_now writes whole seconds, and two
+# that checkout's own record". _task_now writes whole seconds, and two
 # claude-runs can easily land in the same one, which would leave the rule
 # decided by a tie-break instead of by itself. So t2's record is given a stamp
 # nothing can tie -- the fixture makes the INPUT unambiguous, it does not make
 # the answer.
-print -r -- "at=2099-01-01T00:00:00+0000" >> "$REPO/logs/t2.job"
+print -r -- "at=2099-01-01T00:00:00+0000" >> "$REPO/logs/t2.task"
 
 # Both sessions gone: the server died, which is the whole scenario.
-wait_agent_ran "local.job.$JOB_LAUNCHD_SLUG.t1" || fail "t1's agent never finished its RunAtLoad pass"
-wait_agent_ran "local.job.$JOB_LAUNCHD_SLUG.t2" || fail "t2's agent never finished its RunAtLoad pass"
+wait_agent_ran "local.task.$TASK_LAUNCHD_SLUG.t1" || fail "t1's agent never finished its RunAtLoad pass"
+wait_agent_ran "local.task.$TASK_LAUNCHD_SLUG.t2" || fail "t2's agent never finished its RunAtLoad pass"
 ptmux kill-session -t "=$SLUG-t1"
 ptmux kill-session -t "=$SLUG-t2"
 refute "t1's session is gone"  ptmux has-session -t "=$SLUG-t1"
@@ -490,7 +491,7 @@ assert "it kickstarted exactly one agent" test "$(grep -c 'kickstarting' <<<"$RL
 assert "… and SKIPPED exactly one"        test "$(grep -c 'SKIPPED' <<<"$RL_OUT")" -eq 1
 assert "the skip names the shared checkout" grep -q -- "shares the checkout $REPO" <<<"$RL_OUT"
 assert "… and gives the reason, by name"    grep -q -- "record is newer" <<<"$RL_OUT"
-assert "… and it is t1 that was skipped"    grep -q -- "SKIPPED local.job.$JOB_LAUNCHD_SLUG.t1" <<<"$RL_OUT"
+assert "… and it is t1 that was skipped"    grep -q -- "SKIPPED local.task.$TASK_LAUNCHD_SLUG.t1" <<<"$RL_OUT"
 # The record decides, and t2's is the newer one, so t2 is what comes back.
 assert "the winner is the task whose record is newest" grep -q -- "$SLUG-t2 is back" <<<"$RL_OUT"
 assert "… its session really is back" ptmux has-session -t "=$SLUG-t2"
@@ -511,16 +512,16 @@ RL_OUT="$(claude-relaunch --all 2>&1)"; RC=$?
 assert "claude-relaunch exits 0 even when it decides to kick nothing" test $RC -eq 0
 assert "a session that is up is left alone" grep -q -- "$SLUG-t2 is already up" <<<"$RL_OUT"
 assert "… its missing neighbour in the same checkout is SKIPPED" \
-  grep -q -- "SKIPPED local.job.$JOB_LAUNCHD_SLUG.t1" <<<"$RL_OUT"
+  grep -q -- "SKIPPED local.task.$TASK_LAUNCHD_SLUG.t1" <<<"$RL_OUT"
 assert "… naming the live agent as the holder of the checkout" \
-  grep -q -- "local.job.$JOB_LAUNCHD_SLUG.t2 ($SLUG-t2) already holds this checkout $REPO" <<<"$RL_OUT"
+  grep -q -- "local.task.$TASK_LAUNCHD_SLUG.t2 ($SLUG-t2) already holds this checkout $REPO" <<<"$RL_OUT"
 refute "… and NOTHING was kickstarted" grep -q -- 'kickstarting' <<<"$RL_OUT"
 refute "… so the missing neighbour is still missing" ptmux has-session -t "=$SLUG-t1"
 assert "… and the live one is untouched" ptmux has-session -t "=$SLUG-t2"
 # The rule is about the checkout, not about the argument: naming the task
 # explicitly must not be a way around it.
 RL_OUT="$(claude-relaunch t1 2>&1)"; RC=$?
-assert "claude-relaunch TASK obeys the same rule" test $RC -eq 0
+assert "claude-relaunch NAME obeys the same rule" test $RC -eq 0
 refute "… it kickstarts nothing either" grep -q -- 'kickstarting' <<<"$RL_OUT"
 assert "… and says who holds the checkout" \
   grep -q -- "already holds this checkout $REPO" <<<"$RL_OUT"
@@ -536,7 +537,7 @@ mkdir -p -- "$REPO2" && git init -q -- "$REPO2"
 cd "$REPO2" || exit 1
 claude-run t3 "third" 2>"$BASE/run-t3.err" >/dev/null
 assert "a claude-run in a second checkout starts" ptmux has-session -t "=$SLUG2-t3"
-wait_agent_ran "local.job.$JOB_LAUNCHD_SLUG.t3" || fail "t3's agent never finished its RunAtLoad pass"
+wait_agent_ran "local.task.$TASK_LAUNCHD_SLUG.t3" || fail "t3's agent never finished its RunAtLoad pass"
 ptmux kill-session -t "=$SLUG2-t3"
 RL_OUT="$(claude-relaunch --all 2>&1)"
 assert "the lone missing session is recreated" ptmux has-session -t "=$SLUG2-t3"
@@ -545,13 +546,13 @@ refute "… while nothing was skipped this time" grep -q -- "SKIPPED .*$SLUG2" <
 print "  note claude-relaunch, a lone missing session in its own checkout:"
 print -r -- "$RL_OUT" | sed 's/^/       | /'
 
-# agent-rm any with AGENT_JOB_CONFIRM=no removes a session in ANOTHER checkout:
+# agent-rm any with AGENT_TASK_CONFIRM=no removes a session in ANOTHER checkout:
 # t4 lives in REPO2 and is removed from REPO. A throwaway, so t3 stays for the
 # stash tests below.
 claude-run t4 "fourth" 2>"$BASE/run-t4.err" >/dev/null
 assert "t4 starts in the second checkout"         ptmux has-session -t "=$SLUG2-t4"
 cd "$REPO" || exit 1
-AGENT_JOB_CONFIRM=no agent-rm any "$SLUG2-t4" </dev/null 2>"$BASE/rm-any.err"; RC=$?
+AGENT_TASK_CONFIRM=no agent-rm any "$SLUG2-t4" </dev/null 2>"$BASE/rm-any.err"; RC=$?
 assert "agent-rm any SESSION removes it from another checkout" test $RC -eq 0
 refute "… its session is gone"                    ptmux has-session -t "=$SLUG2-t4"
 refute "… and it is no longer registered"         grep -q -- "$SLUG2-t4" <<<"$(agent-status all 2>&1)"
@@ -567,11 +568,11 @@ assert "… and identifies the ownership conflict" grep -q -- "conflicts" "$BASE
 codex-run cx "codex prompt" 2>"$BASE/codex-run.err" >/dev/null; RC=$?
 assert "codex-run exits 0" test $RC -eq 0
 assert "Codex session exists" ptmux has-session -t "=$SLUG-cx"
-assert "Codex engine marker is set" test "$(ptmux show-options -qv -t "$SLUG-cx" @agent-job-engine)" = codex
+assert "Codex engine marker is set" test "$(ptmux show-options -qv -t "$SLUG-cx" @agent-task-engine)" = codex
 assert "fake Codex received its prompt" wait_for_argv "codex prompt" "$BASE/codex-argv.txt"
 assert "Codex did not resume on first start" refute_codex_resume "$BASE/codex-argv.txt"
-assert "Codex $DEFKIND uses resume" grep -q -- 'resume' "$(def_file "local.job.$JOB_LAUNCHD_SLUG.cx")"
-assert "Codex $DEFKIND uses --last" grep -q -- --last "$(def_file "local.job.$JOB_LAUNCHD_SLUG.cx")"
+assert "Codex $DEFKIND uses resume" grep -q -- 'resume' "$(def_file "local.task.$TASK_LAUNCHD_SLUG.cx")"
+assert "Codex $DEFKIND uses --last" grep -q -- --last "$(def_file "local.task.$TASK_LAUNCHD_SLUG.cx")"
 typeset -g CODEX_DASH; CODEX_DASH="$(_tmux_pick_lines --all)"
 assert "tmux-dash labels Codex tasks" grep -q -- "$SLUG-cx.*\[codex\]" <<<"$CODEX_DASH"
 typeset -g CODEX_STATUS; CODEX_STATUS="$(codex-status 2>&1)"
@@ -591,7 +592,7 @@ assert "codex-rm removes the Codex session" refute_codex_session "$SLUG-cx"
 # whole output is recorded below as a note instead -- that is what the report
 # question asks for.
 print -r -- "exit-1" > "$BASE/claude-fail-mode"
-wait_agent_ran "local.job.$JOB_LAUNCHD_SLUG.t2" >/dev/null 2>&1
+wait_agent_ran "local.task.$TASK_LAUNCHD_SLUG.t2" >/dev/null 2>&1
 ptmux kill-session -t "=$SLUG-t2" >/dev/null 2>&1
 RL_OUT="$(claude-relaunch t2 2>&1)"; RC=$?
 assert "Q3 claude-relaunch still exits 0 -- it kicked what it was asked to" test $RC -eq 0
@@ -615,7 +616,7 @@ claude-status 2>&1 | sed 's/^/       | /'
 
 # 4. claude-status runs; claude-rm removes both halves.
 claude-status t1 >"$BASE/status.txt" 2>&1; RC=$?
-assert "claude-status TASK exits 0" test $RC -eq 0
+assert "claude-status NAME exits 0" test $RC -eq 0
 claude-run t1 2>/dev/null >/dev/null      # bring t1 back so claude-rm has both halves
 claude-rm t1 2>"$BASE/rm.err"; RC=$?
 assert "claude-rm exits 0" test $RC -eq 0
@@ -623,7 +624,7 @@ refute "session removed" ptmux has-session -t "=$SLUG-t1"
 refute_registered "$LD_LABEL"
 assert "$DEFKIND deleted" test ! -f "$LD_DEF"
 ld_assert "the agent's program-name directory went with it" \
-  test ! -d "$HOME/Library/Application Support/local.job/$LD_LABEL"
+  test ! -d "$HOME/Library/Application Support/local.task/$LD_LABEL"
 
 # 5(b). agent-stash-all, then agent-stash-pop on a machine whose $HOME is
 # somewhere else: the Mac -> container move (/Users/... -> /root/...) that
@@ -695,14 +696,14 @@ for s in "$SLUG-t2" "$SLUG-sx" "$SLUG-ax" "$SLUG2-t3"; do ptmux kill-session -t 
 # bootout loop finds the labels, so the popped agents are unloaded with them.
 if (( HAS_LAUNCHD )); then
   for t in t2 sx ax t3; do
-    launchctl bootout "gui/$(id -u)/local.job.$JOB_LAUNCHD_SLUG.$t" >/dev/null 2>&1
+    launchctl bootout "gui/$(id -u)/local.task.$TASK_LAUNCHD_SLUG.$t" >/dev/null 2>&1
   done
   # bootout returns while a login gate (agent-login-check, about a second) may
   # still be running; the label stays loaded until it exits, and the pop below
   # would refuse it as "loaded without a readable plist". Bounded wait.
   for t in t2 sx ax t3; do
     for i in {1..20}; do
-      launchctl print "gui/$(id -u)/local.job.$JOB_LAUNCHD_SLUG.$t" >/dev/null 2>&1 || break
+      launchctl print "gui/$(id -u)/local.task.$TASK_LAUNCHD_SLUG.$t" >/dev/null 2>&1 || break
       sleep 0.5
     done
   done
@@ -723,7 +724,7 @@ assert "… with every recorded cwd moved to the new checkout" \
   test "$(grep -c "\"cwd\":\"$REPO_NEW\"" "$HOME2/.codex/sessions/$ST_CODEX_REL")" -eq 2
 assert "the agy conversation is copied" test -f "$HOME2/.gemini/antigravity-cli/conversations/agy-conv-1.db"
 assert "t2 is registered here, pinned to its conversation" \
-  grep -qx 'conversation=claude-conv-1' "$HOME2/.local/share/agent-jobs/local.job.$JOB_LAUNCHD_SLUG.t2.conf"
+  grep -qx 'conversation=claude-conv-1' "$HOME2/.local/share/agent-tasks/local.task.$TASK_LAUNCHD_SLUG.t2.conf"
 assert "t2's session is up" ptmux has-session -t "=$SLUG-t2"
 assert "… resuming exactly that conversation" wait_for_argv 'claude-conv-1'
 assert "… in the new checkout" grep -qx -- "pwd=$REPO_NEW" "$ARGV_FILE"
@@ -741,7 +742,7 @@ command rm -f -- "$FAKEBIN/herdr"; rehash
 unset AGENT_HOMEBASE_BIN
 
 # 5. make wiring.
-assert "make check-jobs-tests runs this file" grep -q "claude-smoke.zsh" "$WT/Makefile"
+assert "make check-tasks-tests runs this file" grep -q "claude-smoke.zsh" "$WT/Makefile"
 
 # 6. agent-prune. Fixtures, all claude, with labels pinned like the rest:
 #   p1  missing, checkout deleted             -> orphaned
@@ -753,25 +754,25 @@ typeset -g REPO3=$HOME_LOCAL/Repos/Claude_Smoke3.$$
 mkdir -p -- "$REPO3" && git init -q -- "$REPO3"
 cd "$REPO3" || exit 1
 claude-run p1 "orphan" 2>/dev/null >/dev/null
-PRUNE_SLUG_OF[p1]=$(job-name p1)
+PRUNE_SLUG_OF[p1]=$(task-name p1)
 cd "$REPO2" || exit 1
 for t in p2 p3 p4; do
   claude-run $t "prune fixture $t" 2>/dev/null >/dev/null
-  PRUNE_SLUG_OF[$t]=$(job-name $t)
+  PRUNE_SLUG_OF[$t]=$(task-name $t)
 done
 for t in p1 p2 p3; do
-  wait_agent_ran "local.job.$JOB_LAUNCHD_SLUG.$t" || fail "$t's agent never finished its RunAtLoad pass"
+  wait_agent_ran "local.task.$TASK_LAUNCHD_SLUG.$t" || fail "$t's agent never finished its RunAtLoad pass"
   ptmux kill-session -t "=$PRUNE_SLUG_OF[$t]" >/dev/null 2>&1
 done
 command rm -rf -- "$REPO3"
-print -r -- "at=2000-01-01T00:00:00+0000" >> "$REPO2/logs/p2.job"
+print -r -- "at=2000-01-01T00:00:00+0000" >> "$REPO2/logs/p2.task"
 # -c: backdate what exists, create nothing. Without it this made an empty
 # p2.plist on hosts with no launchd, where agent-prune backs a plist up but
 # does not remove one, so --restore found p2 "registered again" and left its
 # conf out: one assertion failed on every Linux run since the fixture was
 # written (2026-11-13).
-touch -c -t 200001010000 -- "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.p2.conf" \
-  "$HOME_LOCAL/Library/LaunchAgents/local.job.$JOB_LAUNCHD_SLUG.p2.plist" 2>/dev/null
+touch -c -t 200001010000 -- "$REG_DIR/local.task.$TASK_LAUNCHD_SLUG.p2.conf" \
+  "$HOME_LOCAL/Library/LaunchAgents/local.task.$TASK_LAUNCHD_SLUG.p2.plist" 2>/dev/null
 cd "$REPO" || exit 1
 
 # A fresh tmux server means relaunch may still be running: refuse.
@@ -786,32 +787,32 @@ assert "… lists p1 as orphaned"                  grep -q -- "^orphaned .* $PRU
 assert "… lists p2 as stale"                     grep -q -- "^stale .* $PRUNE_SLUG_OF[p2] " <<<"$PR_OUT"
 refute "… keeps p3, missing but recent"          grep -q -- " $PRUNE_SLUG_OF[p3] " <<<"$PR_OUT"
 refute "… does not list the live p4"             grep -q -- " $PRUNE_SLUG_OF[p4] " <<<"$PR_OUT"
-assert "… and removes nothing"                   test -f "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.p2.conf"
+assert "… and removes nothing"                   test -f "$REG_DIR/local.task.$TASK_LAUNCHD_SLUG.p2.conf"
 refute "… with no progress line in captured output" grep -q -- "checking [0-9]*/" <<<"$PR_OUT"
 assert "--days 0 lists the live p4 as idle"      grep -q -- "^idle .* $PRUNE_SLUG_OF[p4] " <<<"$(agent-prune --days 0 2>&1)"
 
 agent-prune --apply </dev/null >/dev/null 2>"$BASE/prune-refused.err"; RC=$?
 assert "--apply with no terminal refuses"        test $RC -eq 1
 assert "… saying why"                            grep -q -- "no terminal to confirm" "$BASE/prune-refused.err"
-assert "… leaving p2 registered"                 test -f "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.p2.conf"
+assert "… leaving p2 registered"                 test -f "$REG_DIR/local.task.$TASK_LAUNCHD_SLUG.p2.conf"
 
-PR_OUT="$(AGENT_JOB_CONFIRM=no agent-prune --apply </dev/null 2>&1)"; RC=$?
-assert "--apply with AGENT_JOB_CONFIRM=no exits 0" test $RC -eq 0
-refute "… unregisters the orphan p1"             test -f "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.p1.conf"
-refute "… unregisters the stale p2"              test -f "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.p2.conf"
-assert "… keeps the recent p3"                   test -f "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.p3.conf"
+PR_OUT="$(AGENT_TASK_CONFIRM=no agent-prune --apply </dev/null 2>&1)"; RC=$?
+assert "--apply with AGENT_TASK_CONFIRM=no exits 0" test $RC -eq 0
+refute "… unregisters the orphan p1"             test -f "$REG_DIR/local.task.$TASK_LAUNCHD_SLUG.p1.conf"
+refute "… unregisters the stale p2"              test -f "$REG_DIR/local.task.$TASK_LAUNCHD_SLUG.p2.conf"
+assert "… keeps the recent p3"                   test -f "$REG_DIR/local.task.$TASK_LAUNCHD_SLUG.p3.conf"
 assert "… never touches the live p4"             ptmux has-session -t "=$PRUNE_SLUG_OF[p4]"
 typeset -g PR_STAMP; PR_STAMP=$(grep -o -- '--restore [0-9-]*' <<<"$PR_OUT" | awk '{print $2}')
 assert "… and names the backup to restore"       test -n "$PR_STAMP"
 # Other rows can be pruned too: by now an earlier section has left t3's
 # conf behind with its launchd agent unloaded, which is the `unloaded' group.
-assert "the backup manifest holds the orphan p1"  grep -q -- "^orphaned	local.job.$JOB_LAUNCHD_SLUG.p1	" "$REG_DIR/pruned/$PR_STAMP/manifest.tsv"
-assert "… and the stale p2"                       grep -q -- "^stale	local.job.$JOB_LAUNCHD_SLUG.p2	" "$REG_DIR/pruned/$PR_STAMP/manifest.tsv"
+assert "the backup manifest holds the orphan p1"  grep -q -- "^orphaned	local.task.$TASK_LAUNCHD_SLUG.p1	" "$REG_DIR/pruned/$PR_STAMP/manifest.tsv"
+assert "… and the stale p2"                       grep -q -- "^stale	local.task.$TASK_LAUNCHD_SLUG.p2	" "$REG_DIR/pruned/$PR_STAMP/manifest.tsv"
 
 assert "--restore lists the backup"              grep -q -- "$PR_STAMP" <<<"$(agent-prune --restore 2>&1)"
 agent-prune --restore "$PR_STAMP" >/dev/null 2>"$BASE/prune-restore.err"; RC=$?
 assert "--restore STAMP exits 0"                 test $RC -eq 0
-assert "… puts p2's registration back"           test -f "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.p2.conf"
+assert "… puts p2's registration back"           test -f "$REG_DIR/local.task.$TASK_LAUNCHD_SLUG.p2.conf"
 assert "… says how to start the sessions"        grep -q -- "agent-relaunch claude --all" "$BASE/prune-restore.err"
 agent-prune --restore "$PR_STAMP" >/dev/null 2>"$BASE/prune-restore2.err"
 assert "restoring twice leaves existing rows alone" grep -q -- "registered again" "$BASE/prune-restore2.err"
@@ -828,10 +829,10 @@ cd "$REPO4" || exit 1
 for t in e1 e2; do
   : > "$BASE/claude-exit-on-$t"
   claude-run $t "exit fixture $t" 2>/dev/null >/dev/null
-  ENDED_SLUG_OF[$t]=$(job-name $t)
-  wait_agent_ran "local.job.$JOB_LAUNCHD_SLUG.$t" || fail "$t's agent never finished its RunAtLoad pass"
+  ENDED_SLUG_OF[$t]=$(task-name $t)
+  wait_agent_ran "local.task.$TASK_LAUNCHD_SLUG.$t" || fail "$t's agent never finished its RunAtLoad pass"
 done
-typeset -g E1_LABEL=local.job.$JOB_LAUNCHD_SLUG.e1 E2_LABEL=local.job.$JOB_LAUNCHD_SLUG.e2
+typeset -g E1_LABEL=local.task.$TASK_LAUNCHD_SLUG.e1 E2_LABEL=local.task.$TASK_LAUNCHD_SLUG.e2
 print 0 > "$BASE/claude-exit-now-e1"; print 3 > "$BASE/claude-exit-now-e2"
 wait_gone() { local i; for i in {1..40}; do ptmux has-session -t "=$1" 2>/dev/null || return 0; sleep 0.25; done; return 1 }
 assert "e1's agent exits and its session closes" wait_gone "$ENDED_SLUG_OF[e1]"
@@ -886,7 +887,7 @@ typeset -g REPO5=$HOME_LOCAL/Repos/Claude_Smoke5.$$
 mkdir -p -- "$REPO5" && git init -q -- "$REPO5"
 cd "$REPO5" || exit 1
 agy-run rx </dev/null >/dev/null 2>&1
-typeset -g RX_LABEL=local.job.$JOB_LAUNCHD_SLUG.rx RX_NAME; RX_NAME=$(job-name rx)
+typeset -g RX_LABEL=local.task.$TASK_LAUNCHD_SLUG.rx RX_NAME; RX_NAME=$(task-name rx)
 typeset -g RX_CONF=$REG_DIR/$RX_LABEL.conf
 assert "agy-run starts rx"                               ptmux has-session -t "=$RX_NAME"
 assert "agy's stored relaunch resumes with --continue"   grep -qF -- "'--continue'" "$RX_CONF"
@@ -918,7 +919,7 @@ assert "the failed-exit note is private"                 grep -q -- '^-rw-------
 print "  note agy-relaunch on a definition that still says \`agy continue':"
 print -r -- "$RX_OUT" | sed 's/^/       | /'
 
-rx_last_cmd() { grep -- '^cmd=' "$REPO5/logs/rx.job" | tail -n 1 }
+rx_last_cmd() { grep -- '^cmd=' "$REPO5/logs/rx.task" | tail -n 1 }
 typeset -g RP_DRY; RP_DRY="$(agent-repair 2>&1)"; RC=$?
 assert "agent-repair exits 0"                            test $RC -eq 0
 assert "… lists rx and what would change"                grep -q -- "would rewrite $RX_LABEL ($RX_NAME) -- agy continue -> agy --continue" <<<"$RP_DRY"
@@ -931,7 +932,7 @@ typeset -ga RP_BK; RP_BK=("$REG_DIR"/.repair-backup-*/"$RX_LABEL.conf"(N))
 assert "… backs the old definition up first"             grep -qF -- "'continue'" "${RP_BK[1]:-/nonexistent}"
 assert "… and changes nothing else in it" \
   test "$(sed "s/'continue'/'--continue'/" "${RP_BK[1]:-/nonexistent}" 2>/dev/null)" = "$(<"$RX_CONF")"
-assert "… the job record's newest command is the new one" grep -qF -- "--continue" <<<"$(rx_last_cmd)"
+assert "… the task record's newest command is the new one" grep -qF -- "--continue" <<<"$(rx_last_cmd)"
 assert "… the task's start time is the one it had"       test "$(_agent_agent_at "$REPO5" rx)" = "$RX_AT"
 assert "… and so is the definition's mtime"              test "$(_agent_agent_mtime "$RX_LABEL")" = "$RX_MT"
 reg_refute "… and no session was started"                ptmux has-session -t "=$RX_NAME"
@@ -966,31 +967,31 @@ assert "a killed session is logged as closed"            wait_log "closed $SLUG-
 
 # The override never reaches a child that could start the server ...
 typeset -g TN_OUT; TN_OUT="$(
-  export AGENT_JOB_CONFIRM=no CLAUDE_JOB_CONFIRM=no
-  tmux() { sh -c 'printf "%s %s" "${AGENT_JOB_CONFIRM-unset}" "${CLAUDE_JOB_CONFIRM-unset}"' }
-  _agent_tmux_new -d -s x; print -r -- " / $AGENT_JOB_CONFIRM")"
+  export AGENT_TASK_CONFIRM=no CLAUDE_TASK_CONFIRM=no
+  tmux() { sh -c 'printf "%s %s" "${AGENT_TASK_CONFIRM-unset}" "${CLAUDE_TASK_CONFIRM-unset}"' }
+  _agent_tmux_new -d -s x; print -r -- " / $AGENT_TASK_CONFIRM")"
 assert "_agent_tmux_new hides the confirm override from tmux" test "${TN_OUT% / *}" = "unset unset"
 assert "… and the caller's shell keeps it"               test "${TN_OUT#* / }" = no
 
 # ... including the one agent-relaunch kicks. The fixture is a definition
 # whose stored command writes down what it was handed, then starts a session.
-typeset -g ENVP_LABEL=local.job.$JOB_LAUNCHD_SLUG.envp ENVP_NAME; ENVP_NAME=$(job-name envp)
+typeset -g ENVP_LABEL=local.task.$TASK_LAUNCHD_SLUG.envp ENVP_NAME; ENVP_NAME=$(task-name envp)
 _agent_conf_save "$ENVP_LABEL" claude envp "$ENVP_NAME" "$REPO5" \
-  "printf '%s' \"\${AGENT_JOB_CONFIRM-unset}\" > '$BASE/envp.txt'; '${commands[tmux]}' new-session -d -s '$ENVP_NAME' 'sleep 30'"
+  "printf '%s' \"\${AGENT_TASK_CONFIRM-unset}\" > '$BASE/envp.txt'; '${commands[tmux]}' new-session -d -s '$ENVP_NAME' 'sleep 30'"
 if (( HAS_LAUNCHD )); then
   skip "agent-relaunch hides the confirm override from the command it kicks" "registry-only: launchd runs the plist, with its own environment"
 else
-  ( export AGENT_JOB_CONFIRM=no; claude-relaunch envp ) >/dev/null 2>&1
+  ( export AGENT_TASK_CONFIRM=no; claude-relaunch envp ) >/dev/null 2>&1
   assert "agent-relaunch hides the confirm override from the command it kicks" test "$(cat "$BASE/envp.txt" 2>/dev/null)" = unset
 fi
 ptmux kill-session -t "=$ENVP_NAME" >/dev/null 2>&1
 command rm -f -- "$REG_DIR/$ENVP_LABEL.conf"
 
 # A server that already carries the leak is cleaned by the next agent verb.
-ptmux set-environment -g AGENT_JOB_CONFIRM no
+ptmux set-environment -g AGENT_TASK_CONFIRM no
 ptmux set-environment -g JOB_AGENT_ENGINE claude
 agy-run rx </dev/null >/dev/null 2>&1
-refute "a leaked confirm override is removed from the server" grep -q -- '^AGENT_JOB_CONFIRM=' <<<"$(ptmux show-environment -g 2>&1)"
+refute "a leaked confirm override is removed from the server" grep -q -- '^AGENT_TASK_CONFIRM=' <<<"$(ptmux show-environment -g 2>&1)"
 refute "… and so is another session's engine marker"     grep -q -- '^JOB_AGENT_ENGINE=' <<<"$(ptmux show-environment -g 2>&1)"
 agy-rm rx >/dev/null 2>&1
 assert "the removed session's close is in the log too"   wait_log "closed $RX_NAME"
@@ -1010,8 +1011,8 @@ cd "$REPO" || exit 1
 # left alone, and a session started from the repaired g0 leaves the notes.
 typeset -g REPO6=$HOME_LOCAL/Repos/Claude_Smoke6.$$
 mkdir -p -- "$REPO6" && git init -q -- "$REPO6"
-login_gate() { print -r -- "${(qq):-${_AGENT_JOBS_FILE:h}/bin/agent-login-check} 'claude' ${(qq)1} || exit 0; " }
-# old_generation KIND LABEL TASK CMD: CMD, as an older agent-run stored it.
+login_gate() { print -r -- "${(qq):-${_AGENT_TASKS_FILE:h}/bin/agent-login-check} 'claude' ${(qq)1} || exit 0; " }
+# old_generation KIND LABEL NAME CMD: CMD, as an older agent-run stored it.
 old_generation() {
   local kind=$1 label=$2 task=$3 cmd=$4 token argv pane
   _agent_pane_token "$cmd" || return 1
@@ -1028,7 +1029,7 @@ wait_file() { local i; for i in {1..40}; do [[ -s $1 ]] && return 0; sleep 0.25;
 cd "$REPO6" || exit 1
 : > "$BASE/claude-exit-on-g0"
 claude-run g0 "exit-notes fixture" >/dev/null 2>&1
-typeset -g G0_LABEL=local.job.$JOB_LAUNCHD_SLUG.g0 G0_NAME; G0_NAME=$(job-name g0)
+typeset -g G0_LABEL=local.task.$TASK_LAUNCHD_SLUG.g0 G0_NAME; G0_NAME=$(task-name g0)
 wait_agent_ran "$G0_LABEL" >/dev/null 2>&1
 typeset -g G0_NOW G0_BARE G0_GATE; G0_NOW=$(_agent_agent_relaunch_cmd "$G0_LABEL"); G0_GATE=$(login_gate g0)
 G0_BARE=$(old_generation bare "$G0_LABEL" g0 "$G0_NOW")
@@ -1055,7 +1056,7 @@ command rm -f -- "$BASE/claude-exit-now-g0"
 
 cd "$REPO5" || exit 1
 claude-run g2 >/dev/null 2>&1
-typeset -g G2_LABEL=local.job.$JOB_LAUNCHD_SLUG.g2 G2_NAME; G2_NAME=$(job-name g2)
+typeset -g G2_LABEL=local.task.$TASK_LAUNCHD_SLUG.g2 G2_NAME; G2_NAME=$(task-name g2)
 wait_agent_ran "$G2_LABEL" >/dev/null 2>&1
 typeset -g G2_NOW G2_OLD; G2_NOW=$(_agent_agent_relaunch_cmd "$G2_LABEL")
 G2_OLD=$(old_generation marker "$G2_LABEL" g2 "$G2_NOW")
@@ -1063,8 +1064,8 @@ assert "the marker fixture marks a clean exit"           grep -qF -- "&& [ ! -e 
 refute "… and records no failed one"                     grep -qF -- '.failed' <<<"$G2_OLD"
 _agent_conf_save "$G2_LABEL" claude g2 "$G2_NAME" "$REPO5" "$G2_OLD"
 (( HAS_LAUNCHD )) && { launchd-run g2 --restart no -- /bin/sh -c "$G2_OLD" >/dev/null 2>&1; wait_agent_ran "$G2_LABEL" >/dev/null 2>&1 }
-typeset -g G3_LABEL=local.job.$JOB_LAUNCHD_SLUG.g3 G3_CMD; G3_CMD=$(old_generation unknown "$G2_LABEL" g2 "$G2_NOW")
-_agent_conf_save "$G3_LABEL" claude g3 "$(job-name g3)" "$REPO5" "$G3_CMD"
+typeset -g G3_LABEL=local.task.$TASK_LAUNCHD_SLUG.g3 G3_CMD; G3_CMD=$(old_generation unknown "$G2_LABEL" g2 "$G2_NOW")
+_agent_conf_save "$G3_LABEL" claude g3 "$(task-name g3)" "$REPO5" "$G3_CMD"
 
 typeset -g GN_DRY; GN_DRY="$(agent-repair 2>&1)"
 assert "agent-repair lists the bare definition" \
@@ -1124,21 +1125,21 @@ cd "$REPO" || exit 1
 if (( HAS_LAUNCHD )); then
   cd "$REPO4" || exit 1
   claude-run q1 "plist only" 2>/dev/null >/dev/null
-  ENDED_SLUG_OF[q1]=$(job-name q1)
-  command rm -f -- "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.q1.conf"
+  ENDED_SLUG_OF[q1]=$(task-name q1)
+  command rm -f -- "$REG_DIR/local.task.$TASK_LAUNCHD_SLUG.q1.conf"
   assert "an agent with only a plist is listed"   grep -q -- "$ENDED_SLUG_OF[q1] *up" <<<"$(NO_COLOR=1 claude-status 2>&1)"
   claude-rm q1 >/dev/null 2>"$BASE/rm-q1.err"; RC=$?
   assert "… and claude-rm removes it"             test $RC -eq 0
-  refute "… plist and all"                        test -f "$HOME_LOCAL/Library/LaunchAgents/local.job.$JOB_LAUNCHD_SLUG.q1.plist"
+  refute "… plist and all"                        test -f "$HOME_LOCAL/Library/LaunchAgents/local.task.$TASK_LAUNCHD_SLUG.q1.plist"
   cd "$REPO" || exit 1
 
   # A registry conf whose launchd agent is not loaded: listed by agent-prune
   # (nothing else shows it) and removable.
-  _agent_conf_save "local.job.$JOB_LAUNCHD_SLUG.u1" claude u1 "$SLUG-u1" "$REPO" "true"
+  _agent_conf_save "local.task.$TASK_LAUNCHD_SLUG.u1" claude u1 "$SLUG-u1" "$REPO" "true"
   PR_OUT="$(AGENT_PRUNE_MIN_UPTIME=0 agent-prune 2>&1)"
   assert "agent-prune lists an unloaded definition" grep -q -- "^unloaded .* $SLUG-u1 " <<<"$PR_OUT"
-  AGENT_PRUNE_MIN_UPTIME=0 AGENT_JOB_CONFIRM=no agent-prune --apply </dev/null >/dev/null 2>&1
-  refute "… and --apply removes it"               test -f "$REG_DIR/local.job.$JOB_LAUNCHD_SLUG.u1.conf"
+  AGENT_PRUNE_MIN_UPTIME=0 AGENT_TASK_CONFIRM=no agent-prune --apply </dev/null >/dev/null 2>&1
+  refute "… and --apply removes it"               test -f "$REG_DIR/local.task.$TASK_LAUNCHD_SLUG.u1.conf"
 else
   skip "plist-only agents (no launchd here)"
   skip "unloaded definitions (no launchd here)"
@@ -1158,7 +1159,7 @@ mkdir -p -- "$R6" "$BASE/elsewhere" && git -C "$R6" init -q \
 git -C "$R6" worktree add -q "$R6/.claude/worktrees/w1" -b w1 2>/dev/null
 git -C "$R6" worktree add -q "$BASE/elsewhere/w2" -b w2 2>/dev/null
 command rm -rf -- "$R6/.claude/worktrees/w1" "$BASE/elsewhere/w2"
-_agent_conf_save "local.job.$JOB_LAUNCHD_SLUG.w6" claude w6 "$SLUG-w6" "$R6" "true"
+_agent_conf_save "local.task.$TASK_LAUNCHD_SLUG.w6" claude w6 "$SLUG-w6" "$R6" "true"
 assert "fixture: R6 has both worktree records" test -d "$R6/.git/worktrees/w1" -a -d "$R6/.git/worktrees/w2"
 
 typeset -gx SHARED_DIRS_FILE=$SHARED_TOML SHARED_DIRS_SELF=testbox AGENT_PRUNE_MIN_UPTIME=0
@@ -1167,71 +1168,71 @@ assert "agent-prune finds the stale record in a shared repo" grep -q -- "Claude_
 assert "… says who the repo is shared with"   grep -q -- "with otherbox" <<<"$PR_OUT"
 assert "… and that --apply offers the safe prune" grep -q -- "agent-prune --apply offers to clear" <<<"$PR_OUT"
 assert "… while the dry run removes nothing"  test -d "$R6/.git/worktrees/w1"
-AGENT_JOB_CONFIRM=no agent-prune --apply </dev/null >"$BASE/prune-wt.out" 2>&1
+AGENT_TASK_CONFIRM=no agent-prune --apply </dev/null >"$BASE/prune-wt.out" 2>&1
 refute "--apply clears this side's stale record" test -d "$R6/.git/worktrees/w1"
 assert "… and keeps the other machine's"       test -d "$R6/.git/worktrees/w2"
-_agent_conf_save "local.job.$JOB_LAUNCHD_SLUG.w7" claude w7 "$SLUG-w7" "$R6" "true"
+_agent_conf_save "local.task.$TASK_LAUNCHD_SLUG.w7" claude w7 "$SLUG-w7" "$R6" "true"
 git -C "$R6" worktree add -q "$R6/.claude/worktrees/w3" -b w3 2>/dev/null; command rm -rf -- "$R6/.claude/worktrees/w3"
 PR_OUT="$(SHARED_DIRS_SELF=lonebox agent-prune 2>&1)"
 refute "on a machine in no pair the worktree step is silent" grep -q -- "stale worktree record" <<<"$PR_OUT"
 unset SHARED_DIRS_FILE SHARED_DIRS_SELF AGENT_PRUNE_MIN_UPTIME
-_agent_prune_remove "local.job.$JOB_LAUNCHD_SLUG.w7" >/dev/null 2>&1
+_agent_prune_remove "local.task.$TASK_LAUNCHD_SLUG.w7" >/dev/null 2>&1
 
-# 13. Job ids, the TBD placeholder and WORD+.
+# 13. Task ids, the TBD placeholder and WORD+.
 # A checkout of its own, so the one-conversation-per-checkout rule of the
 # earlier sections has nothing to say about the kick below.
 typeset -g REPO7=$HOME_LOCAL/Repos/Claude_Smoke7.$$ SLUG7=claude-smoke7-$$
 mkdir -p -- "$REPO7" && git init -q -- "$REPO7" && cd "$REPO7" || exit 1
-typeset -g I1_LABEL=local.job.$JOB_LAUNCHD_SLUG.i1
-typeset -g JOB_IDS="$WT/bin/job-ids"
-job_opt() { ptmux show-options -qv -t "=$1:" @job-id 2>/dev/null }
+typeset -g I1_LABEL=local.task.$TASK_LAUNCHD_SLUG.i1
+typeset -g TASK_IDS="$WT/bin/session-ids"
+task_opt() { ptmux show-options -qv -t "=$1:" @session-id 2>/dev/null }
 conf_id() { _agent_conf_get "$REG_DIR/$1.conf" id }
 
 claude-run i1 >/dev/null 2>&1
 typeset -g I1_ID="$(conf_id "$I1_LABEL")"
-assert "a new job's record holds an id"            test -n "$I1_ID"
+assert "a new task's record holds an id"            test -n "$I1_ID"
 assert "… of the form t-xxxx"                      eval '[[ $I1_ID == t-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] ]]'
-assert "… the session carries the same id"         test "$(job_opt "$SLUG7-i1")" = "$I1_ID"
-assert "… and the relaunch command sets it again"  eval '[[ "$(_agent_agent_relaunch_cmd "$I1_LABEL")" == *"@job-id '\''$I1_ID'\''"* ]]'
+assert "… the session carries the same id"         test "$(task_opt "$SLUG7-i1")" = "$I1_ID"
+assert "… and the relaunch command sets it again"  eval '[[ "$(_agent_agent_relaunch_cmd "$I1_LABEL")" == *"@session-id '\''$I1_ID'\''"* ]]'
 claude-run i1 >/dev/null 2>&1
-assert "refreshing a running job keeps its id"     test "$(conf_id "$I1_LABEL")" = "$I1_ID"
+assert "refreshing a running task keeps its id"     test "$(conf_id "$I1_LABEL")" = "$I1_ID"
 
-# The reboot: the recreated session must be the same job.
+# The reboot: the recreated session must be the same task.
 wait_agent_ran "$I1_LABEL" >/dev/null 2>&1
 ptmux kill-session -t "=$SLUG7-i1"
 kick_agent "$I1_LABEL"
-for i in {1..20}; do [[ -n "$(job_opt "$SLUG7-i1")" ]] && break; sleep 0.5; done
-assert "a relaunched session comes back with its id" test "$(job_opt "$SLUG7-i1")" = "$I1_ID"
+for i in {1..20}; do [[ -n "$(task_opt "$SLUG7-i1")" ]] && break; sleep 0.5; done
+assert "a relaunched session comes back with its id" test "$(task_opt "$SLUG7-i1")" = "$I1_ID"
 
 claude-run i2 >/dev/null 2>&1
-typeset -g I2_ID="$(conf_id "local.job.$JOB_LAUNCHD_SLUG.i2")"
-assert "a second job gets an id of its own"        eval '[[ -n $I2_ID && $I2_ID != $I1_ID ]]'
+typeset -g I2_ID="$(conf_id "local.task.$TASK_LAUNCHD_SLUG.i2")"
+assert "a second task gets an id of its own"        eval '[[ -n $I2_ID && $I2_ID != $I1_ID ]]'
 
-# job-ids reads the same private server and scratch registry through the
+# session-ids reads the same private server and scratch registry through the
 # environment this suite exports.
-typeset -g IDS_OUT="$("$JOB_IDS" --all --tsv 2>&1)"
-assert "job-ids lists the job by id and name"      grep -q -- "^$I1_ID	$SLUG7-i1	" <<<"$IDS_OUT"
-assert "job-ids resolve takes the id"              test "$("$JOB_IDS" resolve "$I1_ID" 2>/dev/null)" = "$I1_ID	$SLUG7-i1	up"
-assert "… and the session name"                    test "$("$JOB_IDS" resolve "$SLUG7-i2" 2>/dev/null | cut -f1)" = "$I2_ID"
-assert "… and the task"                            test "$("$JOB_IDS" resolve i2 2>/dev/null | cut -f1)" = "$I2_ID"
-"$JOB_IDS" resolve no-such-job >/dev/null 2>&1; RC=$?
+typeset -g IDS_OUT="$("$TASK_IDS" --all --tsv 2>&1)"
+assert "session-ids lists the task by id and name"      grep -q -- "^$I1_ID	$SLUG7-i1	" <<<"$IDS_OUT"
+assert "session-ids resolve takes the id"              test "$("$TASK_IDS" resolve "$I1_ID" 2>/dev/null)" = "$I1_ID	$SLUG7-i1	up"
+assert "… and the session name"                    test "$("$TASK_IDS" resolve "$SLUG7-i2" 2>/dev/null | cut -f1)" = "$I2_ID"
+assert "… and the task"                            test "$("$TASK_IDS" resolve i2 2>/dev/null | cut -f1)" = "$I2_ID"
+"$TASK_IDS" resolve no-such-task >/dev/null 2>&1; RC=$?
 assert "… and exits 1 for a name nothing has"      test $RC -eq 1
 
-# A job from before ids existed: no id in the record, none on the session.
+# A task from before ids existed: no id in the record, none on the session.
 command sed -i.bak '/^id=/d' "$REG_DIR/$I1_LABEL.conf" && command rm -f "$REG_DIR/$I1_LABEL.conf.bak"
-ptmux set-option -u -t "=$SLUG7-i1:" @job-id
-refute "fixture: i1 has no id any more"            test -n "$(conf_id "$I1_LABEL")$(job_opt "$SLUG7-i1")"
+ptmux set-option -u -t "=$SLUG7-i1:" @session-id
+refute "fixture: i1 has no id any more"            test -n "$(conf_id "$I1_LABEL")$(task_opt "$SLUG7-i1")"
 claude-run i1 >/dev/null 2>&1
-assert "an older job gets an id the next time agent-run touches it" test -n "$(conf_id "$I1_LABEL")"
-assert "… on its running session too"              test "$(job_opt "$SLUG7-i1")" = "$(conf_id "$I1_LABEL")"
+assert "an older task gets an id the next time agent-run touches it" test -n "$(conf_id "$I1_LABEL")"
+assert "… on its running session too"              test "$(task_opt "$SLUG7-i1")" = "$(conf_id "$I1_LABEL")"
 # A rewrite that knows nothing of ids (agent-repair's call shape) keeps it.
 I1_ID="$(conf_id "$I1_LABEL")"
 _agent_conf_save "$I1_LABEL" claude i1 "$SLUG7-i1" "$REPO7" "true"
 assert "a rewrite without an id keeps the id"      test "$(conf_id "$I1_LABEL")" = "$I1_ID"
 
-# No TASK: the placeholder, numbered only when it is taken.
+# No NAME: the placeholder, numbered only when it is taken.
 claude-run >/dev/null 2>"$BASE/tbd1.err"; RC=$?
-assert "claude-run with no task starts a job"      test $RC -eq 0
+assert "claude-run with no task starts a task"      test $RC -eq 0
 assert "… named TBD-claude"                        ptmux has-session -t "=$SLUG7-TBD-claude"
 assert "… and says which name it took"             grep -q "TBD-claude" "$BASE/tbd1.err"
 claude-run >/dev/null 2>&1
@@ -1255,12 +1256,12 @@ assert "… the next one is taken instead"           ptmux has-session -t "=$SLU
 claude-run 'bad name+' >/dev/null 2>&1; RC=$?
 assert "WORD+ still refuses a word that is not a task name" test $RC -ne 0
 
-# 14. job-rename: the word changes, the id and everything keyed on the name follow.
+# 14. task-rename: the word changes, the id and everything keyed on the name follow.
 # A checkout of its own again.
 typeset -g REPO8=$HOME_LOCAL/Repos/Claude_Smoke8.$$ SLUG8=claude-smoke8-$$
 mkdir -p -- "$REPO8/logs" && git init -q -- "$REPO8" && cd "$REPO8" || exit 1
-typeset -g L8=local.job.$JOB_LAUNCHD_SLUG
-sess_env() { ptmux show-environment -t "=$1" JOB_TASK 2>/dev/null }
+typeset -g L8=local.task.$TASK_LAUNCHD_SLUG
+sess_env() { ptmux show-environment -t "=$1" TASK_NAME 2>/dev/null }
 
 claude-run ren >/dev/null 2>&1
 typeset -g REN_ID="$(conf_id "$L8.ren")"
@@ -1268,13 +1269,13 @@ typeset -g REN_CMD0="$(_agent_conf_get "$REG_DIR/$L8.ren.conf" relaunch)"
 print -r -- "# the ren headline" > "$REPO8/logs/ren.notes.md"
 wait_agent_ran "$L8.ren" >/dev/null 2>&1
 
-job-rename --dry-run ren icons >/dev/null 2>&1; RC=$?
-assert "job-rename --dry-run succeeds"                test $RC -eq 0
+task-rename --dry-run ren icons >/dev/null 2>&1; RC=$?
+assert "task-rename --dry-run succeeds"                test $RC -eq 0
 assert "… and leaves the session alone"               ptmux has-session -t "=$SLUG8-ren"
 assert "… and the record"                             test -f "$REG_DIR/$L8.ren.conf"
 
-job-rename ren icons >/dev/null 2>"$BASE/rename1.err"; RC=$?
-assert "job-rename renames a running agent job"       test $RC -eq 0
+task-rename ren icons >/dev/null 2>"$BASE/rename1.err"; RC=$?
+assert "task-rename renames a running agent task"       test $RC -eq 0
 assert "… the session carries the new name"           ptmux has-session -t "=$SLUG8-icons"
 refute "… and not the old one"                        ptmux has-session -t "=$SLUG8-ren"
 assert "… the record moved to the new label"          test -f "$REG_DIR/$L8.icons.conf"
@@ -1282,15 +1283,15 @@ refute "… and the old record is gone"                 test -e "$REG_DIR/$L8.re
 assert_registered "$L8.icons"
 ld_refute "… and the old launchd agent is unloaded"   launchctl print "gui/$(id -u)/$L8.ren"
 assert "… the id did not change"                      test "$(conf_id "$L8.icons")" = "$REN_ID"
-assert "… the session still carries it"               test "$(job_opt "$SLUG8-icons")" = "$REN_ID"
+assert "… the session still carries it"               test "$(task_opt "$SLUG8-icons")" = "$REN_ID"
 assert "… the record names the new session and task"  eval '[[ "$(_agent_conf_get "$REG_DIR/$L8.icons.conf" name)/$(_agent_conf_get "$REG_DIR/$L8.icons.conf" task)" == "$SLUG8-icons/icons" ]]'
-assert "… the session's JOB_TASK is the new task"     test "$(sess_env "$SLUG8-icons")" = "JOB_TASK=icons"
+assert "… the session's TASK_NAME is the new task"     test "$(sess_env "$SLUG8-icons")" = "TASK_NAME=icons"
 typeset -g REN_CMD="$(_agent_conf_get "$REG_DIR/$L8.icons.conf" relaunch)"
 assert "… the relaunch command starts the new name"   eval '[[ $REN_CMD == *"new-session -d -s '\''$SLUG8-icons'\'' "* ]]'
 refute "… and names the old session nowhere"          eval '[[ $REN_CMD == *"$SLUG8-ren"* ]]'
 assert "… it writes its exit notes to the new label"  eval '[[ $REN_CMD == *"/$L8.icons.ended"* && $REN_CMD != *"/$L8.ren.ended"* ]]'
 typeset -g REN_WANT=$REN_CMD0 A B
-for A B in "$SLUG8-ren" "$SLUG8-icons" "$L8.ren." "$L8.icons." "JOB_TASK=ren'" "JOB_TASK=icons'" "' 'ren' ||" "' 'icons' ||"; do
+for A B in "$SLUG8-ren" "$SLUG8-icons" "$L8.ren." "$L8.icons." "TASK_NAME=ren'" "TASK_NAME=icons'" "' 'ren' ||" "' 'icons' ||"; do
   REN_WANT=${REN_WANT//$A/$B}
 done
 assert "… and the rest of it is byte for byte what it was" test "$REN_CMD" = "$REN_WANT"
@@ -1298,15 +1299,15 @@ assert "… and it is still a command sh can read"      ${commands[sh]:-/bin/sh}
 assert "… it asks the login gate about the new task"  eval '[[ $REN_CMD == *"'\'' '\''icons'\'' || exit 0; "* ]]'
 assert "… the notes file moved with it"               grep -q "the ren headline" "$REPO8/logs/icons.notes.md"
 refute "… away from the old task"                     test -e "$REPO8/logs/ren.notes.md"
-assert "… and the job record"                         test -f "$REPO8/logs/icons.job"
-refute "… away from the old task too"                 test -e "$REPO8/logs/ren.job"
+assert "… and the task record"                         test -f "$REPO8/logs/icons.task"
+refute "… away from the old task too"                 test -e "$REPO8/logs/ren.task"
 assert "… the old definition was backed up"           eval '[[ -n "$(print -l "$REG_DIR"/.rename-backup-*/"$L8.ren.conf"(N))" ]]'
-assert "… and it says the running agent keeps the old JOB_TASK" grep -q "JOB_TASK=ren" "$BASE/rename1.err"
+assert "… and it says the running agent keeps the old TASK_NAME" grep -q "TASK_NAME=ren" "$BASE/rename1.err"
 
 # The shell around the running agent was started with the OLD exit-note path.
 assert "the old exit-note path is a link to the new one" test -L "$REG_DIR/$L8.ren.ended"
 print -r -- "2026-12-06T00:00:00+0000" > "$REG_DIR/$L8.ren.ended"
-assert "a quit written to the old path is read as a quit of the renamed job" _agent_ended_at "$L8.icons"
+assert "a quit written to the old path is read as a quit of the renamed task" _agent_ended_at "$L8.icons"
 command rm -f -- "$REG_DIR/$L8.icons.ended"
 # … and the old word is not free while that session runs.
 claude-run ren+ >/dev/null 2>&1
@@ -1317,109 +1318,118 @@ assert "… WORD+ takes the next one"                   ptmux has-session -t "=$
 wait_agent_ran "$L8.icons" >/dev/null 2>&1
 ptmux kill-session -t "=$SLUG8-icons"
 kick_agent "$L8.icons"
-for i in {1..20}; do [[ -n "$(job_opt "$SLUG8-icons")" ]] && break; sleep 0.5; done
-assert "after a rename the relaunch brings the job back under the new name" ptmux has-session -t "=$SLUG8-icons"
-assert "… with the same id"                           test "$(job_opt "$SLUG8-icons")" = "$REN_ID"
+for i in {1..20}; do [[ -n "$(task_opt "$SLUG8-icons")" ]] && break; sleep 0.5; done
+assert "after a rename the relaunch brings the task back under the new name" ptmux has-session -t "=$SLUG8-icons"
+assert "… with the same id"                           test "$(task_opt "$SLUG8-icons")" = "$REN_ID"
 refute "… and nothing comes back under the old name"  ptmux has-session -t "=$SLUG8-ren"
 
 # A name that is in use: nothing changes.
-job-rename ren2 icons >/dev/null 2>"$BASE/rename2.err"; RC=$?
+task-rename ren2 icons >/dev/null 2>"$BASE/rename2.err"; RC=$?
 assert "a taken name is refused"                      test $RC -ne 0
 assert "… and says nothing was changed"               grep -q "Nothing was changed" "$BASE/rename2.err"
-assert "… the job keeps its session"                  ptmux has-session -t "=$SLUG8-ren2"
+assert "… the task keeps its session"                  ptmux has-session -t "=$SLUG8-ren2"
 assert "… and its record"                             test -f "$REG_DIR/$L8.ren2.conf"
 : > "$REPO8/logs/Zed.notes.md"
-job-rename ren2 zed >/dev/null 2>&1; RC=$?
+task-rename ren2 zed >/dev/null 2>&1; RC=$?
 assert "a notes file of that name in another case counts as taken" test $RC -ne 0
-job-rename ren2 'bad name' >/dev/null 2>&1; RC=$?
+task-rename ren2 'bad name' >/dev/null 2>&1; RC=$?
 assert "a word that is not a task name is refused"    test $RC -ne 0
-job-rename ren2 ren2 >/dev/null 2>&1; RC=$?
+task-rename ren2 ren2 >/dev/null 2>&1; RC=$?
 assert "the name it already has is refused"           test $RC -ne 0
-job-rename no-such-job x >/dev/null 2>&1; RC=$?
-assert "a job nothing is named is refused"            test $RC -ne 0
+task-rename no-such-task x >/dev/null 2>&1; RC=$?
+assert "a task nothing is named is refused"            test $RC -ne 0
 
 # WORD+ and resolving by id.
-job-rename ren2 icons+ >/dev/null 2>&1
+task-rename ren2 icons+ >/dev/null 2>&1
 assert "NEWWORD+ takes the first free name"           ptmux has-session -t "=$SLUG8-icons2"
 typeset -g REN2_ID="$(conf_id "$L8.icons2")"
-job-rename "$REN2_ID" byid >/dev/null 2>&1; RC=$?
-assert "a job is renamed by its id"                   eval '(( RC == 0 )) && ptmux has-session -t "=$SLUG8-byid"'
-job-rename "${HOST%%.*}/$REN2_ID" byhost >/dev/null 2>&1
+task-rename "$REN2_ID" byid >/dev/null 2>&1; RC=$?
+assert "a task is renamed by its id"                   eval '(( RC == 0 )) && ptmux has-session -t "=$SLUG8-byid"'
+task-rename "${HOST%%.*}/$REN2_ID" byhost >/dev/null 2>&1
 assert "… and by HOST/id on this host"                ptmux has-session -t "=$SLUG8-byhost"
-job-rename "elsewhere/$REN2_ID" nope >/dev/null 2>&1; RC=$?
+task-rename "elsewhere/$REN2_ID" nope >/dev/null 2>&1; RC=$?
 assert "… and not by another host's id"               eval '(( RC != 0 )) && ptmux has-session -t "=$SLUG8-byhost"'
-assert "job-ids shows the new name beside the old id" test "$("$JOB_IDS" resolve "$REN2_ID" 2>/dev/null)" = "$REN2_ID	$SLUG8-byhost	up"
+assert "session-ids shows the new name beside the old id" test "$("$TASK_IDS" resolve "$REN2_ID" 2>/dev/null)" = "$REN2_ID	$SLUG8-byhost	up"
 
 # Back to a name it had: its own link does not block it.
-job-rename icons ren >/dev/null 2>&1; RC=$?
-assert "a job can be renamed back to a word it had"   eval '(( RC == 0 )) && ptmux has-session -t "=$SLUG8-ren"'
+task-rename icons ren >/dev/null 2>&1; RC=$?
+assert "a task can be renamed back to a word it had"   eval '(( RC == 0 )) && ptmux has-session -t "=$SLUG8-ren"'
 refute "… its own exit-note path is a file again, not a link" test -L "$REG_DIR/$L8.ren.ended"
 assert "… and the name it left links to it"           test "$(command readlink "$REG_DIR/$L8.icons.ended")" = "$L8.ren.ended"
 
 # A pinned conversation stays pinned.
 _agent_conf_save "$L8.ren" claude ren "$SLUG8-ren" "$REPO8" "$(_agent_conf_get "$REG_DIR/$L8.ren.conf" relaunch)" conv-1234
-job-rename ren pinned >/dev/null 2>&1
-assert "a renamed job keeps its pinned conversation"  test "$(_agent_conf_get "$REG_DIR/$L8.pinned.conf" conversation)" = conv-1234
+task-rename ren pinned >/dev/null 2>&1
+assert "a renamed task keeps its pinned conversation"  test "$(_agent_conf_get "$REG_DIR/$L8.pinned.conf" conversation)" = conv-1234
 
-# A job whose session is not running: the definition and files move, nothing starts.
+# A task whose session is not running: the definition and files move, nothing starts.
 wait_agent_ran "$L8.byhost" >/dev/null 2>&1
 ptmux kill-session -t "=$SLUG8-byhost"
-job-rename byhost parked >/dev/null 2>&1; RC=$?
-assert "a job that is not running is renamed"         eval '(( RC == 0 )) && [[ -f $REG_DIR/$L8.parked.conf && ! -e $REG_DIR/$L8.byhost.conf ]]'
+task-rename byhost parked >/dev/null 2>&1; RC=$?
+assert "a task that is not running is renamed"         eval '(( RC == 0 )) && [[ -f $REG_DIR/$L8.parked.conf && ! -e $REG_DIR/$L8.byhost.conf ]]'
 reg_assert "… and no session is started for it"       eval '! ptmux has-session -t "=$SLUG8-parked" 2>/dev/null'
 refute "… and no exit-note link is left for it"       test -L "$REG_DIR/$L8.byhost.ended"
 
 # A record whose command this verb cannot read is left alone.
 _agent_conf_save "$L8.odd" claude odd "$SLUG8-odd" "$REPO8" "true"
-job-rename odd even >/dev/null 2>&1; RC=$?
+task-rename odd even >/dev/null 2>&1; RC=$?
 assert "a record with an unreadable command is refused" test $RC -ne 0
 assert "… and left as it was"                         test -f "$REG_DIR/$L8.odd.conf"
 command rm -f -- "$REG_DIR/$L8.odd.conf"
 
-# A session that is not an agent (tmux-new): the name, JOB_TASK and notes.
+# A session that is not an agent (tmux-new): the name, TASK_NAME and notes.
 ptmux new-session -d -s "$SLUG8-plain" -c "$REPO8"
 print -r -- "# plain headline" > "$REPO8/logs/plain.notes.md"
-job-rename plain sorted >/dev/null 2>&1; RC=$?
+task-rename plain sorted >/dev/null 2>&1; RC=$?
 assert "a plain session is renamed by its task"       eval '(( RC == 0 )) && ptmux has-session -t "=$SLUG8-sorted"'
-assert "… its JOB_TASK set"                           test "$(sess_env "$SLUG8-sorted")" = "JOB_TASK=sorted"
+assert "… its TASK_NAME set"                           test "$(sess_env "$SLUG8-sorted")" = "TASK_NAME=sorted"
 assert "… its notes moved"                            test -f "$REPO8/logs/sorted.notes.md"
 ptmux new-session -d -s "handmade-$$" -c "$REPO8"
-job-rename "handmade-$$" other >/dev/null 2>&1; RC=$?
+task-rename "handmade-$$" other >/dev/null 2>&1; RC=$?
 assert "a hand-named session is refused"              eval '(( RC != 0 )) && ptmux has-session -t "=handmade-$$"'
 ptmux kill-session -t "=handmade-$$"; ptmux kill-session -t "=$SLUG8-sorted"
 
-# Removing the job removes the links that pointed at its exit notes.
-assert "fixture: links point at the renamed jobs' exit notes" eval '[[ -n "$(print -l "$REG_DIR"/*.ended(N@))" ]]'
+# Removing the task removes the links that pointed at its exit notes.
+assert "fixture: links point at the renamed tasks' exit notes" eval '[[ -n "$(print -l "$REG_DIR"/*.ended(N@))" ]]'
 claude-rm pinned >/dev/null 2>&1
-refute "claude-rm removes the links to the job's exit notes" eval '[[ "$(command readlink "$REG_DIR"/*.ended(N@) "$REG_DIR"/*.failed(N@))" == *"$L8.pinned."* ]]'
+refute "claude-rm removes the links to the task's exit notes" eval '[[ "$(command readlink "$REG_DIR"/*.ended(N@) "$REG_DIR"/*.failed(N@))" == *"$L8.pinned."* ]]'
 claude-rm parked >/dev/null 2>&1
-refute "… and once every renamed job is removed no link is left" eval '[[ -n "$(print -l "$REG_DIR"/*.ended(N@) "$REG_DIR"/*.failed(N@))" ]]'
+refute "… and once every renamed task is removed no link is left" eval '[[ -n "$(print -l "$REG_DIR"/*.ended(N@) "$REG_DIR"/*.failed(N@))" ]]'
 
-# 15. agent-assign-ids: jobs registered before ids existed get one, in bulk.
-# Two such jobs: the record without `id=', the relaunch command without the
-# @job-id step, the session without the option.
+# 15. agent-assign-ids: tasks registered before ids existed get one, in bulk.
+# Two such tasks: the record without `id=', the relaunch command without the
+# @session-id step, the session without the option.
 typeset -g REPO9=$HOME_LOCAL/Repos/Claude_Smoke9.$$ SLUG9=claude-smoke9-$$
 mkdir -p -- "$REPO9" && git init -q -- "$REPO9" && cd "$REPO9" || exit 1
 pre_ids() {
   local label=$1 name=$2 task=${1##*.} cmd
+  # On darwin claude-run bootstrapped the agent, and its RunAtLoad pass runs
+  # the stored relaunch command asynchronously -- which ends by setting
+  # @session-id on the session again. Stripping before that pass has finished
+  # lets it put the id back afterwards (seen: 4 of 10 cold runs). Polling the
+  # option would not do: claude-run itself set it already, so it is non-empty
+  # from the start. Wait for the pass to have EXITED (the same bounded wait the
+  # other RunAtLoad cases use; a no-op off darwin, where nothing runs at load).
+  wait_agent_ran "$label" \
+    || print -u2 "claude-smoke: $label's RunAtLoad pass did not finish in 10 s; the fixture below may race"
   cmd=$(_agent_conf_get "$REG_DIR/$label.conf" relaunch)
-  cmd=${cmd%; * set-option -t * @job-id *}
+  cmd=${cmd%; * set-option -t * @session-id *}
   command sed -i.bak '/^id=/d' "$REG_DIR/$label.conf" && command rm -f "$REG_DIR/$label.conf.bak"
   _agent_conf_save "$label" claude "$task" "$name" "$REPO9" "$cmd"
-  ptmux set-option -u -t "=$name:" @job-id
+  ptmux set-option -u -t "=$name:" @session-id
 }
 claude-run a1 >/dev/null 2>&1; claude-run a2 >/dev/null 2>&1; claude-run a3 >/dev/null 2>&1
 typeset -g A3_ID="$(conf_id "$L8.a3")"
 pre_ids "$L8.a1" "$SLUG9-a1"; pre_ids "$L8.a2" "$SLUG9-a2"
 typeset -g A1_CMD0="$(_agent_conf_get "$REG_DIR/$L8.a1.conf" relaunch)"
-refute "fixture: a1 and a2 have no id anywhere"       eval '[[ -n "$(conf_id "$L8.a1")$(conf_id "$L8.a2")$(job_opt "$SLUG9-a1")" || $A1_CMD0 == *@job-id* ]]'
+refute "fixture: a1 and a2 have no id anywhere"       eval '[[ -n "$(conf_id "$L8.a1")$(conf_id "$L8.a2")$(task_opt "$SLUG9-a1")" || $A1_CMD0 == *@session-id* ]]'
 
 # Section 9 leaves a fixture whose command is not an agent-run command; it is
 # the subject of the SKIPPED case below, with a fixture of this section's own.
 _agent_prune_remove "$L8.w6" >/dev/null 2>&1
 typeset -g AI_DRY; AI_DRY="$(agent-assign-ids 2>&1)"; RC=$?
 assert "agent-assign-ids exits 0"                     test $RC -eq 0
-assert "… it lists the jobs without an id"            eval '[[ $AI_DRY == *"$L8.a1 "* && $AI_DRY == *"$L8.a2 "* ]]'
+assert "… it lists the tasks without an id"            eval '[[ $AI_DRY == *"$L8.a1 "* && $AI_DRY == *"$L8.a2 "* ]]'
 refute "… and not one that has an id"                 eval '[[ $AI_DRY == *"$L8.a3 "* ]]'
 refute "… and changes nothing without --apply"        test -n "$(conf_id "$L8.a1")"
 typeset -g AI_OUT; AI_OUT="$(agent-assign-ids --apply 2>&1)"; RC=$?
@@ -1427,11 +1437,11 @@ assert "agent-assign-ids --apply exits 0"             test $RC -eq 0
 typeset -g A1_ID="$(conf_id "$L8.a1")" A2_ID="$(conf_id "$L8.a2")"
 assert "… each record holds an id of the form t-xxxx" eval '[[ $A1_ID == t-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] && $A2_ID == t-[a-z0-9][a-z0-9][a-z0-9][a-z0-9] ]]'
 assert "… the ids differ"                             eval '[[ $A1_ID != $A2_ID ]]'
-assert "… the running session carries it"             test "$(job_opt "$SLUG9-a1")" = "$A1_ID"
+assert "… the running session carries it"             test "$(task_opt "$SLUG9-a1")" = "$A1_ID"
 typeset -g A1_CMD="$(_agent_conf_get "$REG_DIR/$L8.a1.conf" relaunch)"
-assert "… the relaunch command gained the id step and nothing else" eval '[[ $A1_CMD == "$A1_CMD0; "*" set-option -t '\''$SLUG9-a1'\'' @job-id '\''$A1_ID'\''" ]]'
+assert "… the relaunch command gained the id step and nothing else" eval '[[ $A1_CMD == "$A1_CMD0; "*" set-option -t '\''$SLUG9-a1'\'' @session-id '\''$A1_ID'\''" ]]'
 assert "… and is still a command sh can read"         ${commands[sh]:-/bin/sh} -n -c "$A1_CMD"
-assert "… the job that had an id kept it"             test "$(conf_id "$L8.a3")" = "$A3_ID"
+assert "… the task that had an id kept it"             test "$(conf_id "$L8.a3")" = "$A3_ID"
 assert "… the old definitions were backed up"         eval '[[ -n "$(print -l "$REG_DIR"/.ids-backup-*/"$L8.a1.conf"(N))" ]]'
 assert "a second run finds nothing to do"             grep -q -- 'nothing to do' <<<"$(agent-assign-ids 2>&1)"
 refute "agent-assign-ids takes no other argument"     agent-assign-ids --all
@@ -1445,8 +1455,8 @@ command rm -f -- "$REG_DIR/$L8.oddid.conf"
 wait_agent_ran "$L8.a1" >/dev/null 2>&1
 ptmux kill-session -t "=$SLUG9-a1"
 kick_agent "$L8.a1"
-for i in {1..20}; do [[ -n "$(job_opt "$SLUG9-a1")" ]] && break; sleep 0.5; done
-assert "a session relaunched afterwards comes back with the id" test "$(job_opt "$SLUG9-a1")" = "$A1_ID"
+for i in {1..20}; do [[ -n "$(task_opt "$SLUG9-a1")" ]] && break; sleep 0.5; done
+assert "a session relaunched afterwards comes back with the id" test "$(task_opt "$SLUG9-a1")" = "$A1_ID"
 for RC in a1 a2 a3; do claude-rm $RC >/dev/null 2>&1; done
 cd "$REPO" || exit 1
 

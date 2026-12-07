@@ -1,0 +1,131 @@
+# tests/tasks/no-job-word.allow -- where `job' may still be written.
+#
+# Read by tests/tasks/no-job-word.zsh (see its header for the format):
+#   PATH:REGEX  # WHY
+# PATH is a zsh pattern from the repo root, REGEX an extended regular
+# expression matched case-insensitively against the line (`<path>' for a hit
+# on the file's own name, `<binary>' for a binary file). Every line says why.
+#
+# Sections: permanent (the word means something else, or is history), this
+# stage's compatibility code (deleted by the stage that migrates live state),
+# and 40b (files this stage may not edit; 40b deletes those lines).
+
+# ---------------------------------------------------------------------------
+# Permanent: history, other meanings of "job", stage-39 formats
+# ---------------------------------------------------------------------------
+docs/stages/*:.*  # stage prompts and reports are dated history (guardrail 4); never rewritten
+docs/language.md:.*  # the language history: its rows quote old terms as written, and the 2026-12-06 rows name job as the replaced word
+.shared.zshenv:%j jobs  # the prompt's count of the shell's background jobs (zsh job control), not ours
+Makefile:(background|foreground) job  # job control: a process group of a terminal, not ours
+Makefile:as a job waiting for  # job control: a background process waiting for its tty, not ours
+Makefile:cron job  # cron's word for a scheduled command
+Makefile:job inside the Linux VM  # a process in the VM, plain English, not ours
+Makefile:hygiene jobs  # bin/homebase's scheduled hygiene commands (cron sense); bin/homebase is 40b
+Makefile:job, not when the job is gone  # launchd's own term for a loaded launchd job (tailscaled), not ours
+Makefile:tests/prob/job-line-smoke\.sh  # stage 39's test of the `job:` stack line keeps its name (prompt test 13)
+Makefile:tmux-hygiene reads a session's task from JOB_TASK  # describes bin/tmux-hygiene, which is 40b and still reads JOB_TASK
+tests/prob/job-line-smoke.sh:.*  # stage 39 owns the `job:` key and jb-/t- id formats of the problem stack (out of the table); its fixtures use the old registry and labels, as bin/prob-tree (40b) reads them
+tests/prob/format2-smoke.sh:.*  # stage 39's `job:` stack lines; it calls _agent_job_id_mint and _job_rename_resolve through the .jobs.zsh / .agent-jobs.zsh stubs on purpose (the old names must keep working); its registry fixtures are what bin/prob-tree (40b) reads
+bin/prob-format-migrate:job:|jobs = |jobs\)|not jobs|jobs\[0\]|job_value  # stage 39's `job:` key of the problem stack (out of the table)
+bin/prob-format-migrate:job-id-prefixes  # reads the prefixes file under its old name as a fallback (a checkout that predates the rename)
+bin/mr-clone:--jobs  # git's own --jobs option
+bin/check-gpg:background job  # job control
+bin/pinentry-auto:background job  # job control
+bin/check-upgrades:cron job  # cron's word
+bin/cloud-sync.sh:job and exits  # an rclone run (rclone's word), not ours
+.zshrc.starship:does this job  # plain English
+handoff.md:the daily job  # plain English
+system/README.md:two jobs|its job is  # plain English
+system/fonts/CascadiaMonoNF-Regular-patched.ttf:<binary>  # font binary; bytes, not a word
+docs/EWM_PRE_SWITCH_EVALUATION.md:cron jobs  # cron's word
+docs/MOREUTILS.md:jobs that are either silent|job control  # cron jobs and shell job control
+docs/learning/radicle-identity-quorum-namespaces.md:the job needs|this job  # plain English
+docs/AGENT_CAPACITY_ROADMAP.md:caps Bazel's jobs  # Bazel's own --jobs
+docs/GPG.md:background job  # job control
+tests/tasks/smoke.zsh:abc-jobs|guix-platform-install[- ]jobs|"jobs"$  # fixtures: real session names whose chosen task word is "jobs" (the dated tmux-dash measurement in .tasks.zsh quotes the same name)
+.tasks.zsh:guix-platform-install-jobs  # quoted from the dated 2026-09-20 tmux-dash measurement: a real session name
+
+# ---------------------------------------------------------------------------
+# This stage's compatibility code (old names read, live state found, stubs)
+# ---------------------------------------------------------------------------
+.jobs.zsh:.*  # the one-line stub: the old file name sources .tasks.zsh (machines that have not re-run make apply)
+.agent-jobs.zsh:.*  # the one-line stub: the old file name sources .agent-tasks.zsh
+bin/job-tee:.*  # the old name, an exec of bin/task-tee, run by every launchd plist written before the rename
+bin/job-ids:.*  # the old name, an exec of bin/session-ids
+bin/job-id-prefixes:.*  # a symlink to bin/session-id-prefixes: bin/prob-tree (40b) reads the file by its old name
+tests/tasks/compat-smoke.zsh:.*  # proves the old names still work, so it names them all
+tests/tasks/no-job-word.zsh:.*  # this gate
+tests/tasks/no-job-word.allow:.*  # this allowlist
+.tasks.zsh:JOB_[A-Z_]+|_JOB_  # old variable names, read as fallbacks in _task_env_compat (and its documentation), or sent to hosts that may predate the rename
+.agent-tasks.zsh:JOB_[A-Z_]+  # old variable names: kept out of a new tmux server, read from stored relaunch commands and old sessions, or quoted in the dated 2026-12-05 measurement
+.tasks.zsh:local\.job|local\.\(task\|job\)  # launchd labels and support directories from before the rename are found and reused (_launchd_prefixes, launchd-label, _launchd_support_dir)
+.agent-tasks.zsh:local\.job|local\.\(task\|job\)  # the same, for agent labels and renames (_task_rename_label, _task_rename_taken)
+.tasks.zsh:agent-jobs  # the registry directory before the rename (found when agent-tasks is absent), and the Herdr report source tag `agent-jobs:ENGINE' that live panes already carry
+.agent-tasks.zsh:agent-jobs  # _agent_tasks_dir's fallback; ~/.local/state/agent-jobs/sessions.log (live state, not in the table); the Herdr source tag
+.tasks.zsh:jobs-notes  # Herdr workspace metadata source tag that live workspaces carry (not in the table)
+.tasks.zsh:hibernated-jobs  # ~/.tmux-hibernated-jobs, live state a hibernated machine holds (not in the table)
+.agent-tasks.zsh:hibernated-jobs|job-hibernate"  # ~/.tmux-hibernated-jobs and ~/.local/state/job-hibernate/, live state (not in the table)
+.tasks.zsh:job-cm-  # ssh ControlPath sockets ~/.ssh/job-cm-%C (live sockets; not in the table)
+.tasks.zsh:\.jobs/note-context|\.jobs/note|`\.jobs/  # a repo's old note-context hook, still run after .tasks/note-context
+.tasks.zsh:\.job([^a-z_]|$)|<name>\.job|task\|job|\.job,  # logs/<name>.job records from before the rename are read and appended to
+.agent-tasks.zsh:\.job([^a-z_]|$)|task job|task\|job|\(task\|job\)|`job' row  # the same rule for agent records, renames and the hibernate survey rows of a host that predates the rename
+.tasks.zsh:job\.repo|job\.task|job\.root|job\.\*  # docker labels of containers created before the rename (docker-ls lists them), and the dated podman measurement
+.tasks.zsh:@agent-job-engine|@job-id  # tmux options of sessions created before the rename, read as fallbacks
+.agent-tasks.zsh:@agent-job-engine|@job-id  # the same: ids and engines of older sessions and stored relaunch commands
+.tasks.zsh:\.jobs\.zsh|\.agent-jobs\.zsh|job-note|job-\*  # remote snippets keep the names both sides of the rename have; the stubs' names
+.agent-tasks.zsh:\.jobs\.zsh|\.agent-jobs\.zsh|_job_hib_host|tests/jobs/  # the hibernate snippet for a host that may predate the rename; the dated measurement
+.tasks.zsh:bin/job-tee  # the old tee name, which docker-run must never mount
+.tasks.zsh:"job"|job-status, job-rename|"job" became|a task was called a "job"  # task-help and the header explain the old word
+.tasks.zsh:^job-[a-z-]+\(\)|^ +job-\{|\(task\|job\)-|job-rename, job-hibernate  # the old-name wrappers and their completion
+.agent-tasks.zsh:^job-[a-z]+\(\)|^_agent_job_id_mint|^_job_rename_resolve|job-rename, job-hibernate  # the old-name wrappers
+Makefile:check-jobs-(live-)?tests  # the old make targets, kept as aliases (prompt part 3)
+Makefile:JOB_CONTAINER_SELF  # compose.guix.yaml (40b) still sets the old name; IN_CONTAINER reads both
+Makefile:bin/job-tee|no-job-word  # check-tasks-tests runs tee-smoke against the old tee name, and this gate
+tests/tasks/tee-smoke.zsh:bin/job-tee  # the second run of this suite, against the old name
+bin/session-ids:agent-jobs|@job-id|@agent-job-engine  # the registry and tmux options from before the rename, read as fallbacks
+tests/tasks/claude-smoke.zsh:JOB_[A-Z_]+  # old variable names: unset so an agent shell cannot leak them in through the fallbacks; the old engine marker is proved cleared from a tmux server; a dated measurement
+tests/tasks/claude-smoke.zsh:agent-jobs/sessions\.log|agent-jobs before|local\.job\.claudesmoke\.t3\.conf in ~/\.local/share/agent-jobs  # the session log's live-state path (not in the table); the old registry name; a dated measurement
+tests/tasks/hibernate-smoke.zsh:job-hibernate/|hibernated-jobs  # live-state paths not in the table (the hibernate manifest and saved list)
+tests/tasks/smoke.zsh:job-cm-|hibernated-jobs  # live-state paths not in the table (ssh ControlPath sockets, the saved list)
+tests/tasks/smoke.zsh:\.jobs/note-context|CTX/\.jobs|\.jobs\.zsh  # the old note-context hook name, still run; the remote fixture links the .jobs.zsh stub, the name a remote that predates the rename also has
+tests/tasks/mr-agents.py:agent-jobs|JOB_TASK  # tests bin/mr-agents (40b), which reads only agent-jobs and JOB_TASK until 40b
+
+# ---------------------------------------------------------------------------
+# 40b: files this stage may not edit (40b renames them and deletes its lines)
+# ---------------------------------------------------------------------------
+README.md:.*  # 40b
+AGENTS.md:.*  # 40b
+.aliases:.*  # 40b (sources the old .jobs.zsh / .agent-jobs.zsh names; works through the stubs)
+bin/mr-agents:.*  # 40b (Python reader: agent-jobs, @agent-job-engine, JOB_AGENT_ENGINE)
+bin/tmux-hygiene:.*  # 40b (reads JOB_TASK; near line 848 it sources ~/.jobs.zsh, a path that does not exist: pre-existing bug)
+bin/launchd-login-ls:.*  # 40b (parses JOB_AGENT_ENGINE and local.job labels)
+bin/agent-repo-rename:.*  # 40b (local.job labels, agent-jobs)
+bin/prob-tree:.*  # 40b (reads bin/job-id-prefixes, @job-id, agent-jobs; the job: key itself is stage 39's)
+bin/homebase:.*  # 40b (its scheduled "jobs" are cron-sense; named by the prompt)
+bin/agent-login-check:.*  # 40b (sources .jobs.zsh / .agent-jobs.zsh by the old names; works through the stubs)
+bin/push-recovery:.*  # 40b (prose: "agent job"; not in this stage's allow-list)
+bin/shared-dirs:.*  # 40b (reads JOB_CONTAINER_SELF, which compose still sets)
+bin/cloud-dirs.sh:.*  # 40b (reads JOB_CONTAINER_SELF)
+bin/install-grok.sh:.*  # 40b (comment names .agent-jobs.zsh)
+bin/install-herdr.sh:.*  # 40b (comment names .jobs.zsh / .agent-jobs.zsh)
+herdr/config.toml:.*  # 40b
+compose.guix.yaml:.*  # 40b (sets JOB_CONTAINER_SELF)
+home/*.scm:.*  # 40b (reads JOB_CONTAINER_SELF)
+build-aux/*:.*  # 40b (sources .jobs.zsh / .agent-jobs.zsh in the container; AGENT_JOB_CONFIRM; JOB_CONTAINER_SELF)
+gemini/skills/recap/*:.*  # 40b (tells the agent to read $JOB_TASK)
+machines.toml:.*  # 40b (comment names JOB_CONTAINER_SELF)
+gnupg/gpg-agent.mac.conf:.*  # 40b (comment: "unattended job (claude-run, tmux-run)")
+.shared.zshenv:tmux/launchd jobs  # 40b (prose for tasks)
+.skill-provenance-allow:.*  # 40b / later stage: names the local-jobs skill of the claude submodule, renamed with the live-state migration
+tests/hygiene/*:.*  # 40b (tests bin/tmux-hygiene's JOB_TASK reading; session-task.py keeps its name, prompt test 13)
+tests/agent-repo-rename/*:.*  # 40b
+tests/launchd-login-ls/*:.*  # 40b
+tests/cloud/dirs-smoke.zsh:.*  # 40b (tests bin/cloud-dirs.sh's JOB_CONTAINER_SELF; names tests/jobs)
+tests/homebase/*:.*  # 40b (bin/homebase's cron-sense jobs)
+tests/push-recovery/*:.*  # 40b
+tests/submodule/publish-smoke.zsh:.*  # 40b (names tests/jobs/smoke.zsh)
+docs/*.md:.*  # 40b: prose docs (usage docs and history alike; 40b adds the Terminology line to the history ones)
+system/launchd/*:.*  # 40b (named by the prompt; the only hits are launchd's own word "job")
+tests/tasks/smoke.zsh:label=job\.repo  # docker-ls's second query, for containers labelled before the rename
+tests/tasks/podman-live.zsh:JOB_[A-Z_]+  # old variable names unset, since they are read as fallbacks
+tests/tasks/smoke.zsh:^unset JOB_  # old variable names unset, since they are read as fallbacks

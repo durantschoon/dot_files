@@ -1,6 +1,6 @@
 # -*- mode: sh; -*-
 #
-# tests/jobs/lib.zsh -- the assertion plumbing shared by the job suites.
+# tests/tasks/lib.zsh -- the assertion plumbing shared by the task suites.
 #
 #   source "${0:A:h}/lib.zsh"      (from a suite's top level, so $0 is the suite)
 #
