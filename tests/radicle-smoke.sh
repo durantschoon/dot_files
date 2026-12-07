@@ -39,8 +39,13 @@ bash -n "$root/bin/install-radicle.sh" || fail "install-radicle.sh syntax error"
 bash -n "$root/bin/radicle-key-setup" || fail "radicle-key-setup syntax error"
 sh -n "$root/bin/radicle-node-service" || fail "radicle-node-service syntax error"
 
-# 4. setup-radicle creates a missing identity, starts Shepherd once, and a
-# following check-radicle passes without repeating either. All Radicle and service commands are isolated.
+# 4. setup-radicle creates a missing identity, starts the service once, and a
+# following check-radicle passes without repeating either. Every command the
+# three setup-radicle branches (launchd, Shepherd, systemd) and check-radicle
+# call is stubbed in $tmp/bin: rad, herd, launchctl, systemctl, pgrep, pkill,
+# ssh-keygen and git-remote-rad. The stubs are asserted first on PATH, and the
+# launchctl stub refuses to bootstrap a plist outside the scratch home, because
+# on 2026-12-07 an unstubbed launchctl on minius booted the live node out.
 mkdir -p "$tmp/home/.radicle/keys" "$tmp/bin"
 export RADICLE_SMOKE_HOME="$tmp/home"
 export HOME="$tmp/home"
@@ -59,6 +64,10 @@ case "$1 $2 $3" in
     'self --alias ') echo test ;;
     'node status --only') test -f "$RADICLE_SMOKE_HOME/running" ;;
     'node status ') test -f "$RADICLE_SMOKE_HOME/running" ;;
+    'node stop ')
+        rm -f "$RADICLE_SMOKE_HOME/running"
+        echo stop >> "$RADICLE_SMOKE_HOME/calls"
+        ;;
     '--version  ') echo radicle-test ;;
     *) exit 1 ;;
 esac
@@ -76,7 +85,7 @@ case "$1 $2" in
         ;;
     'restart radicle-node')
         touch "$RADICLE_SMOKE_HOME/running"
-        echo restart >> "$RADICLE_SMOKE_HOME/calls"
+        echo start >> "$RADICLE_SMOKE_HOME/calls"
         ;;
     *) exit 1 ;;
 esac
@@ -93,12 +102,66 @@ cat > "$tmp/bin/pgrep" <<'EOF'
 #!/bin/sh
 test -f "$RADICLE_SMOKE_HOME/running"
 EOF
+cat > "$tmp/bin/launchctl" <<'EOF'
+#!/bin/sh
+case "$1" in
+    bootout) exit 0 ;;
+    bootstrap)
+        case "$3" in
+            "$RADICLE_SMOKE_HOME"/*) ;;
+            *)
+                echo "radicle-smoke: launchctl bootstrap of a plist outside the scratch home: $3" >&2
+                echo "bootstrap-outside $3" >> "$RADICLE_SMOKE_HOME/calls"
+                exit 1
+                ;;
+        esac
+        touch "$RADICLE_SMOKE_HOME/running"
+        echo start >> "$RADICLE_SMOKE_HOME/calls"
+        ;;
+    print)
+        test -f "$RADICLE_SMOKE_HOME/running" || exit 1
+        echo 'state = running'
+        ;;
+    *) exit 1 ;;
+esac
+EOF
+cat > "$tmp/bin/pkill" <<'EOF'
+#!/bin/sh
+echo pkill >> "$RADICLE_SMOKE_HOME/calls"
+exit 0
+EOF
+cat > "$tmp/bin/systemctl" <<'EOF'
+#!/bin/sh
+case "$1 $2 $3 $4" in
+    '--user daemon-reload  ') exit 0 ;;
+    '--user enable --now radicle-node')
+        touch "$RADICLE_SMOKE_HOME/running"
+        echo start >> "$RADICLE_SMOKE_HOME/calls"
+        ;;
+    '--user is-active --quiet radicle-node') test -f "$RADICLE_SMOKE_HOME/running" ;;
+    *) exit 1 ;;
+esac
+EOF
 chmod +x "$tmp/bin/"*
-make -s -C "$root" setup-radicle RADICLE_SKIP= RADICLE_NODE_BIN="$tmp/bin/radicle-node" > "$tmp/first-output" || fail "setup-radicle failed"
-test "$(cat "$tmp/home/calls")" = "$(printf 'auth\nrestart')" || fail "setup-radicle did not authenticate and start exactly once"
+# The stubs must be what runs. The Makefile prepends $(HOME)/.local/bin and
+# $(HOME)/.radicle/bin for setup-radicle and check-radicle; HOME is the
+# scratch home, where neither exists, so $tmp/bin stays first.
+for name in rad herd launchctl pgrep pkill systemctl ssh-keygen git-remote-rad; do
+    resolved=$(command -v "$name" || true)
+    case "$resolved" in
+        "$tmp/bin/"*) ;;
+        *) fail "stub not first on PATH: $name -> $resolved" ;;
+    esac
+done
+if ! make -s -C "$root" setup-radicle RADICLE_SKIP= RADICLE_NODE_BIN="$tmp/bin/radicle-node" > "$tmp/first-output"; then
+    grep -q '^bootstrap-outside' "$tmp/home/calls" 2>/dev/null \
+        && fail "launchctl bootstrap of a plist outside the scratch home: $(sed -n 's/^bootstrap-outside //p' "$tmp/home/calls")"
+    fail "setup-radicle failed"
+fi
+test "$(cat "$tmp/home/calls")" = "$(printf 'auth\nstart')" || fail "setup-radicle did not authenticate and start exactly once"
 # check-radicle is part of `make check`: it must pass on a healthy node and change nothing.
 make -s -C "$root" check-radicle RADICLE_SKIP= RADICLE_NODE_BIN="$tmp/bin/radicle-node" > "$tmp/second-output" || fail "check-radicle failed on a healthy node"
-test "$(cat "$tmp/home/calls")" = "$(printf 'auth\nrestart')" || fail "check-radicle ran auth or restart"
+test "$(cat "$tmp/home/calls")" = "$(printf 'auth\nstart')" || fail "check-radicle ran auth or start"
 
 # 5. A protected key gets a clear terminal requirement without mutating it.
 cat > "$tmp/bin/ssh-keygen" <<'EOF'
@@ -120,6 +183,9 @@ test "$RAD_PASSPHRASE" = 'test passphrase'
 EOF
 chmod +x "$tmp/bin/fake-node"
 "$root/bin/radicle-node-service" "$tmp/bin/fake-node" || fail "service wrapper did not provide passphrase"
+
+# No recipe may reach pkill: the test never simulates a hand-started node.
+! grep -qx pkill "$tmp/home/calls" || fail "a recipe ran pkill"
 
 # 7. On orb-guix every Radicle target is a no-op that succeeds and calls nothing.
 : > "$tmp/home/calls"
