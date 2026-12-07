@@ -346,3 +346,40 @@ ran after the reports landed and covers 17–25 (26 was still executing).
   per-stage proposals got wrong (`$(MAKE)` in a thin line defeats `-n`). Its
   open question is real: each recipe's comment block now exists in the Makefile
   and in the script header, and one pair has already drifted.
+
+### Added at the stage 40 retro (reports 30, 31, 33, 38, 39)
+
+Stages 32 and 37 have prompts and no reports (32 is blocked on the stack; 37's
+worktree is a prunable leftover), so the five reports since the last addendum are
+30, 31, 33, 38 and 39. Patterns, each with what changed:
+
+- **Three executors arrived on `origin/master` (30, 31, 33) and reset by hand.**
+  Root cause: the remote's HEAD still pointed at `master`, so a fresh worktree
+  branched from the wrong default. Fixed 2026-12-07 with
+  `git remote set-head origin main`. Launch messages keep naming the base SHA,
+  and the executor checks `git merge-base --is-ancestor <base> HEAD` before its
+  first edit instead of trusting where the worktree opened.
+- **Two new test files are not run by `make check` (38: `tests/hygiene/list-smoke.py`;
+  39: `tests/prob/format2-smoke.sh`)**, because the Makefile was outside the
+  allow-list. A prompt that adds a test file allow-lists the Makefile lines that
+  register it, or says in so many words that the wiring is the coordinator's
+  follow-up. Both orphans are owed; stage 40a owns the Makefile, so they are
+  wired after it merges, not during it.
+- **The pre-commit hook is silent in agent worktrees (31):** `core.hooksPath`
+  is set by `make install-hooks` in the main checkout only. Nothing a stage
+  relies on may depend on the hook's NOTE; the reviewer reproduces the hook's
+  check itself, and a launch message may ask the executor to run
+  `git config core.hooksPath githooks` in its worktree.
+- **The executor was launched from a different repo's worktree (39)** and made
+  its own dot_files worktree at the base SHA, next to the stage worktrees. That
+  worked and is now the rule when the coordinator's session is not in dot_files:
+  the launch message names the worktree path, the branch and the base SHA, and
+  the coordinator removes the worktree after the merge.
+- **A baseline measured before the base moves is stale at launch (33: 11
+  warnings in the prompt, 9 on the base).** Every number in a prompt carries the
+  SHA it was measured at, and the executor re-measures at the base and reports
+  the difference as a deviation, as 33 did.
+- **"Seen failing" needs a base run (39):** six assertions written against a
+  behaviour that already worked on the base were reported as never seen red.
+  Prompts that enumerate tests say which ones are expected to fail at the base,
+  and the executor runs the new tests once at the base before the change.
