@@ -423,7 +423,7 @@ help-text:
 	@echo "  make check-agent-permissions - Smoke-test that grant and report gaps (part of make check)"
 	@echo "  make check-worktrees - Classify abandoned worktrees in scratch repos (part of make check)"
 	@echo "  make check-tmux-hygiene - tmux-hygiene finds a session's notes when the task has hyphens (part of make check)"
-	@echo "  make check-homebase - The tick's loose-ends drain and private-repo push, with stubs (part of make check)"
+	@echo "  make check-homebase - The tick's loose-ends drain, private-repo push and agent watchdog hook, with stubs (part of make check)"
 	@echo "  make check-shell   - Shellcheck the sh/bash/dash scripts in bin/ (fails on errors, prints warnings; part of make check)"
 	@echo ""
 	@echo "Emacs Remote Server:"
@@ -3022,6 +3022,7 @@ check-fpdev:
 check-homebase:
 	@bash tests/homebase/drain.sh
 	@bash tests/homebase/push-private.sh
+	@bash tests/homebase/watchdog.sh
 
 .PHONY: check-worktrees
 check-worktrees:
@@ -3718,6 +3719,7 @@ check-tasks-tests:
 	@./tests/tasks/smoke.zsh
 	@./tests/tasks/claude-smoke.zsh
 	@./tests/tasks/hibernate-smoke.zsh
+	@./tests/tasks/watchdog-smoke.zsh
 check-jobs-tests: check-tasks-tests
 
 # bin/agent-state-probe against fake agents on a private tmux server (through

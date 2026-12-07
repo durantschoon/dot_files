@@ -504,6 +504,16 @@ Edit `desired_state` to `PAUSED` to prevent `agent-relaunch` recovery; periodic
 homebase refreshes preserve that flag and your `notes` column. See
 [the activity-table workflow](docs/MYREPOS.md#mr-agents-agents-and-their-tasks-with-an-editable-org-table).
 
+To leave an agent running overnight, opt it in from its checkout:
+`claude-unattended NAME` (also `agy-`, `codex-`, or `agent-unattended ENGINE
+NAME`; `--hours N`, default 12; `--off` to stop). Every 10 minutes the homebase
+tick then runs `bin/agent-watchdog` for the opted-in agents only: a missing
+session is relaunched, and an agent whose turn halted on a quota or API error
+and has sat idle at an empty prompt gets `continue` typed at it, each within a
+budget. A `PAUSED` agent, one at a question or permission dialog, and one that
+quit cleanly are never touched. `agent-unattended` with no arguments shows who
+is opted in and what the watchdog last decided.
+
 In `tmux-pick` / `tmux-dash`:
 
 - **`?`** toggles a preview pane showing that block for the highlighted row —

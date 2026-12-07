@@ -21,6 +21,12 @@
 #                          drained here: only the Mac holds that credential
 #   mr-agents --refresh    update the editable Org activity table every tick;
 #                          preserve PAUSED and notes, never restart agents
+#   agent-watchdog         recover the agents that were opted in with
+#                          `agent-unattended', every tick: relaunch a missing
+#                          session, type `continue' at one that halted on a
+#                          quota or API error.  Agents that were not opted in
+#                          are never touched, and with nobody opted in it is
+#                          not even started (bin/agent-watchdog has the rules)
 #   mr pushahead, unattended
 #                          push what private repos have committed and not
 #                          pushed, every tick.  Only repos on the private
@@ -265,6 +271,28 @@ run_agent_census() {
   fi
 }
 
+# Opt-in recovery, kept apart from the census above on purpose: the census
+# only reads, and this is the one step here that starts or types into an agent.
+# What it did goes in the log; what it decided for each agent is in its own
+# log (~/.local/state/agent-jobs/watchdog.log).
+run_agent_watchdog() {
+  # The registry is agent-tasks, or agent-jobs on a machine not yet migrated
+  # (_agent_tasks_dir in .agent-tasks.zsh); an opt-in in either counts.
+  local data=${XDG_DATA_HOME:-$HOME/.local/share}
+  local watchdog output line
+  watchdog="$(dirname "$0")/agent-watchdog"
+  compgen -G "$data/agent-tasks/*.unattended" >/dev/null \
+    || compgen -G "$data/agent-jobs/*.unattended" >/dev/null \
+    || return 0   # nobody opted in
+  [ -x "$watchdog" ] || { log "agent-watchdog: $watchdog missing; skipped"; return 0; }
+  if ! output=$("$watchdog" 2>&1); then
+    log "agent-watchdog: FAILED: $(printf '%s' "$output" | tail -n 1)"
+    return 1
+  fi
+  [ -z "$output" ] || printf '%s\n' "$output" | while IFS= read -r line; do log "agent-watchdog: $line"; done
+  return 0
+}
+
 tick() {
   local force=0 name rc=0
   [ "${1-}" = --force ] && force=1
@@ -280,6 +308,7 @@ tick() {
   run_autosave "$AUTOSAVE_HOST" || rc=1
   run_loose_ends_drain || rc=1
   run_push_private || rc=1   # after the drain, so the applier's commit goes too
+  run_agent_watchdog || rc=1  # before the census, so the table shows the result
   run_agent_census || rc=1
   run_mr_hygiene "$force" || rc=1
   rmdir "$tick_lock" 2>/dev/null

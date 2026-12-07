@@ -1,0 +1,390 @@
+#!/usr/bin/env -S zsh -l
+# -*- mode: sh; -*-
+# agent-watchdog -- bring back the agents that were left unattended.
+#
+#   agent-watchdog                 one pass over every opted-in agent
+#   agent-watchdog --dry-run       say what a pass would do; change nothing
+#   agent-watchdog --classify [CURSOR_X] < SCREEN
+#                                  what the detector makes of one screen
+#
+# `homebase tick' runs a pass every 10 minutes. It touches only agents that
+# were opted in with `agent-unattended ENGINE TASK' (.agent-tasks.zsh), each for
+# a limited time and within two budgets, and it does two things:
+#
+#   session missing    agent-relaunch ENGINE TASK, from the agent's checkout
+#   session up, halted the agent's turn stopped on a quota or API error and it
+#                      has sat at an empty prompt since: type `continue'
+#
+# What it never does, and how each is decided:
+#
+#   PAUSED in the mr-agents table   mr-agents --is-paused, as agent-relaunch
+#                                   asks it; an unreadable table also blocks
+#   the agent quit cleanly          its LABEL.ended note: left down
+#   the machine is hibernating      the .hibernating flag of task-hibernate
+#   a question or permission dialog the screen's foot shows one (_WATCHDOG_DIALOG)
+#   the agent is working            `esc to interrupt' / `esc to cancel'
+#   the CLI resumes by itself       `continuing automatically' (Claude Code)
+#   it finished, or asked in prose  no error notice in the lines above the
+#                                   prompt: a nudge needs positive evidence
+#   something is typed at the prompt the cursor is past the prompt mark
+#   the budget is spent             max_nudges / max_relaunches of the opt-in
+#
+# When to nudge. The screen must be unchanged for AGENT_WATCHDOG_IDLE_MINUTES
+# (default 20), doubled for every nudge since the agent was last seen working,
+# so a quota that takes hours to reset is not asked five times in the first
+# hour. When the notice states its own wait (`Resets in 4h16m13s') that wait,
+# plus a minute, is used when it is longer.
+#
+# Every decision that changes is one line in watchdog.log, beside the
+# sessions.log of .agent-tasks.zsh; `agent-unattended' shows the last
+# one per agent. Lines for what a pass DID are also printed, and the tick logs
+# them.
+#
+# A login zsh, as the container's start-up revive uses: a pass may be what
+# starts the tmux server, which keeps the environment it was born with.
+#
+# Knobs: AGENT_WATCHDOG_IDLE_MINUTES (20), AGENT_WATCHDOG_NUDGE (continue),
+#        AGENT_WATCHDOG_DOTFILES (where .agent-tasks.zsh is, when this file is
+#        a deployed copy; default ~/dot_files), AGENT_WATCHDOG_NOW (an epoch,
+#        for tests).
+
+# ---------------------------------------------------------------------------
+# The detector: what one screen says
+# ---------------------------------------------------------------------------
+# Every pattern is an extended regular expression matched against LOWERCASED
+# lines, and none uses a bracket expression with a non-ASCII character: a timer
+# may run this in the C locale, where such a character is three bytes and a
+# bracket expression would match any one of them. Alternation is byte-exact.
+#
+# The samples are real (2026-12-07, orb-guix; agy 1.x, Claude Code 2.x, Codex):
+#   agy     ⚠ Individual quota reached. Please upgrade your subscription to
+#           increase your limits. Resets in 4h16m13s.
+#   claude  You've hit your 5-hour limit · resets 8:40pm (America/New_York)
+#           Usage limit reached · continuing automatically at 12:50am
+#   codex   You've hit your usage limit. Upgrade to Pro (...) or try again at ...
+# A CLI that words its halt differently is not nudged until its wording is
+# added here; that is the safe direction to be wrong in.
+
+# A question the agent is waiting on. Looked for in the foot of the screen.
+typeset -ga _WATCHDOG_DIALOG=(
+  '^[[:space:]]*(❯|>|›)[[:space:]]*[0-9]+\.[[:space:]]'   # a numbered choice under the cursor
+  'do you want to '
+  'would you like to '
+  'run this command\?'
+  'enter to select'
+  'press enter to confirm'
+  '↑/↓ navigate'
+  '\(y/n\)|\[y/n\]'
+)
+# A halt notice, wherever it stands in the lines above the prompt.
+typeset -ga _WATCHDOG_HALT=(
+  'quota (reached|exceeded)'
+  'you.{1,3}ve hit your [a-z0-9 -]*limit'
+  'usage limit reached'
+  'api error'
+  'stream disconnected'
+  'exceeded retry limit'
+  'resource_exhausted'
+  'too many requests'
+  'overloaded_error|rate_limit_error'
+)
+# Weaker words count only on a line the CLI marked as a notice.
+typeset -g _WATCHDOG_NOTICE_MARK='^[[:space:]]*(⚠|✕|✗|✖|■|error:)'
+typeset -g _WATCHDOG_NOTICE_WORDS='error|failed|timed out|unavailable|try again|overloaded|disconnected'
+typeset -g _WATCHDOG_BUSY='(esc|ctrl\+c) to (interrupt|cancel)'
+typeset -g _WATCHDOG_AUTO='continuing automatically'
+typeset -g _WATCHDOG_PROMPT='^[[:space:]]*(❯|>|›)'
+
+# _watchdog_reset_seconds TEXT: the wait a notice states (`resets in 4h16m13s',
+# `try again in 3 days 2 hours'), in seconds, in REPLY. 0 when it states none
+# or names a clock time, which is not parsed.
+_watchdog_reset_seconds() {
+  emulate -L zsh
+  local rest=$1 unit
+  integer total=0 count
+  typeset -g REPLY=0
+  [[ $rest =~ '(resets?|again|retry) in ' ]] || return 0
+  rest=${rest[MEND+1,-1]}
+  while [[ $rest =~ '^[[:space:]]*([0-9]+)[[:space:]]*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)' ]]; do
+    count=$match[1]; unit=$match[2]; rest=${rest[MEND+1,-1]}
+    case $unit in
+      d*) (( total += count * 86400 )) ;;
+      h*) (( total += count * 3600 )) ;;
+      m*) (( total += count * 60 )) ;;
+      s*) (( total += count )) ;;
+    esac
+  done
+  REPLY=$total
+}
+
+# _watchdog_verdict SCREEN [CURSOR_X]: what an agent's screen shows. REPLY is
+# one of
+#   dialog   a question or permission dialog is up
+#   auto     the CLI says it will continue by itself
+#   busy     the agent is working
+#   unknown  no prompt was found
+#   halted   an error notice stands above an empty prompt
+#   draft    the same, but something is typed at the prompt
+#   prompt   an empty prompt with no error above it: finished, or its question
+#            was asked in prose
+# reply[1] is the line that decided it, reply[2] the wait the notice states.
+_watchdog_verdict() {
+  emulate -L zsh
+  setopt extended_glob
+  local screen=$1 line pattern
+  integer cursor_x=${2:-0} i at=0
+  typeset -g REPLY=unknown; typeset -ga reply; reply=("" 0)
+  local -a shown foot
+  for line in "${(@f)screen}"; do
+    [[ $line == *[![:space:]]* ]] && shown+=("$line")
+  done
+  # What is live on a screen is its foot; a notice further up is history.
+  # (A slice that starts before the first element is empty, hence the test.)
+  foot=("${shown[@]}"); (( $#shown > 15 )) && foot=("${(@)shown[-15,-1]}")
+  local -a low; low=("${(@L)foot}")
+
+  for pattern in "${_WATCHDOG_DIALOG[@]}"; do
+    for (( i = 1; i <= $#low; i++ )); do
+      [[ $low[i] =~ $pattern ]] && { REPLY=dialog; reply[1]=${${${foot[i]##[[:space:]]#}%%[[:space:]]#}[1,120]}; return 0 }
+    done
+  done
+  for (( i = 1; i <= $#low; i++ )); do
+    [[ $low[i] =~ $_WATCHDOG_AUTO ]] && { REPLY=auto; reply[1]=${${${foot[i]##[[:space:]]#}%%[[:space:]]#}[1,120]}; return 0 }
+  done
+  for (( i = 1; i <= $#low; i++ )); do
+    [[ $low[i] =~ $_WATCHDOG_BUSY ]] && { REPLY=busy; return 0 }
+  done
+  for (( i = $#low; i >= 1; i-- )); do
+    [[ $low[i] =~ $_WATCHDOG_PROMPT ]] && { at=$i; break }
+  done
+  (( at )) || return 0
+
+  # The lines above the prompt, nearest first: up to eight that hold text
+  # (a rule or a box edge holds none).
+  local -a above above_low
+  for (( i = at - 1; i >= 1 && $#above < 8; i-- )); do
+    [[ $low[i] == *[[:alnum:]]* ]] || continue
+    above+=("$foot[i]"); above_low+=("$low[i]")
+  done
+  REPLY=prompt
+  local notice=""
+  for (( i = 1; i <= $#above_low && ! $#notice; i++ )); do
+    for pattern in "${_WATCHDOG_HALT[@]}"; do
+      [[ $above_low[i] =~ $pattern ]] && { notice=$above[i]; break }
+    done
+    [[ -z $notice && $above_low[i] =~ $_WATCHDOG_NOTICE_MARK && $above_low[i] =~ $_WATCHDOG_NOTICE_WORDS ]] \
+      && notice=$above[i]
+  done
+  [[ -n $notice ]] || return 0
+  # A notice may wrap; its stated wait is read from the lines in screen order.
+  _watchdog_reset_seconds "${(j: :)${(@Oa)above_low}}"
+  reply=("${${${notice##[[:space:]]#}%%[[:space:]]#}[1,120]}" "$REPLY")
+  # An empty prompt leaves the cursor just past the prompt mark (column 2 in
+  # all three CLIs, placeholder text or not); typed text moves it right.
+  (( cursor_x > 2 )) && REPLY=draft || REPLY=halted
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# One pass
+# ---------------------------------------------------------------------------
+
+_watchdog_now() { print -r -- ${AGENT_WATCHDOG_NOW:-$EPOCHSECONDS} }
+_watchdog_stamp() { date '+%Y-%m-%dT%H:%M:%S%z' }
+
+# _watchdog_say FILE NAME TEXT: a decision. Logged when it differs from the
+# last one recorded for this agent, so an agent that sits in one state for a
+# night is one line, not sixty.
+_watchdog_say() {
+  local file=$1 name=$2 text=$3 last stamp
+  if (( _watchdog_dry )); then print -r -- "$name: $text"; return 0; fi
+  last=$(_agent_conf_get "$file" last 2>/dev/null)
+  [[ ${last#* } == "$text" ]] && return 0
+  stamp=$(_watchdog_stamp)
+  print -r -- "$stamp $name $text" >> "$(_agent_watchdog_log)"
+  [[ -f $file ]] && _agent_unattended_set "$file" last "$stamp $text"
+  return 0
+}
+
+# _watchdog_did FILE NAME TEXT: something the pass DID. Always logged, and
+# printed for the caller (the tick) to record.
+_watchdog_did() {
+  local file=$1 name=$2 text=$3 stamp; stamp=$(_watchdog_stamp)
+  print -r -- "$name: $text"
+  (( _watchdog_dry )) && return 0
+  print -r -- "$stamp $name $text" >> "$(_agent_watchdog_log)"
+  [[ -f $file ]] && _agent_unattended_set "$file" last "$stamp $text"
+  return 0
+}
+
+# _watchdog_missing FILE LABEL NAME ENGINE TASK ROOT: the session is not there.
+_watchdog_missing() {
+  emulate -L zsh
+  local file=$1 label=$2 name=$3 engine=$4 task=$5 root=$6 ended_at out why
+  integer spent=$(_agent_conf_get "$file" relaunches) max=$(_agent_conf_get "$file" max_relaunches)
+  if ended_at=$(_agent_ended_at "$label"); then
+    _watchdog_say "$file" "$name" "quit cleanly at $ended_at: left down (agent-relaunch $engine $task brings it back)"
+    return 0
+  fi
+  if (( spent >= max )); then
+    _watchdog_say "$file" "$name" "session missing and relaunched $spent times already: GAVE UP (agent-relaunch $engine $task, in $root)"
+    return 0
+  fi
+  if [[ ! -d $root ]]; then
+    _watchdog_say "$file" "$name" "session missing and its checkout $root is gone: left alone"
+    return 0
+  fi
+  # agent-relaunch names the agent by TASK and the directory it runs in.
+  if [[ $(cd -q -- "$root" 2>/dev/null && launchd-label "$task" 2>/dev/null) != "$label" ]]; then
+    _watchdog_say "$file" "$name" "session missing, and '$task' in $root is not $label: left alone"
+    return 0
+  fi
+  if (( _watchdog_dry )); then
+    print -r -- "$name: session missing: would run agent-relaunch $engine $task in $root ($(( spent + 1 )) of $max)"
+    return 0
+  fi
+  out=$(cd -q -- "$root" && agent-relaunch "$engine" "$task" 2>&1)
+  (( spent++ ))
+  _agent_unattended_set "$file" relaunches $spent seen_hash "" seen_at "$(_watchdog_now)"
+  if tmux has-session -t "=$name" 2>/dev/null; then
+    _watchdog_did "$file" "$name" "session was missing: relaunched ($spent of $max)"
+  else
+    why=${${(M)${(@f)out}:#agent-relaunch: *(SKIPPED|NOT|failed|nothing|exit)*}[-1]}
+    _watchdog_did "$file" "$name" "session missing: relaunch $spent of $max did not bring it back${why:+ -- ${why#agent-relaunch: }}"
+  fi
+  return 0
+}
+
+# _watchdog_present FILE NAME: the session is up; read its screen.
+_watchdog_present() {
+  emulate -L zsh
+  local file=$1 name=$2 info pane screen hash verdict why nudge=${AGENT_WATCHDOG_NUDGE:-continue}
+  integer cursor_x reset now=$(_watchdog_now) seen_at spent max streak wait idle_for
+  # The agent's pane: the first of the session, where agent-run put it.
+  info=$(tmux list-panes -s -t "=$name" -F '#{pane_id} #{cursor_x}' 2>/dev/null | head -n 1)
+  pane=${info%% *}; cursor_x=${info##* }
+  # -J: a line tmux itself wrapped is read as the one line it is.
+  screen=$(tmux capture-pane -p -J -t "$pane" 2>/dev/null) \
+    || { _watchdog_say "$file" "$name" "cannot read its pane: left alone"; return 0 }
+  _watchdog_verdict "$screen" $cursor_x
+  verdict=$REPLY; why=$reply[1]; reset=$reply[2]
+
+  # How long the screen has been as it is: since the pass that first saw it.
+  hash=$(print -rn -- "$screen" | cksum); hash=${hash// /-}
+  seen_at=$(_agent_conf_get "$file" seen_at 2>/dev/null)
+  if [[ $hash != "$(_agent_conf_get "$file" seen_hash 2>/dev/null)" ]]; then
+    seen_at=$now
+    (( _watchdog_dry )) || _agent_unattended_set "$file" seen_hash "$hash" seen_at $now
+  fi
+
+  case $verdict in
+    busy)
+      (( _watchdog_dry )) || _agent_unattended_set "$file" streak 0
+      _watchdog_say "$file" "$name" "working" ;;
+    dialog)  _watchdog_say "$file" "$name" "waiting at a question or permission dialog: left alone ($why)" ;;
+    auto)    _watchdog_say "$file" "$name" "its CLI will continue by itself: left alone ($why)" ;;
+    unknown) _watchdog_say "$file" "$name" "no prompt found on its screen: left alone" ;;
+    prompt)  _watchdog_say "$file" "$name" "idle at its prompt with no error above it (finished, or waiting for you): left alone" ;;
+    draft)   _watchdog_say "$file" "$name" "halted ($why) but something is typed at its prompt: left alone" ;;
+    halted)
+      spent=$(_agent_conf_get "$file" nudges); max=$(_agent_conf_get "$file" max_nudges)
+      streak=$(_agent_conf_get "$file" streak)
+      if (( spent >= max )); then
+        _watchdog_say "$file" "$name" "halted ($why) and nudged $spent times already: GAVE UP"
+        return 0
+      fi
+      (( wait = ${AGENT_WATCHDOG_IDLE_MINUTES:-20} * 60 * (1 << (streak > 6 ? 6 : streak)) ))
+      (( reset > 0 && reset + 60 > wait )) && (( wait = reset + 60 ))
+      (( idle_for = now - seen_at ))
+      if (( idle_for < wait )); then
+        _watchdog_say "$file" "$name" "halted ($why): a nudge is due at $(_agent_clock $(( seen_at + wait )))"
+        return 0
+      fi
+      if (( _watchdog_dry )); then
+        print -r -- "$name: halted ($why), idle $(_agent_span $idle_for): would type \"$nudge\" ($(( spent + 1 )) of $max)"
+        return 0
+      fi
+      # The text, then Enter as its own key: sent together, a TUI can take
+      # the pair for a paste and leave it unsubmitted.
+      tmux send-keys -t "$pane" -l -- "$nudge" && sleep 0.5 && tmux send-keys -t "$pane" Enter \
+        || { _watchdog_say "$file" "$name" "halted ($why) but tmux would not type into its pane"; return 0 }
+      _agent_unattended_set "$file" nudges $(( spent + 1 )) streak $(( streak + 1 )) seen_hash "" seen_at $now
+      _watchdog_did "$file" "$name" "halted ($why), idle $(_agent_span $idle_for): typed \"$nudge\" ($(( spent + 1 )) of $max)" ;;
+  esac
+  return 0
+}
+
+# _watchdog_one FILE: one opted-in agent.
+_watchdog_one() {
+  emulate -L zsh
+  local file=$1 label=${1:t:r} name engine task root
+  integer pause_rc
+  if ! name=$(_agent_agent_session "$label" 2>/dev/null); then
+    (( _watchdog_dry )) || command rm -f -- "$file"
+    _watchdog_did "$file" "$label" "is no longer a registered agent: opt-in removed"
+    return 0
+  fi
+  if (( $(_watchdog_now) >= $(_agent_conf_get "$file" until) )); then
+    (( _watchdog_dry )) || command rm -f -- "$file"
+    _watchdog_did "$file" "$name" "its unattended time is up: opt-in removed"
+    return 0
+  fi
+  engine=$(_agent_agent_engine "$label"); root=$(_agent_agent_wd "$label"); task=${label##*.}
+  if [[ -e $(_agent_hibernating_file) ]]; then
+    _watchdog_say "$file" "$name" "the machine is hibernating: left alone"
+    return 0
+  fi
+  _agent_pause_check "$name" 2>/dev/null; pause_rc=$?
+  if (( pause_rc == 0 )); then
+    _watchdog_say "$file" "$name" "PAUSED in the mr-agents table: left alone"
+    return 0
+  elif (( pause_rc != 1 )); then
+    _watchdog_say "$file" "$name" "cannot read the mr-agents table: left alone"
+    return 0
+  fi
+  if tmux has-session -t "=$name" 2>/dev/null; then
+    _watchdog_present "$file" "$name"
+  else
+    _watchdog_missing "$file" "$label" "$name" "$engine" "$task" "$root"
+  fi
+}
+
+# _watchdog_pass [--dry-run]: every opted-in agent on this machine, one at a
+# time. Two passes at once could each type the nudge, so the second leaves.
+_watchdog_pass() {
+  emulate -L zsh
+  typeset -gi _watchdog_dry=0
+  [[ ${1-} == --dry-run ]] && _watchdog_dry=1
+  zmodload zsh/datetime 2>/dev/null || { print -u2 "agent-watchdog: zsh/datetime is not available"; return 1 }
+  local dir file lock; dir=$(_agent_tasks_dir); lock=$dir/.watchdog.lock
+  integer lock_fd=0
+  local -a files; files=("$dir"/*.unattended(N))
+  (( $#files )) || return 0
+  if (( ! _watchdog_dry )) && zmodload zsh/system 2>/dev/null; then
+    : >> "$lock"
+    zsystem flock -t 0 -f lock_fd "$lock" 2>/dev/null \
+      || { print -u2 "agent-watchdog: another pass is running; left to it"; return 0 }
+  fi
+  for file in "${files[@]}"; do _watchdog_one "$file"; done
+  (( lock_fd )) && zsystem flock -u $lock_fd
+  return 0
+}
+
+# Run, not sourced (a suite sources this file for the functions above).
+if [[ $ZSH_EVAL_CONTEXT == toplevel ]]; then
+  case ${1-} in
+    --classify)
+      _watchdog_verdict "$(cat)" "${2:-0}"
+      print -r -- "$REPLY${reply[1]:+: $reply[1]}"
+      (( reply[2] > 0 )) && print -r -- "states a wait of $reply[2] seconds"
+      exit 0 ;;
+    -h|--help) command sed -n '3,/^$/p' -- "${(%):-%x}" | command sed 's/^# \{0,1\}//'; exit 0 ;;
+    ""|--dry-run) ;;
+    *) print -u2 "usage: agent-watchdog [--dry-run] | --classify [CURSOR_X] < SCREEN"; exit 64 ;;
+  esac
+  typeset -g _watchdog_home=${${(%):-%x}:A:h:h}
+  [[ -f $_watchdog_home/.agent-tasks.zsh ]] || _watchdog_home=${AGENT_WATCHDOG_DOTFILES:-$HOME/dot_files}
+  source "$_watchdog_home/.tasks.zsh" && source "$_watchdog_home/.agent-tasks.zsh" \
+    || { print -u2 "agent-watchdog: cannot load the task functions from $_watchdog_home"; exit 2 }
+  _watchdog_pass "$@"
+fi

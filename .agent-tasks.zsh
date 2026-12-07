@@ -24,6 +24,18 @@
 #                                 at most one per checkout, with live sessions
 #                                 taking precedence over missing siblings;
 #                                 honors PAUSED in the mr-agents Org table.
+# agent-unattended ENGINE NAME [--hours N] [--nudges N] [--relaunches N]
+#                                 opt this agent in to the watchdog for N hours
+#                                 (default 12). `homebase tick' (every 10 min)
+#                                 then relaunches it when its session is missing
+#                                 and types `continue' when it halted on a quota
+#                                 or API error and sits idle at its prompt. Never
+#                                 when PAUSED, after a clean quit, at a question
+#                                 or permission dialog, or with text typed.
+# agent-unattended ENGINE --off NAME
+#                                 opt it out again.
+# agent-unattended [ENGINE]        who is opted in, and what the watchdog last
+#                                 decided for each (bin/agent-watchdog).
 # agent-adopt ENGINE [--no-attach] NAME CONVERSATION_ID
 #                                 wrap an EXISTING conversation in a tracked
 #                                 session, pinned by id so recovery returns to
@@ -219,6 +231,163 @@ _agent_relaunch_guard() {
 # to a definition that gains the wrapper.
 _agent_ended_guard() {
   print -r -- "[ -e ${(qq)$(_agent_ended_file "$1")} ] && exit 0; "
+}
+
+# ---------------------------------------------------------------------------
+# Unattended agents: the opt-in the watchdog reads
+# ---------------------------------------------------------------------------
+# An agent left to run overnight stops for reasons nobody is there to see: its
+# session goes away, or its turn halts on a quota (2026-12-06: three agy agents
+# on `Individual quota reached ... Resets in 4h16m13s', idle at the prompt
+# until morning). bin/agent-watchdog, run by `homebase tick', recovers from
+# both -- but only for agents that were opted in, one at a time and for a
+# limited time, because typing into a session is not something to do to an
+# agent whose owner did not ask for it.
+#
+# The opt-in is LABEL.unattended beside the registry conf: key=value lines.
+#   since, until        when it was given (ISO-8601) and when it lapses (epoch)
+#   max_nudges, max_relaunches, nudges, relaunches
+#                       the two budgets and what is spent of them
+#   streak              nudges since the agent was last seen working; each one
+#                       doubles the wait before the next
+#   seen_hash, seen_at  the screen the watchdog last saw and since when
+#   last                its last decision, in words
+# agent-unattended writes the first two rows; the watchdog keeps the rest.
+# agent-rm and agent-prune remove the file, task-rename carries it along.
+_agent_unattended_file() { print -r -- "$(_agent_tasks_dir)/$1.unattended" }
+_agent_watchdog_log() { print -r -- "${$(_agent_sessions_log):h}/watchdog.log" }
+
+# _agent_unattended_set FILE KEY VALUE [KEY VALUE ...]: FILE with these keys
+# set and its other lines kept, replaced whole. A value is one line.
+_agent_unattended_set() {
+  local file=$1 tmp="$1.tmp.$$" line key; shift
+  local -A changes; changes=("$@")
+  local -a lines
+  [[ -f $file ]] && lines=("${(@f)$(<"$file")}")
+  {
+    for line in "${lines[@]}"; do
+      [[ -n $line ]] && (( ! ${+changes[${line%%=*}]} )) && print -r -- "$line"
+    done
+    for key in "${(@ko)changes}"; do print -r -- "$key=${changes[$key]//$'\n'/ }"; done
+  } > "$tmp" && command mv -f -- "$tmp" "$file"
+}
+
+# _agent_clock EPOCH: a time as a person reads it; _agent_span SECONDS: a
+# duration, to its two largest units.
+_agent_clock() {
+  zmodload zsh/datetime 2>/dev/null || { print -r -- "$1"; return }
+  local out; strftime -s out '%Y-%m-%d %H:%M' "$1"; print -r -- "$out"
+}
+_agent_span() {
+  integer s=$1; (( s < 0 )) && s=0
+  if   (( s >= 3600 )); then print -r -- "$(( s / 3600 ))h$(( s % 3600 / 60 ))m"
+  elif (( s >= 60 ));   then print -r -- "$(( s / 60 ))m"
+  else print -r -- "${s}s"; fi
+}
+
+# _agent_unattended_line LABEL: LABEL's opt-in as one line in REPLY, and the
+# watchdog's last decision in reply[1]. Failure when it is not opted in.
+_agent_unattended_line() {
+  local file; file=$(_agent_unattended_file "$1")
+  typeset -g REPLY=""; typeset -ga reply; reply=()
+  [[ -f $file ]] || return 1
+  zmodload zsh/datetime 2>/dev/null
+  integer until=$(_agent_conf_get "$file" until 2>/dev/null) left
+  left=$(( until - EPOCHSECONDS ))
+  local when="until $(_agent_clock $until) ($(_agent_span $left) left)"
+  (( left <= 0 )) && when="LAPSED at $(_agent_clock $until)"
+  REPLY="$when, nudged $(_agent_conf_get "$file" nudges)/$(_agent_conf_get "$file" max_nudges), relaunched $(_agent_conf_get "$file" relaunches)/$(_agent_conf_get "$file" max_relaunches)"
+  reply=("$(_agent_conf_get "$file" last 2>/dev/null)")
+  return 0    # not the status of that read: an opt-in has no `last' at first
+}
+
+# _agent_unattended_list [ENGINE]: every opted-in agent on this machine.
+_agent_unattended_list() {
+  local engine=${1-} dir file label name row_engine; dir=$(_agent_tasks_dir)
+  integer any=0
+  for file in "$dir"/*.unattended(N); do
+    label=${file:t:r}
+    name=$(_agent_agent_session "$label" 2>/dev/null) || name="(no longer registered)"
+    row_engine=$(_agent_agent_engine "$label" 2>/dev/null)
+    [[ -z $engine || $row_engine == "$engine" ]] || continue
+    _agent_unattended_line "$label" || continue
+    any=1
+    print -r -- "$name [${row_engine:-?}]  $REPLY"
+    [[ -n $reply[1] ]] && print -r -- "    last: $reply[1]"
+  done
+  if (( ! any )); then
+    print -u2 "agent-unattended: no ${engine:+$engine }agent is opted in (agent-unattended ENGINE NAME, in its checkout)"
+    return 0
+  fi
+  print -r -- "log: $(_agent_watchdog_log)"
+  _agent_homebase active >/dev/null 2>&1 \
+    || print -r -- "note: this machine is not the homebase, so no timer runs the watchdog here (homebase on, or bin/agent-watchdog by hand)"
+}
+
+agent-unattended() {
+  _agent_task_guard || return
+  local usage="usage: agent-unattended [ENGINE] | ENGINE NAME [--hours N] [--nudges N] [--relaunches N] | ENGINE --off NAME"
+  local engine="" task="" off=""
+  integer hours=12 nudges=5 relaunches=3
+  if [[ -n ${1-} ]]; then
+    _agent_engine_check "$1" || { print -u2 "$usage"; return 64 }
+    engine=$1; shift
+  fi
+  while (( $# )); do
+    case $1 in
+      --off) off=1 ;;
+      --hours|--nudges|--relaunches)
+        [[ ${2-} == <-> ]] || { print -u2 "agent-unattended: $1 takes a whole number"; return 64 }
+        case $1 in
+          --hours) hours=$2 ;;
+          --nudges) nudges=$2 ;;
+          --relaunches) relaunches=$2 ;;
+        esac
+        shift ;;
+      -*) print -u2 "agent-unattended: unknown option '$1'"; print -u2 "$usage"; return 64 ;;
+      *)  [[ -z $task ]] || { print -u2 "$usage"; return 64 }
+          task=$1 ;;
+    esac
+    shift
+  done
+  if [[ -z $task ]]; then
+    [[ -z $off ]] || { print -u2 "$usage"; return 64 }
+    _agent_unattended_list "$engine"
+    return
+  fi
+  local label name file
+  _agent_task_check_owner "$engine" "$task" || return
+  label=$(launchd-label "$task") || return
+  name=$(_agent_agent_session "$label") || {
+    print -u2 "agent-unattended: no registered $engine agent '$task' in this checkout (agent-status $engine)"
+    return 1
+  }
+  file=$(_agent_unattended_file "$label")
+  if [[ -n $off ]]; then
+    if [[ -f $file ]]; then
+      command rm -f -- "$file"
+      print -r -- "agent-unattended: $name is attended again; the watchdog leaves it alone"
+    else
+      print -r -- "agent-unattended: $name was not opted in"
+    fi
+    return 0
+  fi
+  (( hours >= 1 )) || { print -u2 "agent-unattended: --hours must be at least 1"; return 64 }
+  zmodload zsh/datetime 2>/dev/null || { print -u2 "agent-unattended: zsh/datetime is not available"; return 1 }
+  integer until=$(( EPOCHSECONDS + hours * 3600 ))
+  # Written whole: opting in again starts both budgets afresh.
+  command rm -f -- "$file"
+  _agent_unattended_set "$file" since "$(date '+%Y-%m-%dT%H:%M:%S%z')" until $until \
+    max_nudges $nudges max_relaunches $relaunches nudges 0 relaunches 0 streak 0 \
+    || { print -u2 "agent-unattended: cannot write $file"; return 1 }
+  print -r -- "agent-unattended: $name is unattended until $(_agent_clock $until) (${hours}h)"
+  print -r -- "  session missing: agent-relaunch $engine $task, at most $relaunches times"
+  print -r -- "  halted on a quota or API error and idle at the prompt: types \"${AGENT_WATCHDOG_NUDGE:-continue}\", at most $nudges times"
+  print -r -- "  never: PAUSED in the mr-agents table, after a clean quit, at a question or dialog, with text typed"
+  print -r -- "  stop: agent-unattended $engine --off $task    see: agent-unattended    log: $(_agent_watchdog_log)"
+  _agent_homebase active >/dev/null 2>&1 \
+    || print -r -- "  note: this machine is not the homebase, so no timer runs the watchdog here (homebase on, or bin/agent-watchdog by hand)"
+  return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -999,6 +1168,11 @@ agent-status() {
       print "agent: no agent '$label'"
     fi
   fi
+  if _agent_unattended_line "$(launchd-label "$task")"; then
+    print -r -- "unattended: $REPLY"
+    [[ -n $reply[1] ]] && print -r -- "       last: $reply[1]"
+  fi
+  return 0
 }
 
 # agent-relaunch ENGINE [--all|NAME]
@@ -2114,7 +2288,7 @@ agent-rm() {
   label=$(launchd-label "$task") || return; name=$(task-name "$task") || return
   conf=$(_agent_conf_file "$label")
   [[ -f $conf ]] && command rm -f "$conf"
-  command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
+  command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")" "$(_agent_unattended_file "$label")"
   _agent_marker_links_rm "$label"
   if [[ $OSTYPE == darwin* ]] && (( $+commands[launchctl] )); then
     [[ -f $(_launchd_plist "$label") ]] && { launchd-rm "$task" || return }
@@ -2220,6 +2394,9 @@ _agent_marker_follow() {
       [[ -L $old ]] && command rm -f -- "$old"
     fi
   done
+  # The watchdog's opt-in is read by label and written by nothing in the
+  # session, so it simply moves.
+  [[ -f $dir/$olabel.unattended ]] && command mv -f -- "$dir/$olabel.unattended" "$dir/$nlabel.unattended"
   return 0
 }
 
@@ -2668,7 +2845,7 @@ _agent_prune_remove() {
       && command rm -rf -- "$support"
   fi
   [[ -f $conf ]] && command rm -f -- "$conf"
-  command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")"
+  command rm -f -- "$(_agent_ended_file "$label")" "$(_agent_failed_file "$label")" "$(_agent_unattended_file "$label")"
   _agent_marker_links_rm "$label"
   return 0
 }
@@ -3413,6 +3590,7 @@ agy-run() {
 }
 agy-status()   { agent-status agy "$@" }
 agy-relaunch() { agent-relaunch agy "$@" }
+agy-unattended() { agent-unattended agy "$@" }
 agy-herdr()    { agent-herdr agy "$@" }
 agy-rm()       { agent-rm agy "$@" }
 agy-adopt()         { agent-adopt agy "$@" }
@@ -3433,6 +3611,7 @@ codex-run() {
 }
 codex-status()   { agent-status codex "$@" }
 codex-relaunch() { agent-relaunch codex "$@" }
+codex-unattended() { agent-unattended codex "$@" }
 codex-herdr()    { agent-herdr codex "$@" }
 codex-rm()       { agent-rm codex "$@" }
 codex-adopt()         { agent-adopt codex "$@" }
@@ -3443,6 +3622,7 @@ codex-help()     { agent-help codex "$@" }
 claude-run()      { agent-run claude "$@" }
 claude-status()   { agent-status claude "$@" }
 claude-relaunch() { agent-relaunch claude "$@" }
+claude-unattended() { agent-unattended claude "$@" }
 claude-herdr()    { agent-herdr claude "$@" }
 claude-rm()       { agent-rm claude "$@" }
 claude-adopt()         { agent-adopt claude "$@" }
@@ -3467,7 +3647,7 @@ agent-help() {
         if (/^agent-(status|rm) (all|any)\b|^agent-(prune|repair|assign-ids)\b|^task-(hibernate|revive)\b/) { $skip = 1; next }
         if ($skip && /^\s/) { next }
         $skip = 0;
-        s/agent-(run|status|relaunch|herdr|adopt|conversations|rm|help)/$e-$1/g;
+        s/agent-(run|status|relaunch|unattended|herdr|adopt|conversations|rm|help)/$e-$1/g;
         s/ ENGINE\b//g;
         s/ \[ENGINE\]//g;
       }
