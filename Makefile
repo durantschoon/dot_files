@@ -2926,6 +2926,7 @@ check-prob-tests:
 	@sh tests/prob/mark-smoke.sh
 	@sh tests/prob/import-smoke.sh
 	@sh tests/prob/job-line-smoke.sh
+	@sh tests/prob/format2-smoke.sh
 
 # The `pushahead` action of .mrconfig against throwaway repos (no mr binary,
 # no network), and the `mr' wrapper in .aliases.
@@ -2954,6 +2955,7 @@ check-homebase:
 check-worktrees:
 	@python3 tests/hygiene/worktrees.py
 	@python3 tests/hygiene/unlisted.py
+	@python3 tests/hygiene/list-smoke.py
 	@sh tests/hygiene/prune-safe-smoke.sh
 
 # tmux-hygiene reads a session's task from JOB_TASK, else by cutting the repo
