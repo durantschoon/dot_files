@@ -6,7 +6,8 @@ on `main` at the SHA named in the launch message. Merges back into `main`; the
 coordinator merges and does NOT push (dot_files is public).
 
 Needs: `sh -c 'echo ok'`, `make --version`, `launchctl print gui/$(id -u)/com.durantschoon.radicle-node >/dev/null && echo ok`
-(the real node must be loaded, so that test 2 has something to measure), `shellcheck --version`.
+(the real node must be loaded, so that test 2 has something to measure). `shellcheck` is
+optional (measured absent on minius 2026-12-07; `make check-shell` skips without it).
 
 Numbering note: the stage 40 prompt says "stage 41" for the live-state migration of the
 job→task rename. That migration is now "a later stage"; this stage took the number
@@ -124,8 +125,10 @@ defect. If the fix turns out to need a Makefile change, that is the Blocked prot
 6. `calls` after part 4 is exactly `auth` then `start` and never contains `pkill`
    (asserted in the test; quote the assertion lines).
 7. `make check-radicle-tests` exits 0.
-8. `shellcheck tests/radicle-smoke.sh` has 0 error- or warning-level findings
-   (`check-shell` covers `bin/*` only; say so).
+8. If `shellcheck` is installed: `shellcheck tests/radicle-smoke.sh` has 0 error- or
+   warning-level findings (`check-shell` covers `bin/*` only; say so). If it is not
+   installed, record `sh -n tests/radicle-smoke.sh` exit 0 and say shellcheck was skipped;
+   do not install it.
 
 ## Definition of Done
 
