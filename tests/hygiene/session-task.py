@@ -11,6 +11,7 @@ Run: python3 tests/hygiene/session-task.py
 
 from __future__ import annotations
 
+import importlib.util
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 import shutil
@@ -18,7 +19,10 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-hygiene = SourceFileLoader("tmux_hygiene", str(ROOT / "bin" / "tmux-hygiene")).load_module()
+spec = importlib.util.spec_from_loader(
+    "tmux_hygiene", SourceFileLoader("tmux_hygiene", str(ROOT / "bin" / "tmux-hygiene")))
+hygiene = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hygiene)
 
 
 class TaskFromNameTests(unittest.TestCase):
