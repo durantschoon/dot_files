@@ -1,0 +1,4 @@
+interface:
+  display_name: "Smart Compact"
+  short_description: "Reconcile context into the repo docs, then write a linked handoff"
+  default_prompt: "Use $smart-compact to reconcile this conversation with the repository and write a handoff before I compact or clear it."

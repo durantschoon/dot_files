@@ -1,4 +1,0 @@
-interface:
-  display_name: "Context/Repo Reconciliation"
-  short_description: "Reconcile context with repository state"
-  default_prompt: "Use $context-repo-reconciliation to audit and reconcile important context before I clear or compact this conversation."
