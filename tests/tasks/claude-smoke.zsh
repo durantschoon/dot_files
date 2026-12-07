@@ -1403,6 +1403,15 @@ typeset -g REPO9=$HOME_LOCAL/Repos/Claude_Smoke9.$$ SLUG9=claude-smoke9-$$
 mkdir -p -- "$REPO9" && git init -q -- "$REPO9" && cd "$REPO9" || exit 1
 pre_ids() {
   local label=$1 name=$2 task=${1##*.} cmd
+  # On darwin claude-run bootstrapped the agent, and its RunAtLoad pass runs
+  # the stored relaunch command asynchronously -- which ends by setting
+  # @session-id on the session again. Stripping before that pass has finished
+  # lets it put the id back afterwards (seen: 4 of 10 cold runs). Polling the
+  # option would not do: claude-run itself set it already, so it is non-empty
+  # from the start. Wait for the pass to have EXITED (the same bounded wait the
+  # other RunAtLoad cases use; a no-op off darwin, where nothing runs at load).
+  wait_agent_ran "$label" \
+    || print -u2 "claude-smoke: $label's RunAtLoad pass did not finish in 10 s; the fixture below may race"
   cmd=$(_agent_conf_get "$REG_DIR/$label.conf" relaunch)
   cmd=${cmd%; * set-option -t * @session-id *}
   command sed -i.bak '/^id=/d' "$REG_DIR/$label.conf" && command rm -f "$REG_DIR/$label.conf.bak"

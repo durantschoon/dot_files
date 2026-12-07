@@ -664,3 +664,37 @@ $ git diff 5b2c784 17d31a4 --stat -M
  24 files changed, 8715 insertions(+), 7684 deletions(-)
 ```
 Plus, in the second commit: `docs/language.md` (8 rows) and this report.
+
+### Review follow-up (2026-12-07): the flaky `a1 and a2 have no id anywhere` fixture
+
+The coordinator measured `FAIL fixture: a1 and a2 have no id anywhere` in 4 of 10 cold
+runs of `tests/tasks/claude-smoke.zsh`, with `opt_a1=[t-…]` at the refute: the tmux option
+`@session-id` came back after `pre_ids` had unset it.
+
+Race: on darwin `claude-run a1` bootstraps the pinned test agent, whose RunAtLoad pass
+runs the stored relaunch command asynchronously; that command ends with
+`tmux set-option -t '<session>' @session-id '<id>'` (as designed: a recreated session gets
+its id back). `pre_ids` ran as soon as `claude-run` returned, so when the pass finished
+after the strip, it put the id back. The base passed only because its timing happened to
+win; this stage's extra source-time work (stubs, `_task_env_compat`) shifted it.
+
+Fix (test only, `tests/tasks/claude-smoke.zsh`): `pre_ids` first calls `wait_agent_ran
+"$label"`, the suite's existing bounded wait (40 x 0.25 s) for an agent's RunAtLoad pass to
+have exited (`last exit code = N` in `launchctl print`), and says so on stderr if it times
+out. Polling `@session-id` for non-empty (the suggested approach) would not close the race:
+`claude-run` sets the option itself, synchronously, so it is non-empty before the
+asynchronous setter has run. Off darwin `wait_agent_ran` returns at once; there is no
+RunAtLoad pass there. The assertion is unchanged; no product code changed.
+
+Five cold runs in a row after the fix:
+```
+run 1: exit=0 claude-smoke: 364/364 passed, 17 skipped, 381 total | FAIL lines: 0
+run 2: exit=0 claude-smoke: 364/364 passed, 17 skipped, 381 total | FAIL lines: 0
+run 3: exit=0 claude-smoke: 364/364 passed, 17 skipped, 381 total | FAIL lines: 0
+run 4: exit=0 claude-smoke: 364/364 passed, 17 skipped, 381 total | FAIL lines: 0
+run 5: exit=0 claude-smoke: 364/364 passed, 17 skipped, 381 total | FAIL lines: 0
+```
+No run printed the timeout warning. `launchctl list | grep -ci smoke` afterwards: 0.
+Live state (test 11 method), before the five runs -> after: `agent-jobs` files=277
+sum=b77037c04902a04d -> the same; `agent-tasks` absent -> absent; `LaunchAgents` files=43
+sum=388e4c4dde4e24fe -> the same; `launchctl … local.(job|task).` 28 -> 28.
