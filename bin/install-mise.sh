@@ -5,7 +5,8 @@
 #
 # Per platform:
 #
-#   * macOS: Homebrew's formula, so upgrades ride along with `brew upgrade'.
+#   * macOS: Homebrew's formula, so upgrades ride along with `brew upgrade',
+#     when this account owns Homebrew; otherwise the official installer.
 #   * Termux: pkg's build (mise's own Linux binaries are not Android builds).
 #   * Guix System (no /lib64 FHS loader): SKIPPED.  mise itself would run (its
 #     musl build is static), but the node/python builds it downloads are
@@ -22,6 +23,7 @@
 set -euo pipefail
 
 INSTALLER_URL="https://mise.run"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -31,10 +33,12 @@ if command -v mise >/dev/null 2>&1 && mise --version >/dev/null 2>&1; then
     exit 0
 fi
 
-if [[ "$(uname -s)" == Darwin ]]; then
-    command -v brew >/dev/null 2>&1 || die "Homebrew is required on macOS"
+# Homebrew only when this account owns it (bin/brew-ensure --mine): another
+# account on the same Mac cannot install into it, and gets the official
+# installer in its own ~/.local/bin instead, like a machine with no brew.
+if [[ "$(uname -s)" == Darwin ]] && "$HERE/brew-ensure" --mine; then
     log "installing mise with Homebrew"
-    brew install mise
+    "$HERE/brew-ensure" mise
 elif [[ -n "${TERMUX_VERSION:-}" || -d /data/data/com.termux ]]; then
     log "installing mise with pkg"
     pkg install -y mise

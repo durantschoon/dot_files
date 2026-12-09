@@ -19,6 +19,7 @@ set -euo pipefail
 GLOW_VERSION="3.0.0"
 RELEASE_URL="https://github.com/charmbracelet/glow/releases/download/v$GLOW_VERSION"
 BIN_DIR="$HOME/.local/bin"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="$BIN_DIR:/usr/local/bin:$PATH"
 
 log() { printf '==> %s\n' "$*" >&2; }
@@ -49,9 +50,10 @@ if command -v guix >/dev/null 2>&1 && [ -d "$HOME/.guix-home" ]; then
 fi
 
 if [[ "$(uname -s)" == Darwin ]]; then
-    command -v brew >/dev/null 2>&1 || die "Homebrew not found; install it, then re-run"
     log "installing glow with Homebrew"
-    brew install glow
+    "$HERE/brew-ensure" glow
+    # Another account owns Homebrew: glow is recorded for it, nothing to verify.
+    "$HERE/brew-ensure" --mine || exit 0
 elif [ "$(uname -o 2>/dev/null || true)" = "Android" ] || [ -n "${TERMUX_VERSION:-}" ]; then
     log "installing glow with pkg"
     pkg install -y glow

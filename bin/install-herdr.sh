@@ -9,9 +9,10 @@
 #
 # Per platform:
 #
-#   * macOS: Homebrew formula (`brew install herdr`) when brew is present,
-#     so upgrades ride along with `brew upgrade`; falls back to the official
-#     installer script into ~/.local/bin otherwise.
+#   * macOS: Homebrew formula (`brew install herdr`) when this account owns
+#     Homebrew (bin/brew-ensure --mine), so upgrades ride along with
+#     `brew upgrade`; otherwise (no brew, or another account's) the official
+#     installer script into ~/.local/bin.
 #   * Linux (Guix System, Guix Home on foreign distros, WSL, Ubuntu/Debian):
 #     Herdr's Linux release binaries are static-PIE executables with no
 #     external dynamic loader or glibc dependencies, so they run unmodified
@@ -30,6 +31,7 @@ set -euo pipefail
 
 INSTALLER_URL="https://herdr.dev/install.sh"
 BIN_DIR="$HOME/.local/bin"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -57,9 +59,9 @@ main() {
         return 0
     fi
 
-    if [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null 2>&1; then
+    if [[ "$(uname -s)" == Darwin ]] && "$HERE/brew-ensure" --mine; then
         log "installing herdr with Homebrew"
-        brew install herdr
+        "$HERE/brew-ensure" herdr
     else
         command -v curl >/dev/null 2>&1 || die "curl is required (guix/brew/apt/yum/pacman install curl)"
         log "running the official installer ($INSTALLER_URL)"

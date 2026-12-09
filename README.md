@@ -275,6 +275,11 @@ after verifying GitHub's published host fingerprint if `known_hosts` is absent.
 
 #### Option B: Native Setup (Without Guix)
 
+Not the owner of this repo, or setting up a second account on a Mac that
+already has it? Start with [docs/NEW_PERSON.md](docs/NEW_PERSON.md): it puts
+your own name, keys and accounts in place of the owner's, needs none of the
+private submodules, and covers a Homebrew that another account owns.
+
 If you want to use these dotfiles natively on macOS without Guix:
 
 1. Install basic dependencies:

@@ -11,6 +11,7 @@
 set -euo pipefail
 
 BIN_DIR="$HOME/.local/bin"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="$BIN_DIR:/usr/local/bin:$PATH"
 
 log() { printf '==> %s\n' "$*" >&2; }
@@ -37,9 +38,12 @@ if command -v guix >/dev/null 2>&1 && [ -d "$HOME/.guix-home" ]; then
     exit 0
 fi
 
-if [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null 2>&1; then
+# Homebrew only when this account owns it (bin/brew-ensure --mine): another
+# account on the same Mac cannot install into it, and gets the official
+# installer in its own ~/.local/bin instead, like a machine with no brew.
+if [[ "$(uname -s)" == Darwin ]] && "$HERE/brew-ensure" --mine; then
     log "installing radicle with Homebrew"
-    brew install radicle
+    "$HERE/brew-ensure" radicle
 else
     command -v curl >/dev/null 2>&1 || die "curl is required to install radicle"
     log "installing radicle via official installer into ~/.local/bin"

@@ -14,6 +14,7 @@
 set -euo pipefail
 
 BIN_DIR="$HOME/.local/bin"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="$BIN_DIR:/usr/local/bin:$PATH"
 
 log() { printf '==> %s\n' "$*" >&2; }
@@ -39,9 +40,12 @@ if command -v guix >/dev/null 2>&1 && [ -d "$HOME/.guix-home" ]; then
     exit 0
 fi
 
-if [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null 2>&1; then
+# Homebrew only when this account owns it (bin/brew-ensure --mine): another
+# account on the same Mac cannot install into it, and gets the official
+# installer in its own ~/.local/bin instead, like a machine with no brew.
+if [[ "$(uname -s)" == Darwin ]] && "$HERE/brew-ensure" --mine; then
     log "installing starship with Homebrew"
-    brew install starship
+    "$HERE/brew-ensure" starship
 elif [ "$(uname -o 2>/dev/null || true)" = "Android" ] || [ -n "${TERMUX_VERSION:-}" ]; then
     log "installing starship with pkg"
     pkg install -y starship

@@ -10,7 +10,8 @@
 #     fall back to Astral's installer there: its Linux build expects the FHS
 #     glibc loader, which Guix System does not have (the same problem
 #     bin/install-claude.sh works around for Claude Code).
-#   * macOS: Homebrew's formula, so upgrades ride along with `brew upgrade'.
+#   * macOS: Homebrew's formula, so upgrades ride along with `brew upgrade',
+#     when this account owns Homebrew; otherwise Astral's installer, as below.
 #   * Other Linux (apt/yum/pacman, WSL without Guix): Astral's official
 #     standalone installer, into ~/.local/bin (already on PATH via .zshrc).
 #     UV_NO_MODIFY_PATH keeps it from appending to shell rc files this repo
@@ -22,6 +23,7 @@
 set -euo pipefail
 
 INSTALLER_URL="https://astral.sh/uv/install.sh"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -36,9 +38,12 @@ if command -v guix >/dev/null 2>&1; then
     exit 0
 fi
 
-if [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null 2>&1; then
+# Homebrew only when this account owns it (bin/brew-ensure --mine): another
+# account on the same Mac cannot install into it, and gets the official
+# installer in its own ~/.local/bin instead, like a machine with no brew.
+if [[ "$(uname -s)" == Darwin ]] && "$HERE/brew-ensure" --mine; then
     log "installing uv with Homebrew"
-    brew install uv
+    "$HERE/brew-ensure" uv
 else
     command -v curl >/dev/null 2>&1 || die "curl is required (brew/apt/yum/pacman install curl)"
     log "running the official installer ($INSTALLER_URL)"

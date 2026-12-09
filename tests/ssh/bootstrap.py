@@ -60,10 +60,36 @@ class Bootstrap(unittest.TestCase):
 
     def test_macos_uses_remote_login(self):
         with patch.object(server, 'platform', return_value='mac'), \
+             patch.object(server, 'mac_administrator', return_value=True), \
              patch.object(server, 'login_account'), patch.object(server, 'authorize_hub'), \
              patch.object(server, 'run') as run, patch.object(server, 'check'):
             server.setup()
         run.assert_called_once_with('/usr/sbin/systemsetup', '-setremotelogin', 'on', root=True)
+
+    def test_macos_standard_account_gets_its_key_and_no_sudo(self):
+        # A second, non-administrator account on the Mac: the key is still
+        # authorized, and neither the switch nor the check (both sudo) runs.
+        with patch.object(server, 'platform', return_value='mac'), \
+             patch.object(server, 'mac_administrator', return_value=False), \
+             patch.object(server, 'login_account'), patch.object(server, 'authorize_hub') as authorize, \
+             patch.object(server, 'run') as run, patch.object(server, 'check') as check, \
+             patch('builtins.print') as printed:
+            server.setup()
+        authorize.assert_called_once()
+        run.assert_not_called()
+        check.assert_not_called()
+        self.assertIn('not', ' '.join(str(call.args[0]) for call in printed.call_args_list))
+        self.assertIn('administrator', ' '.join(str(call.args[0]) for call in printed.call_args_list))
+
+    def test_mac_administrator_reads_the_admin_group(self):
+        admin = type('Group', (), {'gr_gid': 80})()
+        with patch.object(server.os, 'geteuid', return_value=501), \
+             patch.object(server.os, 'getgid', return_value=20), \
+             patch.object(server.grp, 'getgrnam', return_value=admin):
+            with patch.object(server.os, 'getgroups', return_value=[20, 80]):
+                self.assertTrue(server.mac_administrator())
+            with patch.object(server.os, 'getgroups', return_value=[20]):
+                self.assertFalse(server.mac_administrator())
 
     def test_authorized_keys_preserved_and_not_duplicated(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -83,6 +109,34 @@ class Bootstrap(unittest.TestCase):
                 server.authorize_hub(account)
             self.assertEqual(auth.read_text(), original + 'ssh-ed25519 AAAATEST minius\n')
             self.assertEqual(auth.stat().st_mode & 0o777, 0o600)
+
+    def test_an_account_can_name_its_own_inbound_key_or_none(self):
+        # Someone who is not the repo owner: ~/.config/dot_files/ssh-hub.pub
+        # replaces system/keys/minius.pub, and an empty one authorizes nothing.
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            root = home / 'repo'
+            (root / 'system/keys').mkdir(parents=True)
+            (root / 'system/keys/minius.pub').write_text('ssh-ed25519 AAAATEST minius\n')
+            own = home / '.config/dot_files/ssh-hub.pub'
+            own.parent.mkdir(parents=True)
+            auth = home / '.ssh/authorized_keys'
+            account = SimpleNamespace(pw_dir=str(home), pw_uid=os.getuid(), pw_gid=os.getgid(), pw_name='tester')
+            def local_run(*args, root=False, **kwargs):
+                return subprocess.run(args, check=True, **kwargs)
+            with patch.object(server, 'ROOT', root), patch.object(server, 'run', side_effect=local_run):
+                own.write_text('# no key may log in to this account\n')
+                server.authorize_hub(account)
+                self.assertFalse(auth.exists())
+                own.write_text('ssh-ed25519 AAAAMINE my-laptop\n')
+                server.authorize_hub(account)
+                self.assertEqual(auth.read_text(), 'ssh-ed25519 AAAAMINE my-laptop\n')
+                own.write_text('not a key\n')
+                with self.assertRaises(ValueError):
+                    server.authorize_hub(account)
+                own.unlink()
+                server.authorize_hub(account)
+            self.assertIn('ssh-ed25519 AAAATEST minius\n', auth.read_text())
 
     def test_comment_header_is_not_treated_as_the_key(self):
         with tempfile.TemporaryDirectory() as directory:

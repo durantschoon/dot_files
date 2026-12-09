@@ -1,0 +1,311 @@
+#!/usr/bin/env bash
+# setup-identity -- tell these dotfiles who is using this account, when that
+# is not the repo's owner.  The walkthrough is docs/NEW_PERSON.md; this is its
+# one interactive step.
+#
+# The tracked files carry the owner's identity: .gitconfig has the owner's
+# name, email and signing key, bin/setup-github-ssh points github.com at the
+# owner's key file, and bin/sshd-setup lets the owner's key log in to the
+# account `make all' runs in.  None
+# of that can be edited in place by someone else without forking every file,
+# so each has a per-account file that wins over it.  This script asks five
+# questions and writes those files; it changes nothing inside the repo, and
+# needs none of the owner's private submodules.
+#
+#   question                 written to                         read by
+#   name, email              ~/.config/git/identity.conf        git (.gitconfig's last include)
+#   commit signing           ~/.config/git/identity.conf        git
+#   SSH key for GitHub       ~/.ssh/config (Host github.com)    ssh; setup-github-ssh leaves
+#                                                               an existing block alone
+#   who may SSH in here      ~/.config/dot_files/ssh-hub.pub    bin/sshd-setup
+#   GitHub user (optional)   this clone's remotes               git: origin = your fork,
+#                                                               upstream = the owner's repo
+#
+# Usage:
+#   setup-identity                 ask, offering what is set now as the default
+#   setup-identity --show          print what is set now and exit
+#   setup-identity --yes OPTIONS   no questions: take the options, keep the rest
+#     --name "Full Name"  --email you@example.org
+#     --key PATH              SSH key for GitHub (default ~/.ssh/id_ed25519)
+#     --signing none|ssh|gpg:KEYID
+#     --inbound none|owner|PATH   the public key allowed to log in over SSH
+#     --github USER           point origin at git@github.com:USER/dot_files.git
+#
+# Safe to re-run: identity.conf is rewritten from the answers, an existing
+# `Host github.com' block is never edited, and remotes are only changed when a
+# GitHub user is given.  It never creates a key without asking and never sends
+# anything anywhere.  Run it BEFORE `make all', so that step finds your
+# choices in place.
+#
+# Tests: tests/identity/setup-smoke.sh (make check-setup-identity-tests).
+
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+IDENTITY="$HOME/.config/git/identity.conf"
+HUB="$HOME/.config/dot_files/ssh-hub.pub"
+SSH_CONFIG="$HOME/.ssh/config"
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'setup-identity: %s\n' "$*" >&2; exit 1; }
+usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+
+# The ~ in these two is the literal character, on purpose.
+# shellcheck disable=SC2088
+# tilde PATH: PATH with a leading $HOME written as ~, as ssh and git config want it.
+tilde() { case $1 in "$HOME"/*) say "~/${1#"$HOME"/}" ;; *) say "$1" ;; esac; }
+# untilde PATH: the reverse, for the shell.
+# shellcheck disable=SC2088
+untilde() { case $1 in "~/"*) say "$HOME/${1#"~/"}" ;; *) say "$1" ;; esac; }
+
+# identity_get KEY: the value identity.conf holds for KEY, or nothing.
+identity_get() { [ -f "$IDENTITY" ] && git config --file "$IDENTITY" --get "$1" 2>/dev/null || true; }
+
+# current_signing: none, ssh or gpg:KEYID, as identity.conf has it; empty when
+# the file does not say.
+current_signing() {
+    case "$(identity_get commit.gpgsign)" in
+        false) say none ;;
+        true)
+            if [ "$(identity_get gpg.format)" = ssh ]; then say ssh
+            else say "gpg:$(identity_get user.signingkey)"; fi ;;
+    esac
+}
+
+# current_inbound: none, owner, or the key line the account's own file holds.
+current_inbound() {
+    [ -e "$HUB" ] || { say owner; return; }
+    local key; key=$(grep -E '^(ssh-|ecdsa-)' "$HUB" 2>/dev/null | head -n 1 || true)
+    if [ -n "$key" ]; then say "$key"; else say none; fi
+}
+
+# github_identity_file: the IdentityFile of the first `Host github.com' block
+# in ~/.ssh/config; "-" for a block without one; nothing when there is no block.
+github_identity_file() {
+    [ -f "$SSH_CONFIG" ] || return 0
+    awk '
+        { line = $0; sub(/^[ \t]+/, "", line); n = split(line, word, /[ \t=]+/); key = tolower(word[1]) }
+        key == "host" || key == "match" {
+            if (inside) { print (file == "" ? "-" : file); found = 1; exit }
+            inside = 0
+            if (key == "host") for (i = 2; i <= n; i++) if (tolower(word[i]) == "github.com") inside = 1
+            next
+        }
+        inside && key == "identityfile" && file == "" { file = word[2] }
+        END { if (inside && !found) print (file == "" ? "-" : file) }
+    ' "$SSH_CONFIG"
+}
+
+show() {
+    say "Who these dotfiles think is using this account ($HOME):"
+    if [ -f "$IDENTITY" ]; then
+        say "  git name      $(identity_get user.name)"
+        say "  git email     $(identity_get user.email)"
+        say "  signing       $(current_signing)"
+    else
+        say "  git identity  the repo owner's ($(git config --file "$REPO/.gitconfig" user.name) <$(git config --file "$REPO/.gitconfig" user.email)>): $IDENTITY does not exist"
+    fi
+    local file; file=$(github_identity_file)
+    case $file in
+        "") say "  GitHub key    no Host github.com block in $SSH_CONFIG yet (make all would add the owner's, ~/.ssh/id_ed25519_ds)" ;;
+        -)  say "  GitHub key    Host github.com has no IdentityFile: ssh offers its default keys" ;;
+        *)  say "  GitHub key    $file" ;;
+    esac
+    case "$(current_inbound)" in
+        owner) say "  SSH login     the repo owner's key (system/keys/minius.pub) is authorized by make all" ;;
+        none)  say "  SSH login     no key is authorized by make all" ;;
+        *)     say "  SSH login     $(current_inbound | awk '{print $1, substr($2, 1, 16) "...", $3}')" ;;
+    esac
+    say "  origin        $(git -C "$REPO" remote get-url origin 2>/dev/null || say none)"
+}
+
+# ask PROMPT DEFAULT: one line from the terminal into REPLY, DEFAULT when empty.
+ask() {
+    local answer
+    if [ -n "$2" ]; then printf '%s [%s]: ' "$1" "$2" >&2; else printf '%s: ' "$1" >&2; fi
+    IFS= read -r answer || die "no answer (end of input)"
+    REPLY=${answer:-$2}
+}
+
+name="" email="" key="" signing="" inbound="" github="" assume_yes=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        --show) show; exit 0 ;;
+        --yes) assume_yes=1; shift ;;
+        --name|--email|--key|--signing|--inbound|--github)
+            [ $# -ge 2 ] || die "$1 needs a value"
+            printf -v "${1#--}" '%s' "$2"; shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "unknown argument '$1' (see --help)" ;;
+    esac
+done
+command -v git >/dev/null 2>&1 || die "git is required"
+
+if (( ! assume_yes )); then
+    [ -t 0 ] || die "no terminal to ask on: pass --yes with the options (see --help)"
+    say "These dotfiles carry their owner's identity.  Five questions put yours in"
+    say "its place for this account; nothing in the repo changes.  Enter keeps the"
+    say "answer in [brackets].  (docs/NEW_PERSON.md has the whole walkthrough.)"
+    say ""
+    ask "1/5  Your name, as commits should show it" "${name:-$(identity_get user.name)}"; name=$REPLY
+    ask "     Your email for commits" "${email:-$(identity_get user.email)}"; email=$REPLY
+    say ""
+    say "2/5  The SSH key GitHub will know you by.  It is created if it does not exist."
+    ask "     Key file" "$(tilde "$(untilde "${key:-$HOME/.ssh/id_ed25519}")")"; key=$REPLY
+    say ""
+    say "3/5  Signing commits: none, ssh (that same key; GitHub shows Verified once"
+    say "     you add it there as a signing key), or gpg:KEYID for a GPG key of yours."
+    default_signing=${signing:-$(current_signing)}
+    ask "     Signing" "${default_signing:-none}"; signing=$REPLY
+    say ""
+    say "4/5  Who may log in to this account over SSH.  'make all' authorizes one"
+    say "     public key: none, owner (the repo owner's key), or the path of a public"
+    say "     key of yours on another machine."
+    default_inbound=$(current_inbound)
+    case $default_inbound in owner) default_inbound=none ;; none) ;; *) default_inbound=keep ;; esac
+    ask "     Authorize" "${inbound:-$default_inbound}"; inbound=$REPLY
+    say ""
+    say "5/5  Optional: your GitHub user name, if you forked this repo.  origin then"
+    say "     becomes your fork and the owner's repo is kept as upstream.  Empty skips."
+    ask "     GitHub user" "$github"; github=$REPLY
+    say ""
+fi
+
+# Fill what was not given from what is set now, then check all of it before
+# anything is written.
+name=${name:-$(identity_get user.name)}
+email=${email:-$(identity_get user.email)}
+signing=${signing:-$(current_signing)}; signing=${signing:-none}
+key=$(untilde "${key:-$HOME/.ssh/id_ed25519}")
+[ -n "$name" ] || die "a name is required (--name)"
+case $email in ?*@?*) ;; *) die "an email address is required (--email), got '${email}'" ;; esac
+case $signing in
+    none|ssh) ;;
+    gpg:?*) ;;
+    *) die "signing is none, ssh or gpg:KEYID, got '$signing'" ;;
+esac
+case ${inbound:-keep} in
+    none|owner|keep) ;;
+    *) inbound=$(untilde "$inbound")
+       [ -f "$inbound" ] || die "inbound key file $inbound does not exist (none, owner or a public key file)"
+       grep -qE '^(ssh-|ecdsa-)' "$inbound" || die "$inbound holds no OpenSSH public key" ;;
+esac
+case $github in *[!A-Za-z0-9-]*) die "'$github' is not a GitHub user name" ;; esac
+
+# 2. The key.  ssh-keygen asks for the passphrase itself; with --yes there is
+# nobody to ask, so a missing key is reported, not made.
+if [ ! -f "$key" ]; then
+    if (( assume_yes )); then
+        say "NOTE: $key does not exist.  Create it with:"
+        say "        ssh-keygen -t ed25519 -C '$email' -f '$key'"
+    else
+        say "Creating $key (ssh-keygen asks for a passphrase; empty means none):"
+        mkdir -p "$(dirname "$key")" && chmod 700 "$(dirname "$key")"
+        ssh-keygen -t ed25519 -C "$email" -f "$key"
+    fi
+fi
+
+# 1 and 3. identity.conf, rebuilt from the answers.
+mkdir -p "$(dirname "$IDENTITY")"
+tmp=$(mktemp "$IDENTITY.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+{
+    say "# Written by ~/dot_files/bin/setup-identity; re-run it to change.  Read last by"
+    say "# git (the tracked .gitconfig includes it), so it wins over the repo owner's"
+    say "# name, email and signing key there."
+} > "$tmp"
+git config --file "$tmp" user.name "$name"
+git config --file "$tmp" user.email "$email"
+case $signing in
+    none)
+        git config --file "$tmp" commit.gpgsign false
+        git config --file "$tmp" tag.gpgsign false ;;
+    ssh)
+        git config --file "$tmp" gpg.format ssh
+        git config --file "$tmp" user.signingkey "$(tilde "$key").pub"
+        git config --file "$tmp" commit.gpgsign true
+        git config --file "$tmp" tag.gpgsign true ;;
+    gpg:*)
+        git config --file "$tmp" gpg.format openpgp
+        git config --file "$tmp" user.signingkey "${signing#gpg:}"
+        git config --file "$tmp" commit.gpgsign true
+        git config --file "$tmp" tag.gpgsign true ;;
+esac
+mv -- "$tmp" "$IDENTITY"
+trap - EXIT
+say "wrote $IDENTITY ($name <$email>, signing: $signing)"
+
+# 2, continued. github.com uses that key.  An existing block is the account's
+# own business and is never edited.
+existing=$(github_identity_file)
+if [ -z "$existing" ]; then
+    mkdir -p "$(dirname "$SSH_CONFIG")" && chmod 700 "$(dirname "$SSH_CONFIG")"
+    [ -e "$SSH_CONFIG" ] || ( umask 077; : > "$SSH_CONFIG" )
+    {
+        [ -s "$SSH_CONFIG" ] && say ""
+        say "# Added by ~/dot_files/bin/setup-identity."
+        say "Host github.com"
+        say "  HostName github.com"
+        say "  User git"
+        say "  IdentityFile $(tilde "$key")"
+        say "  IdentitiesOnly yes"
+        say "  AddKeysToAgent yes"
+    } >> "$SSH_CONFIG"
+    say "added Host github.com to $SSH_CONFIG (IdentityFile $(tilde "$key"))"
+elif [ "$(untilde "$existing")" = "$key" ]; then
+    say "Host github.com in $SSH_CONFIG already uses $(tilde "$key")"
+else
+    say "NOTE: Host github.com in $SSH_CONFIG is left alone; its IdentityFile is $existing, not $(tilde "$key")."
+fi
+
+# 4. Who may log in.
+case ${inbound:-keep} in
+    keep) ;;
+    owner)
+        rm -f -- "$HUB"
+        say "SSH login: make all will authorize the repo owner's key (system/keys/minius.pub)" ;;
+    none)
+        mkdir -p "$(dirname "$HUB")"
+        say "# Written by ~/dot_files/bin/setup-identity: no key is authorized to log in." > "$HUB"
+        say "SSH login: make all will authorize no key ($HUB)" ;;
+    *)
+        mkdir -p "$(dirname "$HUB")"
+        {
+            say "# Written by ~/dot_files/bin/setup-identity from $inbound."
+            grep -E '^(ssh-|ecdsa-)' "$inbound" | head -n 1
+        } > "$HUB"
+        say "SSH login: make all will authorize the key from $inbound ($HUB)" ;;
+esac
+
+# 5. Remotes: origin = the person's fork, upstream = where the clone came from.
+if [ -n "$github" ]; then
+    fork="git@github.com:$github/dot_files.git"
+    origin=$(git -C "$REPO" remote get-url origin 2>/dev/null || true)
+    case $origin in
+        "$fork"|*"github.com/$github/dot_files"*)
+            say "origin is already your fork ($origin)" ;;
+        "")
+            git -C "$REPO" remote add origin "$fork"
+            say "origin -> $fork" ;;
+        *)
+            if git -C "$REPO" remote get-url upstream >/dev/null 2>&1; then
+                git -C "$REPO" remote set-url origin "$fork"
+                say "origin -> $fork (upstream was already set and is left alone)"
+            else
+                git -C "$REPO" remote rename origin upstream >/dev/null 2>&1
+                git -C "$REPO" remote add origin "$fork"
+                say "origin -> $fork; upstream -> $origin"
+            fi ;;
+    esac
+fi
+
+say ""
+say "Next:"
+if [ -f "$key.pub" ]; then
+    say "  * Add this public key to GitHub (https://github.com/settings/keys, New SSH key):"
+    say "      $(cat "$key.pub")"
+    [ "$signing" = ssh ] && say "    and once more there with Key type 'Signing Key', for Verified commits."
+fi
+[ -n "$github" ] && say "  * Fork the repo on GitHub if you have not, then: git -C $(tilde "$REPO") push -u origin main"
+say "  * make -C $(tilde "$REPO") all     (macOS without Guix; docs/NEW_PERSON.md for the others)"
+say "  * $(tilde "$REPO")/bin/setup-identity --show     at any time, to see what is set"
