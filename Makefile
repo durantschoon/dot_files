@@ -1585,10 +1585,16 @@ check-ssh-with-gpg-for-egress:
 	  echo "              gpg-connect-agent updatestartuptty /bye"; \
 	  echo "              ssh-add $$(ls $$HOME/.ssh/id_* 2>/dev/null | grep -v '\.pub$$' | sed "s|^$$HOME|~|" | tr '\n' ' ')"; \
 	else \
-	  echo "$$keys" | while read -r _ _ _ _ _ _ cached _ fpr _; do \
+	  echo "$$keys" | while read -r _ _ grip _ _ _ cached _ fpr _; do \
 	    comment=$$(SSH_AUTH_SOCK="$$sock" ssh-add -l 2>/dev/null | grep -F "$$fpr" | sed 's/^[0-9]* [^ ]* //'); \
 	    if [ "$$cached" = 1 ]; then state=unlocked; else state="locked (next ssh/git push asks once)"; fi; \
 	    echo "    [ok] key      : $${comment:-$$fpr} -- $$state"; \
+	    if [ "$$cached" != 1 ] && command -v security >/dev/null 2>&1 \
+	       && security find-generic-password -s GnuPG -a "$$grip" >/dev/null 2>&1; then \
+	      echo "         its passphrase is saved in the login Keychain (service GnuPG), so a pinentry window"; \
+	      echo "         for it means the pinentry in use is not reading the Keychain; bin/pinentry-auto prefers"; \
+	      echo "         GPG Suite's (PINENTRY_PREFER_BREW=1 switches that off). Now: $$($$pin --version 2>&1 | head -1)"; \
+	    fi; \
 	  done; \
 	fi; \
 	[ $$rc = 0 ] && echo "==> ssh agent OK" || { echo "==> ssh agent: fix the [--] lines above"; exit 1; }
