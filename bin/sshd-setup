@@ -60,22 +60,41 @@ def login_account():
     return account
 
 
-def hub_public_key():
-    # system/keys/minius.pub leads with '#' comments. sshd ignores those;
-    # the key is the first OpenSSH line.
-    for line in (ROOT / 'system/keys/minius.pub').read_text().splitlines():
+def hub_key_file(account):
+    """The file naming the key that may log in to ACCOUNT over SSH.
+
+    system/keys/minius.pub is the repo owner's key. Someone else using these
+    dotfiles chooses their own with bin/setup-identity, which writes
+    ~/.config/dot_files/ssh-hub.pub: a public key, or nothing at all for
+    "authorize no key". That file wins when it exists (docs/NEW_PERSON.md).
+    """
+    own = Path(account.pw_dir) / '.config/dot_files/ssh-hub.pub'
+    return own if own.exists() else ROOT / 'system/keys/minius.pub'
+
+
+def hub_public_key(account):
+    # The file may lead with '#' comments. sshd ignores those; the key is the
+    # first OpenSSH line. None: the account's own file, holding no key.
+    source = hub_key_file(account)
+    for line in source.read_text().splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith('#'):
             continue
         pieces = stripped.split()
         if len(pieces) >= 2 and pieces[0].startswith(('ssh-', 'ecdsa-')):
             return stripped
-    raise ValueError('Invalid public key in system/keys/minius.pub')
+        raise ValueError(f'Invalid public key in {source}')
+    if source.is_relative_to(ROOT):
+        raise ValueError(f'Invalid public key in {source}')
+    return None
 
 
 def authorize_hub(account):
     # The existing Guix System allowlist is also the bootstrap key for foreign hosts.
-    key = hub_public_key()
+    key = hub_public_key(account)
+    if key is None:
+        print(f'    [ok] no key authorized for {account.pw_name} ({hub_key_file(account)} names none)')
+        return
     pieces = key.split()
     home = Path(account.pw_dir)
     privileged = os.geteuid() != account.pw_uid
@@ -96,7 +115,7 @@ def authorize_hub(account):
     else:
         run('chmod', '600', str(path), root=privileged)
         run('chown', f'{account.pw_uid}:{account.pw_gid}', str(path), root=privileged)
-    print(f'    [ok] minius public key authorized for {account.pw_name}')
+    print(f'    [ok] public key in {hub_key_file(account)} authorized for {account.pw_name}')
 
 
 def linux_service():

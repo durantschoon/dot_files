@@ -69,3 +69,9 @@
 # Machine-specific signing selection, writable independently of Guix Home.
 [include]
 	path = ~/.config/git/gpg-machine.conf
+
+# Someone who is not this repo's owner: their own name, email and signing
+# choice, written by bin/setup-identity (docs/NEW_PERSON.md).  Last, so it
+# wins over everything above; absent on the owner's machines.
+[include]
+	path = ~/.config/git/identity.conf

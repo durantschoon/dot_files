@@ -110,6 +110,34 @@ class Bootstrap(unittest.TestCase):
             self.assertEqual(auth.read_text(), original + 'ssh-ed25519 AAAATEST minius\n')
             self.assertEqual(auth.stat().st_mode & 0o777, 0o600)
 
+    def test_an_account_can_name_its_own_inbound_key_or_none(self):
+        # Someone who is not the repo owner: ~/.config/dot_files/ssh-hub.pub
+        # replaces system/keys/minius.pub, and an empty one authorizes nothing.
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            root = home / 'repo'
+            (root / 'system/keys').mkdir(parents=True)
+            (root / 'system/keys/minius.pub').write_text('ssh-ed25519 AAAATEST minius\n')
+            own = home / '.config/dot_files/ssh-hub.pub'
+            own.parent.mkdir(parents=True)
+            auth = home / '.ssh/authorized_keys'
+            account = SimpleNamespace(pw_dir=str(home), pw_uid=os.getuid(), pw_gid=os.getgid(), pw_name='tester')
+            def local_run(*args, root=False, **kwargs):
+                return subprocess.run(args, check=True, **kwargs)
+            with patch.object(server, 'ROOT', root), patch.object(server, 'run', side_effect=local_run):
+                own.write_text('# no key may log in to this account\n')
+                server.authorize_hub(account)
+                self.assertFalse(auth.exists())
+                own.write_text('ssh-ed25519 AAAAMINE my-laptop\n')
+                server.authorize_hub(account)
+                self.assertEqual(auth.read_text(), 'ssh-ed25519 AAAAMINE my-laptop\n')
+                own.write_text('not a key\n')
+                with self.assertRaises(ValueError):
+                    server.authorize_hub(account)
+                own.unlink()
+                server.authorize_hub(account)
+            self.assertIn('ssh-ed25519 AAAATEST minius\n', auth.read_text())
+
     def test_comment_header_is_not_treated_as_the_key(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)

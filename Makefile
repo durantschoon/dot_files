@@ -288,6 +288,8 @@ help-text:
 	@echo "  make install-ghostty - Install Ghostty terminal emulator (Homebrew cask on macOS)"
 	@echo "  make install-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
 	@echo "  make brew-summary   - macOS, in an account that does not own Homebrew: what is still missing, and the command for its owner"
+	@echo "  make setup-identity - Not the repo owner? Five questions put your name, email, keys and SSH access in place of the owner's (docs/NEW_PERSON.md)"
+	@echo "  make check-setup-identity-tests - Run the bin/setup-identity smoke test (scratch HOME)"
 	@echo "  make check-brew-ensure-tests - Run the bin/brew-ensure smoke test (fake brew; installs nothing)"
 	@echo ""
 	@echo "Guix System and Home:"
@@ -493,6 +495,14 @@ brew-summary:
 	@$(CURDIR)/bin/brew-ensure --summary
 check-brew-ensure-tests:
 	bash tests/brew/ensure-smoke.sh
+
+# Someone who is not this repo's owner: their name, email, keys and who may
+# SSH in, asked once and written outside the repo.  docs/NEW_PERSON.md.
+.PHONY: setup-identity check-setup-identity-tests
+setup-identity:
+	@bash "$(CURDIR)/bin/setup-identity"
+check-setup-identity-tests:
+	bash tests/identity/setup-smoke.sh
 
 .PHONY: install-shellcheck check-shellcheck
 install-shellcheck:
