@@ -43,6 +43,19 @@ find_pinentry() {
     command -v "$1"
 }
 
+suite_pinentry_mac() {
+    # GPG Suite's own pinentry-mac, when GPG Suite is installed.  It is the
+    # one that saves a passphrase in the login Keychain (service "GnuPG") and
+    # reads it back, so an agent restart does not ask again.  Homebrew's
+    # pinentry-mac showed a window for keys whose passphrase was already in
+    # the Keychain.  PINENTRY_PREFER_BREW=1 skips this; PINENTRY_MAC_SUITE
+    # names another path (the tests point it at nothing).
+    [ "${PINENTRY_PREFER_BREW:-0}" = 1 ] && return 1
+    suite=${PINENTRY_MAC_SUITE:-/usr/local/MacGPG2/libexec/pinentry-mac.app/Contents/MacOS/pinentry-mac}
+    [ -x "$suite" ] || return 1
+    printf '%s\n' "$suite"
+}
+
 agent_host() {
     # macOS's LocalHostName (minius), else the short hostname.
     scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null || hostname
@@ -106,7 +119,8 @@ case "${PINENTRY_USER_DATA:-}" in
             || program=$(find_pinentry pinentry-tty)
         ;;
     *)
-        program=$(find_pinentry pinentry-mac) \
+        program=$(suite_pinentry_mac) \
+            || program=$(find_pinentry pinentry-mac) \
             || program=$(find_pinentry pinentry-curses)
         ;;
 esac

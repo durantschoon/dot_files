@@ -63,6 +63,10 @@ same() {
 # the temp dir.  Checked before anything runs.
 # ---------------------------------------------------------------------------
 
+# GPG Suite's pinentry-mac is preferred when present; on a Mac with GPG Suite
+# that would be a real one, so point it at nothing.
+PINENTRY_MAC_SUITE="$tmp/no-suite"
+export PINENTRY_MAC_SUITE
 mkdir -p "$tmp/brew1" "$tmp/brew2" "$tmp/repo/bin" "$tmp/noinv/bin"
 # shellcheck disable=SC2016  # "$1" is literal text in the wrapper
 old_text='/opt/homebrew/bin/"$1" /usr/local/bin/"$1"'
@@ -357,6 +361,13 @@ for sh in $shells; do
         conversation "$tmp/in" "$d"
         run "$sh" "$awk" "$wrapper" "$tmp/in" >/dev/null
         same "$tag PINENTRY_USER_DATA unset: pinentry-mac" pinentry-mac "$(cat "$tmp/which")"
+        # GPG Suite's pinentry-mac, when installed, wins over the brew one;
+        # PINENTRY_PREFER_BREW=1 turns that off.
+        ln -sf "$fake/pinentry-mac" "$fake/pinentry-mac-suite"
+        (PINENTRY_MAC_SUITE="$fake/pinentry-mac-suite" run "$sh" "$awk" "$wrapper" "$tmp/in") >/dev/null
+        same "$tag GPG Suite pinentry-mac is preferred" pinentry-mac-suite "$(cat "$tmp/which")"
+        (PINENTRY_PREFER_BREW=1 PINENTRY_MAC_SUITE="$fake/pinentry-mac-suite" run "$sh" "$awk" "$wrapper" "$tmp/in") >/dev/null
+        same "$tag PINENTRY_PREFER_BREW=1 skips GPG Suite" pinentry-mac "$(cat "$tmp/which")"
         # A subshell: macOS /bin/sh (bash 3.2, POSIX mode) keeps a `VAR=x func`
         # assignment after the function returns, which would select
         # pinentry-curses for every later shell in this loop.
