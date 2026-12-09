@@ -1,0 +1,33 @@
+#!/usr/bin/env -S zsh -f
+# -*- mode: sh; -*-
+#
+# tests/agent-state/fake-agent MODE -- a stand-in agent for the
+# agent-state-probe smoke test.  No real agent is ever started by a test.
+#
+#   working      burns CPU and redraws a spinner (a busy agent printing)
+#   idle         prints a prompt once, then sleeps (static pane, no CPU)
+#   silent-burn  burns CPU and prints nothing (a long silent computation)
+#   redraw       redraws a counter twice a second with ~no CPU (a UI timer)
+
+emulate -L zsh
+integer i
+typeset -a spin=('|' '/' '-' '\')
+
+burn() { for (( i = 0; i < 200000; i++ )); do :; done }
+
+case $1 in
+  working)
+    integer n=0
+    while :; do burn; print -n -- "\r${spin[n % 4 + 1]} working $n"; (( n++ )); done ;;
+  idle)
+    print -n -- '> '
+    exec sleep 100000 ;;
+  silent-burn)
+    print -n -- '> '
+    while :; do burn; done ;;
+  redraw)
+    integer n=0
+    while :; do print -n -- "\rtick $n"; (( n++ )); sleep 0.5; done ;;
+  *)
+    print -u2 -- "fake-agent: unknown mode: $1"; exit 64 ;;
+esac

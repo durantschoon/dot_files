@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+"""agent-state-probe -- is each agent session working or idle?  Read-only.
+
+    bin/agent-state-probe [--window N] [--idle-after N] [--json] [--anon]
+                          [--anon-map FILE] [--tmux CMD] [--herdr CMD|none]
+                          [--include-self] [SESSION ...]
+
+For each tmux session (or each SESSION named) prints one line:
+
+    session  engine  tmux last-activity age  whole-tree CPU over the window
+    agent-process CPU  Herdr's state  verdict (working | idle | unknown) + reason
+
+It is the FALLBACK signal of docs/AGENT-STATE-SIGNALS.md: it needs no hook
+and no cooperation from the agent.  It reads, and only reads:
+
+    tmux list-sessions -F ...        engine options, attached flag
+    tmux list-panes -a -F ...        pane pids, window_activity
+    ps -A -o pid=,ppid=,time=,comm=  process tree and CPU time
+    herdr agent list                 Herdr's agent_status per pane
+    herdr pane process-info --pane   which tmux session a Herdr pane attaches
+
+Never capture-pane, send-keys, attach or pipe-pane; never a pane's content,
+never its working directory or terminal title (they carry private paths).
+
+Fields:
+  session            the tmux session name (with --anon: <engine>-N)
+  engine             @agent-task-engine, falling back to the older
+                     @agent-job-engine option; "-" when neither is set
+  attached           number of tmux clients attached
+  activity_age_s     seconds since #{window_activity} (newest window) at the
+                     end of the window
+  activity_changed   yes when window_activity moved during the window
+  tree_cpu_s         CPU seconds the panes' whole process trees used during
+                     the window (MCP helpers, tools, the agent itself)
+  agent_cpu_s        CPU seconds of the agent process alone ("-" if not found)
+  window_s           the sampling window
+  procs              processes in the trees at the end of the window
+  herdr              Herdr's agent_status for the Herdr pane attached to this
+                     session; "no-match" when no Herdr pane attaches it;
+                     "n/a" when Herdr did not answer or --herdr none
+  verdict            working | idle | unknown
+  reason             why
+
+Options:
+  --window N       sampling window in seconds (default 10)
+  --idle-after N   pane output newer than N seconds counts as working
+                   (default IDLE_AFTER_SECONDS below)
+  --json           one JSON object per line, same fields
+  --anon           replace session names by <engine>-N labels; REQUIRED for
+                   any output that is published
+  --anon-map FILE  keep the name-to-label mapping in FILE (read, extended,
+                   written back) so labels are stable across runs.  FILE must
+                   be outside every git work tree; it is never committed.
+  --tmux CMD       the command to run instead of `tmux' (tests pass
+                   tests/tasks/private-tmux)
+  --herdr CMD      the command to run instead of `herdr'; `none' skips Herdr
+  --include-self   do not drop the session this probe itself runs inside
+                   (by default it is dropped: it is working while it measures)
+
+Safety: when AGENT_STATE_PROBE_HARNESS is set (the test harness sets it) the
+probe refuses to run unless BOTH --tmux and --herdr are given, so a test that
+forgets a flag cannot reach the live tmux server or Herdr.
+
+Exit status: 0 ok, 64 usage or refused, 69 tmux did not answer.
+"""
+import argparse
+import collections
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+
+# --------------------------------------------------------------------------
+# The verdict rule's thresholds (chosen from the stage-43 measurement; see
+# docs/AGENT-STATE-SIGNALS.md and docs/stages/stage-43-REPORT.md).
+# --------------------------------------------------------------------------
+# Tree CPU, as a fraction of one core over the window, at or above which the
+# session is working.  Measured on minius, 2026-12-09, 10 s windows: idle
+# Claude trees median 0.008 of a core (95th percentile 0.023); Claude trees
+# whose transcript was being written median 0.078, lowest two 0.014 and 0.040.
+# 0.02 errs towards "working": a false working only lengthens the wait.
+CPU_BUSY_FRACTION = 0.02
+# Pane output (window_activity) newer than this many seconds counts as working.
+# Measured: a Claude session whose transcript was being written had printed
+# within 97 s at most (18 observations); 120 s leaves headroom.
+IDLE_AFTER_SECONDS = 120
+# Herdr states that mean "not safe to stop".  `blocked' is an agent waiting on
+# a person mid-turn: stopping it loses the turn just as stopping a busy one does.
+HERDR_BUSY_STATES = ("working", "blocked")
+
+# Process names (basename of ps's comm) of each engine's agent process.
+ENGINE_PROCESS_NAMES = {
+    "claude": ("claude", "claude.exe"),
+    "codex": ("codex",),
+    "agy": ("agy",),
+    "grok": ("grok",),
+}
+
+HARNESS_ENV = "AGENT_STATE_PROBE_HARNESS"
+FIELDS = ("session", "engine", "attached", "activity_age_s", "activity_changed",
+          "tree_cpu_s", "agent_cpu_s", "window_s", "procs", "herdr",
+          "verdict", "reason")
+
+
+def verdict(engine, n_panes, tree_cpu_s, window_s, activity_age_s,
+            activity_changed, herdr, idle_after_s=IDLE_AFTER_SECONDS,
+            cpu_busy_fraction=CPU_BUSY_FRACTION):
+    """Return (verdict, reason).  Pure: no I/O, no clock.
+
+    The rule is an OR of the busy signals, because the dangerous error is
+    calling a working agent idle (hibernating it loses its turn), while
+    calling an idle agent working only makes the wait longer:
+
+      unknown  no engine option (never guessed), or no pane / process tree
+      working  Herdr says working or blocked, OR the tree's CPU over the
+               window is at or above cpu_busy_fraction of one core, OR the
+               pane printed something in the last idle_after_s seconds
+               (a redraw with no CPU therefore counts as working)
+      idle     none of those
+    """
+    if not engine:
+        return "unknown", "no engine option on the session"
+    if n_panes == 0:
+        return "unknown", "no pane"
+    busy = []
+    if herdr in HERDR_BUSY_STATES:
+        busy.append("herdr %s" % herdr)
+    fraction = tree_cpu_s / window_s if window_s > 0 else 0.0
+    if fraction >= cpu_busy_fraction:
+        busy.append("tree cpu %.3f of a core >= %.3f" % (fraction, cpu_busy_fraction))
+    if activity_changed or (activity_age_s is not None and activity_age_s < idle_after_s):
+        busy.append("pane output %ss ago < %ss" % (activity_age_s, idle_after_s))
+    if busy:
+        return "working", "; ".join(busy)
+    quiet = "tree cpu %.3f of a core < %.3f; no pane output for %ss" % (
+        fraction, cpu_busy_fraction, activity_age_s)
+    if herdr not in ("n/a", "no-match"):
+        quiet += "; herdr %s" % herdr
+    return "idle", quiet
+
+
+# --------------------------------------------------------------------------
+# Readers
+# --------------------------------------------------------------------------
+
+def run(argv, timeout=20):
+    """Run argv; return stdout, or None on failure."""
+    try:
+        result = subprocess.run(argv, text=True, capture_output=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def read_sessions(tmux):
+    """{name: {"engine": str, "attached": int}} from one list-sessions call."""
+    out = run(tmux + ["list-sessions", "-F",
+                      "#{session_name}\t#{@agent-task-engine}\t#{@agent-job-engine}\t#{session_attached}"])
+    if out is None:
+        return None
+    sessions = {}
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 4:
+            continue
+        name, new, old, attached = parts
+        sessions[name] = {"engine": new or old,  # the new option name wins
+                          "attached": int(attached or 0)}
+    return sessions
+
+
+def read_panes(tmux):
+    """{session: [(pane_pid, window_activity), ...]} from one list-panes call."""
+    out = run(tmux + ["list-panes", "-a", "-F",
+                      "#{session_name}\t#{pane_pid}\t#{window_activity}"])
+    if out is None:
+        return None
+    panes = collections.defaultdict(list)
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3:
+            continue
+        try:
+            panes[parts[0]].append((int(parts[1]), int(parts[2] or 0)))
+        except ValueError:
+            continue
+    return panes
+
+
+def parse_cputime(text):
+    """ps's TIME column ([[dd-]hh:]mm:ss[.ff]) in seconds."""
+    days = 0
+    if "-" in text:
+        d, text = text.split("-", 1)
+        days = int(d)
+    total = 0.0
+    for part in text.split(":"):
+        total = total * 60 + float(part)
+    return days * 86400 + total
+
+
+def read_ps():
+    """{pid: (ppid, cpu_seconds, name)}."""
+    out = run(["ps", "-A", "-o", "pid=,ppid=,time=,comm="])
+    table = {}
+    for line in (out or "").splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 4:
+            continue
+        try:
+            table[int(parts[0])] = (int(parts[1]), parse_cputime(parts[2]),
+                                    os.path.basename(parts[3].strip()))
+        except ValueError:
+            continue
+    return table
+
+
+def descendants(table, roots):
+    """The pids of roots and all their descendants present in table."""
+    children = collections.defaultdict(list)
+    for pid, (ppid, _cpu, _name) in table.items():
+        children[ppid].append(pid)
+    seen, order, queue = set(), [], list(roots)
+    while queue:
+        pid = queue.pop(0)
+        if pid in seen or pid not in table:
+            continue
+        seen.add(pid)
+        order.append(pid)
+        queue.extend(children[pid])
+    return order  # breadth-first: the shallowest agent process comes first
+
+
+def ancestors(table, pid):
+    """pid and its ancestors."""
+    found = set()
+    while pid and pid not in found:
+        found.add(pid)
+        pid = table.get(pid, (0,))[0]
+    return found
+
+
+def attach_target(argv, name=None):
+    """The session a `tmux attach-session -t X' argv attaches, or None.
+
+    NAME is the process name Herdr reports.  It is checked as well as argv[0]
+    because a client launched as `exec -a codex tmux attach-session ...' has
+    argv[0] `codex' (measured: the codex and agy Herdr panes on minius,
+    2026-12-09) while its process name is still `tmux'.
+    """
+    if not argv:
+        return None
+    if os.path.basename(argv[0]) != "tmux" and os.path.basename(name or "") != "tmux":
+        return None
+    words = argv[1:]
+    verbs = {"attach-session", "attach", "attac", "atta", "att", "at", "a"}
+    for i, word in enumerate(words):
+        if word in verbs:
+            rest = words[i + 1:]
+            for j, flag in enumerate(rest):
+                if flag == "-t" and j + 1 < len(rest):
+                    target = rest[j + 1]
+                elif flag.startswith("-t") and len(flag) > 2:
+                    target = flag[2:]
+                else:
+                    continue
+                target = target.lstrip("=")
+                return target.split(":", 1)[0] or None
+            return None
+    return None
+
+
+def read_herdr(herdr):
+    """{session: herdr agent_status}, or None if Herdr did not answer."""
+    if herdr is None:
+        return None
+    out = run(herdr + ["agent", "list"])
+    if out is None:
+        return None
+    try:
+        agents = json.loads(out)["result"]["agents"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    states = {}
+    for agent in agents:
+        pane = agent.get("pane_id")
+        status = agent.get("agent_status") or "unknown"
+        if not pane:
+            continue
+        info = run(herdr + ["pane", "process-info", "--pane", pane])
+        try:
+            procs = json.loads(info)["result"]["process_info"]["foreground_processes"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        for proc in procs:
+            target = attach_target(proc.get("argv") or [], proc.get("name"))
+            if target is None:
+                continue
+            previous = states.get(target)
+            # Two Herdr panes on one session: a busy state wins.
+            if previous is None or status in HERDR_BUSY_STATES:
+                states[target] = status
+    return states
+
+
+# --------------------------------------------------------------------------
+# Anonymising
+# --------------------------------------------------------------------------
+
+def inside_git_work_tree(path):
+    """True when PATH (a file that may not exist yet) is under any directory
+    holding a `.git' entry: the anon map names private sessions and must never
+    land where a commit could pick it up."""
+    directory = os.path.dirname(os.path.realpath(path))
+    while True:
+        if os.path.exists(os.path.join(directory, ".git")):
+            return True
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return False
+        directory = parent
+
+
+def load_map(path):
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path) as handle:
+        return json.load(handle)
+
+
+def label_for(mapping, name, engine):
+    if name not in mapping:
+        prefix = engine or "unknown"
+        used = sum(1 for v in mapping.values() if v.rsplit("-", 1)[0] == prefix)
+        mapping[name] = "%s-%d" % (prefix, used + 1)
+    return mapping[name]
+
+
+# --------------------------------------------------------------------------
+# Main
+# --------------------------------------------------------------------------
+
+def fmt(value):
+    if value is None:
+        return "-"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, float):
+        return "%.2f" % value
+    text = str(value)
+    return shlex.quote(text) if any(c.isspace() for c in text) or not text else text
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="agent-state-probe", add_help=True,
+        description="Read-only: is each agent session working or idle?")
+    parser.add_argument("sessions", nargs="*")
+    parser.add_argument("--window", type=float, default=10.0)
+    parser.add_argument("--idle-after", type=float, default=IDLE_AFTER_SECONDS)
+    parser.add_argument("--cpu-busy", type=float, default=CPU_BUSY_FRACTION,
+                        help="tree CPU fraction of one core that counts as working")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--anon", action="store_true")
+    parser.add_argument("--anon-map")
+    parser.add_argument("--tmux")
+    parser.add_argument("--herdr")
+    parser.add_argument("--include-self", action="store_true")
+    args = parser.parse_args(argv)
+
+    if os.environ.get(HARNESS_ENV) and (args.tmux is None or args.herdr is None):
+        print("agent-state-probe: refusing -- %s is set (a test harness) and --tmux "
+              "or --herdr is missing; without both this would read the LIVE tmux "
+              "server or Herdr" % HARNESS_ENV, file=sys.stderr)
+        return 64
+    if args.window < 0:
+        print("agent-state-probe: --window must be >= 0", file=sys.stderr)
+        return 64
+    if args.anon_map and inside_git_work_tree(args.anon_map):
+        print("agent-state-probe: refusing -- --anon-map must be outside any git "
+              "work tree (the mapping names private sessions)", file=sys.stderr)
+        return 64
+
+    tmux = shlex.split(args.tmux) if args.tmux else ["tmux"]
+    herdr = None if args.herdr == "none" else (shlex.split(args.herdr) if args.herdr else ["herdr"])
+
+    sessions = read_sessions(tmux)
+    if sessions is None:
+        print("agent-state-probe: tmux did not answer list-sessions", file=sys.stderr)
+        return 69
+    panes0 = read_panes(tmux) or {}
+    ps0 = read_ps()
+    start = time.time()
+    if args.window > 0:
+        time.sleep(args.window)
+    panes1 = read_panes(tmux) or {}
+    ps1 = read_ps()
+    window_s = time.time() - start
+    herdr_states = read_herdr(herdr)
+    now = int(time.time())
+
+    own = ancestors(ps1, os.getpid())
+    wanted = args.sessions or sorted(sessions)
+    mapping = load_map(args.anon_map) if args.anon else {}
+    excluded = 0
+    rows = []
+    for name in wanted:
+        info = sessions.get(name)
+        if info is None:
+            print("agent-state-probe: no such session: %s" % (
+                "(name withheld)" if args.anon else name), file=sys.stderr)
+            continue
+        pane_pids = [pid for pid, _ in panes1.get(name, [])]
+        if not args.include_self and any(pid in own for pid in pane_pids):
+            excluded += 1
+            continue
+        engine = info["engine"]
+        act0 = max([a for _, a in panes0.get(name, [])] or [0])
+        act1 = max([a for _, a in panes1.get(name, [])] or [0])
+        tree0 = set(descendants(ps0, pane_pids))
+        tree1 = descendants(ps1, pane_pids)
+        tree_cpu = 0.0
+        for pid in tree1:
+            before = ps0[pid][1] if pid in tree0 else 0.0
+            tree_cpu += max(0.0, ps1[pid][1] - before)
+        agent_cpu = None
+        names = ENGINE_PROCESS_NAMES.get(engine, ())
+        for pid in tree1:
+            if ps1[pid][2] in names:
+                before = ps0[pid][1] if pid in ps0 else 0.0
+                agent_cpu = max(0.0, ps1[pid][1] - before)
+                break
+        if herdr_states is None:
+            herdr_state = "n/a"
+        else:
+            herdr_state = herdr_states.get(name, "no-match")
+        age = (now - act1) if act1 else None
+        changed = bool(act0 and act1 > act0)
+        result, reason = verdict(engine, len(pane_pids), tree_cpu, window_s,
+                                 age, changed, herdr_state, args.idle_after,
+                                 args.cpu_busy)
+        shown = label_for(mapping, name, engine) if args.anon else name
+        rows.append({
+            "session": shown, "engine": engine or "-",
+            "attached": info["attached"], "activity_age_s": age,
+            "activity_changed": changed, "tree_cpu_s": round(tree_cpu, 2),
+            "agent_cpu_s": None if agent_cpu is None else round(agent_cpu, 2),
+            "window_s": round(window_s, 2), "procs": len(tree1),
+            "herdr": herdr_state, "verdict": result, "reason": reason,
+        })
+
+    if args.anon and args.anon_map:
+        with open(args.anon_map, "w") as handle:
+            json.dump(mapping, handle, indent=1, sort_keys=True)
+    if args.anon:
+        rows.sort(key=lambda r: (r["engine"], int(r["session"].rsplit("-", 1)[1])))
+    for row in rows:
+        if args.json:
+            print(json.dumps(row, sort_keys=False))
+        else:
+            print(" ".join("%s=%s" % (k, fmt(row[k])) for k in FIELDS))
+    if excluded:
+        print("agent-state-probe: left out %d session(s) this probe runs inside "
+              "(--include-self keeps them)" % excluded, file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

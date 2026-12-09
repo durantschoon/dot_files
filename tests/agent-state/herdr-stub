@@ -1,0 +1,41 @@
+#!/usr/bin/env -S zsh -f
+# -*- mode: sh; -*-
+#
+# tests/agent-state/herdr-stub -- a stand-in `herdr' for the agent-state-probe
+# smoke test.  Answers the two reads the probe makes and nothing else:
+#
+#   herdr agent list                      -> one agent per FAKE_HERDR_PANES entry
+#   herdr pane process-info --pane PANE   -> a `tmux attach-session -d -t =SESSION'
+#                                            foreground process for that pane
+#
+# FAKE_HERDR_PANES is "PANE=SESSION:STATUS ..." (space separated).  Every call
+# is appended to FAKE_HERDR_LOG when it is set.  The attach client's argv[0]
+# is `codex', not `tmux', with process name `tmux', as measured on the live
+# codex and agy Herdr panes (2026-12-09): the probe must match on the name.
+
+emulate -L zsh
+[[ -n ${FAKE_HERDR_LOG-} ]] && print -r -- "$*" >> $FAKE_HERDR_LOG
+
+typeset -A session_of status_of
+local entry pane rest
+for entry in ${=FAKE_HERDR_PANES-}; do
+  pane=${entry%%=*}; rest=${entry#*=}
+  session_of[$pane]=${rest%%:*}; status_of[$pane]=${rest#*:}
+done
+
+if [[ $1 == agent && $2 == list ]]; then
+  local -a items
+  for pane in ${(ko)session_of}; do
+    items+=("{\"agent\":\"claude\",\"agent_status\":\"$status_of[$pane]\",\"pane_id\":\"$pane\",\"cwd\":\"/stub\",\"terminal_title\":\"stub\"}")
+  done
+  print -r -- "{\"id\":\"1\",\"result\":{\"type\":\"agent_list\",\"agents\":[${(j:,:)items}]}}"
+  exit 0
+fi
+if [[ $1 == pane && $2 == process-info && $3 == --pane ]]; then
+  pane=$4
+  [[ -n ${session_of[$pane]-} ]] || { print -u2 "herdr-stub: no pane $pane"; exit 1 }
+  print -r -- "{\"id\":\"1\",\"result\":{\"type\":\"pane_process_info\",\"process_info\":{\"pane_id\":\"$pane\",\"shell_pid\":1,\"foreground_process_group_id\":1,\"foreground_processes\":[{\"pid\":1,\"name\":\"tmux\",\"argv0\":\"codex\",\"argv\":[\"codex\",\"attach-session\",\"-d\",\"-t\",\"=$session_of[$pane]\"],\"cmdline\":\"codex attach-session -d -t =$session_of[$pane]\",\"cwd\":\"/stub\"}]}}}"
+  exit 0
+fi
+print -u2 -- "herdr-stub: not stubbed: $*"
+exit 1

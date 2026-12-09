@@ -82,6 +82,8 @@ Makefile:check-jobs-(live-)?tests  # the old make targets, kept as aliases (prom
 Makefile:JOB_CONTAINER_SELF  # compose.guix.yaml (40b) still sets the old name; IN_CONTAINER reads both
 Makefile:bin/job-tee|no-job-word  # check-tasks-tests runs tee-smoke against the old tee name, and this gate
 tests/tasks/tee-smoke.zsh:bin/job-tee  # the second run of this suite, against the old name
+bin/agent-state-probe:@agent-job-engine  # stage 43: the engine option of sessions created before the rename, read as the fallback (live Claude and Codex sessions carry only this one)
+tests/agent-state/smoke.zsh:@agent-job-engine  # stage 43: proves the probe reads the older engine option as its fallback
 bin/session-ids:agent-jobs|@job-id|@agent-job-engine  # the registry and tmux options from before the rename, read as fallbacks
 tests/tasks/claude-smoke.zsh:JOB_[A-Z_]+  # old variable names: unset so an agent shell cannot leak them in through the fallbacks; the old engine marker is proved cleared from a tmux server; a dated measurement
 tests/tasks/claude-smoke.zsh:agent-jobs/sessions\.log|agent-jobs before|local\.job\.claudesmoke\.t3\.conf in ~/\.local/share/agent-jobs  # the session log's live-state path (not in the table); the old registry name; a dated measurement
