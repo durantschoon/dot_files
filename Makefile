@@ -289,7 +289,8 @@ help-text:
 	@echo "  make install-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
 	@echo "  make brew-summary   - macOS, in an account that does not own Homebrew: what is still missing, and the command for its owner"
 	@echo "  make setup-identity - Not the repo owner? Five questions put your name, email, keys and SSH access in place of the owner's (docs/NEW_PERSON.md)"
-	@echo "  make check-setup-identity-tests - Run the bin/setup-identity smoke test (scratch HOME)"
+	@echo "  make guard-identity - Stop unless this account is the owner's or has run setup-identity (first step of setup-native-links)"
+	@echo "  make check-setup-identity-tests - Run the bin/setup-identity and bin/check-identity smoke test (scratch HOME)"
 	@echo "  make check-brew-ensure-tests - Run the bin/brew-ensure smoke test (fake brew; installs nothing)"
 	@echo ""
 	@echo "Guix System and Home:"
@@ -753,7 +754,16 @@ guard-native-over-guix:
 	  exit 1; \
 	fi
 
-setup-native-links: warn-dotfiles-home guard-native-over-guix
+# Refuse, too, in an account that has not said who is using it: without
+# bin/setup-identity, anyone but the owner would end up committing under the
+# owner's name and with the owner's SSH key authorized to log in.  The owner
+# is recognized without being asked; bin/check-identity says how, and what
+# the stop prints.  After guard-native-over-guix, before anything is linked.
+.PHONY: guard-identity
+guard-identity:
+	@$(CURDIR)/bin/check-identity "$(CURDIR)"
+
+setup-native-links: warn-dotfiles-home guard-native-over-guix guard-identity
 	@echo OS detected as $(os) $(arch)
 	@echo ------------------------------
 ifneq ("","$(unix_family)")

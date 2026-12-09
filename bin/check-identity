@@ -1,0 +1,71 @@
+#!/bin/sh
+# check-identity -- stop a native setup in an account that has not said who is
+# using it.  The body of `make guard-identity', which setup-native-links (and
+# so `make all') runs before it links or installs anything.
+#
+# The tracked files carry the repo owner's identity.  In anyone else's account
+# a setup that simply ran would leave git committing under the owner's name
+# with the owner's signing key turned on, and would authorize the owner's SSH
+# key to log in there (docs/NEW_PERSON.md).  bin/setup-identity prevents all
+# of that, but only if it runs first, and a warning among the dozens of lines
+# setup-native-links prints would be read too late.  So this is a stop.
+#
+# make cannot know a person by name, so it goes by what only one kind of
+# account has.  The account passes when any of these holds:
+#
+#   1. DOTFILES_OWNER is set: the owner saying so (`make all DOTFILES_OWNER=1';
+#      `export DOTFILES_OWNER=1' in ~/.secrets.env makes it stick).
+#   2. ~/.config/git/identity.conf exists: someone else, who has run
+#      bin/setup-identity.
+#   3. A private submodule is checked out (claude, private, espanso/private,
+#      remindme/private).  Only the owner can clone those.
+#   4. origin is the owner's own SSH alias, github.com-ds: -- a clone made with
+#      the owner's key.  The walkthrough has everyone else clone over https.
+#
+# Otherwise it prints what to do and exits 1.  It reads; it never writes.
+#
+# Usage: check-identity [REPO]     REPO defaults to this script's checkout.
+# Tests: tests/identity/setup-smoke.sh (make check-setup-identity-tests).
+
+set -eu
+
+repo=${1:-$(cd "$(dirname "$0")/.." && pwd)}
+identity="$HOME/.config/git/identity.conf"
+
+ok() { printf '    [ok] identity: %s\n' "$*"; exit 0; }
+
+[ -z "${DOTFILES_OWNER-}" ] || ok "the repo owner's (DOTFILES_OWNER is set)"
+
+if [ -f "$identity" ]; then
+    name=$(git config --file "$identity" --get user.name 2>/dev/null || true)
+    email=$(git config --file "$identity" --get user.email 2>/dev/null || true)
+    ok "${name:-?} <${email:-?}> ($identity)"
+fi
+
+for submodule in claude private espanso/private remindme/private; do
+    [ -e "$repo/$submodule/.git" ] && ok "the repo owner's (private submodule $submodule is checked out)"
+done
+
+origin=$(git -C "$repo" remote get-url origin 2>/dev/null || true)
+case $origin in
+    *github.com-ds:*) ok "the repo owner's (origin is $origin)" ;;
+esac
+
+cat >&2 <<EOF
+
+  *** stopping: this account has not said who is using it ***
+  These dotfiles carry their owner's identity.  Carrying on would leave git in
+  this account committing under the owner's name, with the owner's signing key
+  turned on, and would authorize the owner's SSH key to log in here.
+
+  Not the owner?  Five questions put your own details in place:
+      $repo/bin/setup-identity          (the walkthrough: docs/NEW_PERSON.md)
+
+  The owner?  Say so, once or for good:
+      make all DOTFILES_OWNER=1
+      echo 'export DOTFILES_OWNER=1' >> ~/.secrets.env
+  (An account with a private submodule checked out, or cloned through the
+  github.com-ds alias, is taken to be the owner's without being asked.)
+
+EOF
+exit 1

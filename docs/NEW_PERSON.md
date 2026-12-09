@@ -47,7 +47,9 @@ It asks five questions. Enter keeps the answer shown in brackets.
 | Who may log in to this account over SSH | `none`, `owner`, or the path of a public key of yours | `~/.config/dot_files/ssh-hub.pub` |
 | GitHub user name | Only if you forked the repo; empty skips | This clone's remotes: `origin` is your fork, `upstream` the owner's repo |
 
-Run it before `make all`. Two of the answers matter there:
+Run it before `make all`. `make all` checks: in an account that has not run
+it, and is not recognizably the owner's, it stops before changing anything
+and points here. Two of the answers are the reason:
 
 - **Without it, you commit as the owner.** The tracked `.gitconfig` sets the
   owner's name and email and turns on signing with the owner's key, so your

@@ -46,7 +46,7 @@ OWNER_URL="https://github.com/owner/dot_files.git"
 new_account() {
     local home="$1"
     mkdir -p "$home/dot_files/bin" "$home/.ssh" "$home/work"
-    cp "$REPO/bin/setup-identity" "$home/dot_files/bin/"
+    cp "$REPO/bin/setup-identity" "$REPO/bin/check-identity" "$home/dot_files/bin/"
     cp "$REPO/.gitconfig" "$home/dot_files/.gitconfig"
     git -C "$home/dot_files" init -q
     git -C "$home/dot_files" remote add origin "$OWNER_URL"
@@ -215,6 +215,49 @@ DRIVER
     printf '%s\n' "$OUT" | tr -d '\r' | sed -n '1,22p' | sed 's/^/       | /'
 else
     skip "the question flow (no python3 here)"
+fi
+
+# 9. The stop in front of make all (bin/check-identity).  An account that has
+# not run setup-identity and is not the owner's is refused; each sign of the
+# owner, and a run of setup-identity, lets it through.
+guard() { as "$1" env ${2:+"$2"} sh "$1/dot_files/bin/check-identity"; }
+H4="$BASE/drew"; new_account "$H4"
+OUT="$(guard "$H4" 2>&1)"; RC=$?
+assert "a new account that has said nothing is stopped"   test $RC -eq 1
+assert "… and sent to setup-identity"                     has "$H4/dot_files/bin/setup-identity" "$OUT"
+assert "… with the reason"                                has "committing under the owner's name" "$OUT"
+assert "… and the owner's way through"                    has "make all DOTFILES_OWNER=1" "$OUT"
+refute "… having written nothing"                         test -e "$H4/.config"
+OUT="$(guard "$H4" DOTFILES_OWNER=1 2>&1)"; RC=$?
+assert "DOTFILES_OWNER lets the owner through"            test $RC -eq 0
+mkdir -p "$H4/dot_files/espanso/private" && : > "$H4/dot_files/espanso/private/.git"
+OUT="$(guard "$H4" 2>&1)"; RC=$?
+assert "a checked-out private submodule marks the owner"  test $RC -eq 0
+assert "… and it says which"                              has "private submodule espanso/private" "$OUT"
+command rm -f -- "$H4/dot_files/espanso/private/.git"
+mkdir -p "$H4/dot_files/claude"
+guard "$H4" >/dev/null 2>&1; RC=$?
+assert "an empty submodule directory does not"            test $RC -eq 1
+git -C "$H4/dot_files" remote set-url origin "git@github.com-ds:owner/dot_files.git"
+guard "$H4" >/dev/null 2>&1; RC=$?
+assert "a clone through the github.com-ds alias marks the owner" test $RC -eq 0
+git -C "$H4/dot_files" remote set-url origin "git@github.com:someone/dot_files.git"
+guard "$H4" >/dev/null 2>&1; RC=$?
+assert "a plain github.com ssh clone does not"            test $RC -eq 1
+identity "$H4" --yes --name "Drew Poe" --email drew@example.org >/dev/null 2>&1
+OUT="$(guard "$H4" 2>&1)"; RC=$?
+assert "after setup-identity the account is let through"  test $RC -eq 0
+assert "… named as that person"                           has "Drew Poe <drew@example.org>" "$OUT"
+# The wiring: setup-native-links runs the guard before its first link.
+if command -v make >/dev/null 2>&1; then
+    PLAN="$(make -C "$REPO" -n setup-native-links FORCE_NATIVE=1 2>/dev/null)"
+    GUARD_AT="$(grep -n 'bin/check-identity' <<<"$PLAN" | head -n 1 | cut -d: -f1)"
+    LINK_AT="$(grep -n 'bin/link-dotfile' <<<"$PLAN" | head -n 1 | cut -d: -f1)"
+    assert "setup-native-links runs the guard"            test -n "$GUARD_AT"
+    assert "… before it links anything"                   test "${GUARD_AT:-999999}" -lt "${LINK_AT:-0}"
+    refute "… and make apply does not run it"             grep -q 'bin/check-identity' <<<"$(make -C "$REPO" -n apply 2>/dev/null)"
+else
+    skip "the Makefile wiring (no make on PATH)"
 fi
 
 printf 'setup-identity-smoke: %d/%d passed, %d skipped\n' "$((N - FAILS))" "$N" "$SKIPS"
