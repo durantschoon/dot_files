@@ -34,12 +34,9 @@ main() {
     fi
 
     if [[ "$(uname -s)" == Darwin ]]; then
-        if command -v brew >/dev/null 2>&1; then
-            log "installing Ghostty with Homebrew cask"
-            brew install --cask ghostty
-        else
-            die "Homebrew is required to install Ghostty on macOS (https://brew.sh)"
-        fi
+        log "installing Ghostty with Homebrew cask"
+        # Installs for Homebrew's owner; records it for any other account.
+        "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/brew-ensure" --cask ghostty
     elif [[ "$(uname -s)" == Linux ]]; then
         if command -v apt-get >/dev/null 2>&1; then
             log "attempting to install Ghostty via apt"

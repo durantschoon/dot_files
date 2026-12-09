@@ -60,10 +60,36 @@ class Bootstrap(unittest.TestCase):
 
     def test_macos_uses_remote_login(self):
         with patch.object(server, 'platform', return_value='mac'), \
+             patch.object(server, 'mac_administrator', return_value=True), \
              patch.object(server, 'login_account'), patch.object(server, 'authorize_hub'), \
              patch.object(server, 'run') as run, patch.object(server, 'check'):
             server.setup()
         run.assert_called_once_with('/usr/sbin/systemsetup', '-setremotelogin', 'on', root=True)
+
+    def test_macos_standard_account_gets_its_key_and_no_sudo(self):
+        # A second, non-administrator account on the Mac: the key is still
+        # authorized, and neither the switch nor the check (both sudo) runs.
+        with patch.object(server, 'platform', return_value='mac'), \
+             patch.object(server, 'mac_administrator', return_value=False), \
+             patch.object(server, 'login_account'), patch.object(server, 'authorize_hub') as authorize, \
+             patch.object(server, 'run') as run, patch.object(server, 'check') as check, \
+             patch('builtins.print') as printed:
+            server.setup()
+        authorize.assert_called_once()
+        run.assert_not_called()
+        check.assert_not_called()
+        self.assertIn('not', ' '.join(str(call.args[0]) for call in printed.call_args_list))
+        self.assertIn('administrator', ' '.join(str(call.args[0]) for call in printed.call_args_list))
+
+    def test_mac_administrator_reads_the_admin_group(self):
+        admin = type('Group', (), {'gr_gid': 80})()
+        with patch.object(server.os, 'geteuid', return_value=501), \
+             patch.object(server.os, 'getgid', return_value=20), \
+             patch.object(server.grp, 'getgrnam', return_value=admin):
+            with patch.object(server.os, 'getgroups', return_value=[20, 80]):
+                self.assertTrue(server.mac_administrator())
+            with patch.object(server.os, 'getgroups', return_value=[20]):
+                self.assertFalse(server.mac_administrator())
 
     def test_authorized_keys_preserved_and_not_duplicated(self):
         with tempfile.TemporaryDirectory() as directory:

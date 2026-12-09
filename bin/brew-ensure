@@ -1,0 +1,160 @@
+#!/bin/sh
+# brew-ensure -- install Homebrew packages only where this account can.
+#
+# Homebrew belongs to one account: the one that installed it owns its Cellar,
+# and `brew install' from any other account is refused.  A second account on
+# the same Mac (a sandbox user, a family member) can still RUN everything that
+# is installed, so `make all' there must not stop at the first `brew install':
+# it has to use what exists and say what is missing.  That is this script.
+#
+#   brew-ensure [--cask] NAME...   Each NAME already installed: nothing.
+#                                  Missing, and this account owns Homebrew:
+#                                  `brew install' them.  Missing, and it does
+#                                  not: record them, say so, and exit 0 so the
+#                                  caller carries on.
+#   brew-ensure --mine             Exit 0 when this account owns Homebrew,
+#                                  1 when another account does, 2 with no brew.
+#   brew-ensure --summary          Print what is still recorded as missing and
+#                                  the one command for the owner.  Silent when
+#                                  nothing is.
+#
+# "Installed" is read from the prefix (opt/NAME for a formula, Caskroom/NAME
+# for a cask), not asked of `brew list', which takes about a second a name.
+# So an installed package is skipped outright: unlike a bare `brew install',
+# this never upgrades one on the side.
+#
+# The record is ${XDG_STATE_HOME:-~/.local/state}/dot_files/brew-missing, one
+# `formula NAME' or `cask NAME' a line.  Every run corrects it for the names
+# it was given: found installed, a name is dropped; found missing, added.
+#
+# Which brew: $BREW_ENSURE_BREW when set (the tests; or to pin one), else
+# /opt/homebrew/bin/brew, else brew on PATH, else /usr/local/bin/brew.  The
+# Apple Silicon prefix goes before PATH because a Mac can hold both Homebrews,
+# and a fresh account's PATH has /usr/local/bin, the Intel one, and nothing of
+# /opt/homebrew (the Makefile prefers Apple Silicon the same way).
+#
+# Exit: 0 as above; 1 when `brew install' failed; 2 usage, or no brew at all.
+# Tests: tests/brew/ensure-smoke.sh (make check-brew-ensure-tests).
+
+set -eu
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'brew-ensure: %s\n' "$*" >&2; exit 2; }
+
+# find_brew: print the brew to use, or fail.
+find_brew() {
+    if [ -n "${BREW_ENSURE_BREW-}" ]; then
+        [ -x "$BREW_ENSURE_BREW" ] && { say "$BREW_ENSURE_BREW"; return 0; }
+        return 1
+    fi
+    [ -x /opt/homebrew/bin/brew ] && { say /opt/homebrew/bin/brew; return 0; }
+    if command -v brew >/dev/null 2>&1; then
+        command -v brew
+        return 0
+    fi
+    [ -x /usr/local/bin/brew ] && { say /usr/local/bin/brew; return 0; }
+    return 1
+}
+
+# owner_uid DIR / owner_name DIR: who owns DIR.  Read from ls, because stat's
+# flags differ between macOS and GNU.
+owner_uid()  { ls -ldn "$1" | awk '{print $3}'; }
+owner_name() { ls -ld  "$1" | awk '{print $3}'; }
+
+# owned_dir PREFIX: the directory whose owner is "the account that owns
+# Homebrew": the Cellar, or the prefix itself before anything is installed.
+owned_dir() {
+    if [ -d "$1/Cellar" ]; then say "$1/Cellar"; else say "$1"; fi
+}
+
+record_file() {
+    say "${XDG_STATE_HOME:-$HOME/.local/state}/dot_files/brew-missing"
+}
+
+# record_drop KIND NAME / record_add KIND NAME: correct the record for one name.
+record_drop() {
+    file=$(record_file)
+    [ -f "$file" ] || return 0
+    grep -vxF -- "$1 $2" "$file" > "$file.tmp" || true
+    mv -- "$file.tmp" "$file"
+    [ -s "$file" ] || rm -f -- "$file"
+}
+record_add() {
+    file=$(record_file)
+    mkdir -p -- "$(dirname -- "$file")"
+    grep -qxF -- "$1 $2" "$file" 2>/dev/null || say "$1 $2" >> "$file"
+}
+
+# recorded KIND: the names recorded as missing, on one line.
+recorded() {
+    file=$(record_file)
+    [ -f "$file" ] || return 0
+    awk -v kind="$1" '$1 == kind { printf "%s%s", sep, $2; sep = " " }' "$file"
+}
+
+summary() {
+    formulae=$(recorded formula)
+    casks=$(recorded cask)
+    [ -n "$formulae$casks" ] || return 0
+    owner="its owner"
+    if brew=$(find_brew) && prefix=$("$brew" --prefix 2>/dev/null) && [ -n "$prefix" ]; then
+        owner=$(owner_name "$(owned_dir "$prefix")")
+    fi
+    say ""
+    say "==> Homebrew packages this account could not install"
+    say "    Homebrew on this machine belongs to $owner, and only that account can"
+    say "    install into it.  Still missing:$( [ -n "$formulae" ] && printf ' %s' "$formulae")$( [ -n "$casks" ] && printf ' %s (cask)' "$casks")"
+    say "    From $owner's account, run:"
+    [ -n "$formulae" ] && say "      brew install $formulae"
+    [ -n "$casks" ] && say "      brew install --cask $casks"
+    say "    then run make again here."
+    return 0
+}
+
+kind=formula
+case ${1-} in
+    --summary) [ $# -eq 1 ] || die "--summary takes no names"; summary; exit 0 ;;
+    --mine)
+        [ $# -eq 1 ] || die "--mine takes no names"
+        brew=$(find_brew) || exit 2
+        prefix=$("$brew" --prefix 2>/dev/null) || exit 2
+        [ "$(owner_uid "$(owned_dir "$prefix")")" = "$(id -u)" ] && exit 0
+        exit 1 ;;
+    --cask) kind=cask; shift ;;
+    -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -*) die "unknown option $1 (see --help)" ;;
+esac
+[ $# -gt 0 ] || die "name at least one package (see --help)"
+
+brew=$(find_brew) || die "no brew in /opt/homebrew/bin, on PATH or in /usr/local/bin; install Homebrew first (https://brew.sh)"
+prefix=$("$brew" --prefix 2>/dev/null) || die "$brew --prefix failed"
+[ -n "$prefix" ] || die "$brew --prefix printed nothing"
+
+missing=""
+for name in "$@"; do
+    # A tap-qualified name (user/tap/formula) is installed under its last part.
+    base=${name##*/}
+    if [ "$kind" = cask ]; then where="$prefix/Caskroom/$base"; else where="$prefix/opt/$base"; fi
+    if [ -e "$where" ]; then
+        record_drop "$kind" "$base"
+    else
+        missing="$missing $name"
+    fi
+done
+[ -n "$missing" ] || exit 0
+
+if [ "$(owner_uid "$(owned_dir "$prefix")")" = "$(id -u)" ]; then
+    # $missing is a list of words on purpose.
+    # shellcheck disable=SC2086
+    if [ "$kind" = cask ]; then "$brew" install --cask $missing; else "$brew" install $missing; fi || {
+        printf 'brew-ensure: brew install failed for:%s\n' "$missing" >&2
+        exit 1
+    }
+    for name in $missing; do record_drop "$kind" "${name##*/}"; done
+    exit 0
+fi
+
+for name in $missing; do record_add "$kind" "${name##*/}"; done
+say "==> not installed, and this account cannot install it:$missing$( [ "$kind" = cask ] && printf ' (cask)')"
+say "    (Homebrew here belongs to $(owner_name "$(owned_dir "$prefix")"); make ends with the command for that account)"
+exit 0

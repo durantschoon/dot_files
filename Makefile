@@ -59,6 +59,23 @@ else
     endif
 endif
 
+# Homebrew on PATH, for every recipe.  A fresh macOS account has none of it:
+# .mac.zshenv adds /opt/homebrew/bin, but that file is linked BY setup-native-links,
+# so the first `make all' in a new account ran without brew -- or, on a Mac
+# that also has the Intel Homebrew, with /usr/local/bin/brew, the wrong one.
+# Apple Silicon first, as COLIMA_BIN below.  HOMEBREW_BIN_CANDIDATES is a
+# variable so the smoke test can point it at a fake.
+HOMEBREW_BIN_CANDIDATES ?= /opt/homebrew/bin/brew /usr/local/bin/brew
+HOMEBREW_BIN :=
+ifeq ($(os),$(OS_MAC))
+HOMEBREW_BIN := $(patsubst %/brew,%,$(firstword $(wildcard $(HOMEBREW_BIN_CANDIDATES))))
+ifneq (,$(HOMEBREW_BIN))
+ifeq (,$(findstring :$(HOMEBREW_BIN):,:$(PATH):))
+export PATH := $(HOMEBREW_BIN):$(PATH)
+endif
+endif
+endif
+
 # families of OS'es will run the same commands
 # this value will be blank if the detected OS isn't in the list
 unix_family := $(filter $(os),$(OS_LINUX) $(OS_MAC))
@@ -123,7 +140,7 @@ PACKAGE_MANAGER := unknown
 # matching branch wins. On a Linux box with linuxbrew alongside apt/yum/etc,
 # the native manager below should win; on macOS nothing below matches, so brew
 # survives. Without this, macOS reported "unknown" in `make help`.
-ifneq ($(shell which brew 2>/dev/null),)
+ifneq ($(HOMEBREW_BIN)$(shell which brew 2>/dev/null),)
 	PACKAGE_MANAGER := brew
 endif
 ifneq ($(shell which guix 2>/dev/null),)
@@ -270,6 +287,8 @@ help-text:
 	@echo "  make install-glow   - Install glow Markdown reader on non-Guix hosts (idempotent; Homebrew/pkg/~/.local/bin)"
 	@echo "  make install-ghostty - Install Ghostty terminal emulator (Homebrew cask on macOS)"
 	@echo "  make install-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
+	@echo "  make brew-summary   - macOS, in an account that does not own Homebrew: what is still missing, and the command for its owner"
+	@echo "  make check-brew-ensure-tests - Run the bin/brew-ensure smoke test (fake brew; installs nothing)"
 	@echo ""
 	@echo "Guix System and Home:"
 	@echo "  make apply         - Apply Guix Home configuration (default; bare make runs this;"
@@ -462,6 +481,18 @@ all: setup-native
 
 setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok install-herdr install-julia install-bazel install-glow install-radicle setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory check-cloud-dirs
+	@$(MAKE) --no-print-directory brew-summary
+
+# Homebrew belongs to the account that installed it; any other account on the
+# same Mac can run what is installed but cannot install.  bin/brew-ensure
+# installs what is missing when this account owns Homebrew, and otherwise
+# records it and carries on; this prints the record, with the one command for
+# the owner.  Silent when nothing is missing.
+.PHONY: brew-summary check-brew-ensure-tests
+brew-summary:
+	@$(CURDIR)/bin/brew-ensure --summary
+check-brew-ensure-tests:
+	bash tests/brew/ensure-smoke.sh
 
 .PHONY: install-shellcheck check-shellcheck
 install-shellcheck:
@@ -470,7 +501,7 @@ install-shellcheck:
 	elif [ "$(flavor)" = "$(FLAVOR_TERMUX)" ]; then \
 	  pkg install -y shellcheck; \
 	elif [ "$(os)" = "$(OS_MAC)" ]; then \
-	  brew install shellcheck; \
+	  $(CURDIR)/bin/brew-ensure shellcheck; \
 	elif [ "$(PACKAGE_MANAGER)" = "apt" ]; then \
 	  sudo apt-get install -y shellcheck; \
 	else \
@@ -662,7 +693,7 @@ endif
 install-yazi:
 ifeq ($(os),$(OS_MAC))
 	# Install Yazi and its media-handling stack
-	brew install yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick
+	$(CURDIR)/bin/brew-ensure yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick
 else
 	@echo "install-yazi: currently only supported via Homebrew on macOS"
 endif
@@ -809,35 +840,38 @@ endif
 endif
 # Nerd Font install, macOS only -- Linux gets it from Guix Home.
 ifeq ("$(os)","$(OS_MAC)")
-	@brew list --cask $(NERD_FONT_CASK) > /dev/null 2>&1 \
-		&& echo "Found $(NERD_FONT), not installing" \
-		|| brew install --cask $(NERD_FONT_CASK)
+	@# Every Homebrew step here goes through bin/brew-ensure: it skips what is
+	@# installed, installs the rest when this account owns Homebrew, and in any
+	@# other account (a second user on the same Mac) records what is missing
+	@# and carries on, so the links below are still made.  `make brew-summary'
+	@# (the end of setup-native) prints the record.
+	@$(CURDIR)/bin/brew-ensure --cask $(NERD_FONT_CASK)
 	@# Ghostty terminal emulator (macOS cask)
-	@brew list --cask ghostty > /dev/null 2>&1 || [ -d /Applications/Ghostty.app ] \
-		&& echo "Found Ghostty, not installing" \
-		|| brew install --cask ghostty
+	@[ -d /Applications/Ghostty.app ] || $(CURDIR)/bin/brew-ensure --cask ghostty
 	@# myrepos: `mr status/update/push' across every repo in ~/.mrconfig.
 	@# Homebrew names the formula after the command.  Linux gets it from
 	@# home/common.scm (guix) or the apt line above.
-	@command -v mr > /dev/null 2>&1 || brew install mr
+	@command -v mr > /dev/null 2>&1 || $(CURDIR)/bin/brew-ensure mr
 	@# starship prompt: without it .zshrc.starship falls back to a plain
 	@# prompt and nags on every shell.  Linux gets it from Guix Home (or the
 	@# curl installer above); macOS only from here.
-	@command -v starship > /dev/null 2>&1 || brew install starship
-	@# herdr: AI agent multiplexer. Linux gets it from install-herdr (into ~/.local/bin).
-	@command -v herdr > /dev/null 2>&1 || brew install herdr
+	@command -v starship > /dev/null 2>&1 || bash bin/install-starship.sh
+	@# herdr: AI agent multiplexer.  The script takes Homebrew when this account
+	@# owns it and the official installer into ~/.local/bin otherwise.
+	@bash bin/install-herdr.sh
 	@# julia (via juliaup): Homebrew formula + default release channel.
 	@command -v julia > /dev/null 2>&1 || bash bin/install-julia.sh
 	@# Install Yazi and its media-handling stack
-	@brew install yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick
+	@$(CURDIR)/bin/brew-ensure yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick
 	@# Core CLI parity with Linux/Guix (%base-packages)
-	@brew install tmux autojump direnv moreutils eza
+	@$(CURDIR)/bin/brew-ensure tmux autojump direnv moreutils eza
 	@# zsh completions: compinit refuses a group-writable dir in fpath or any
 	@# of its parents ("insecure directories, run compaudit") and stops to ask
 	@# on every new shell.  /opt/homebrew/share, the parent of Homebrew's
 	@# zsh-completions dir, ends up g+w whenever brew ran under a 002 umask.
-	@# This is Homebrew's documented fix; a no-op when already clean.
-	@chmod -R go-w "$$(brew --prefix)/share"
+	@# This is Homebrew's documented fix; a no-op when already clean.  Only
+	@# the account that owns Homebrew can do it, so any other account skips it.
+	@if $(CURDIR)/bin/brew-ensure --mine; then chmod -R go-w "$$(brew --prefix)/share"; fi
 	@# gpg-agent.conf is RENDERED from gnupg/gpg-agent.mac.conf, not linked, so
 	@# a template change reaches this Mac only when install-gnupg runs. Nothing
 	@# ran it from 2026-09-28 to 2026-11-30, and the SSH key kept a 1 h cache
@@ -1343,9 +1377,9 @@ install-gnupg:
 ifeq ($(os),$(OS_MAC))
 	@prefix=$$(brew --prefix 2>/dev/null); \
 	if [ -z "$$prefix" ]; then echo "    ERROR: brew not found; install Homebrew first"; exit 1; fi; \
-	command -v gpg >/dev/null 2>&1 || brew install gnupg; \
-	[ -x "$$prefix/bin/pinentry-mac" ] || brew install pinentry-mac; \
-	[ -x "$$prefix/bin/pinentry-curses" ] || brew install pinentry; \
+	command -v gpg >/dev/null 2>&1 || $(CURDIR)/bin/brew-ensure gnupg; \
+	[ -x "$$prefix/bin/pinentry-mac" ] || $(CURDIR)/bin/brew-ensure pinentry-mac; \
+	[ -x "$$prefix/bin/pinentry-curses" ] || $(CURDIR)/bin/brew-ensure pinentry; \
 	dst="$$HOME/.gnupg/gpg-agent.conf"; \
 	rendered=$$(sed "s|@DOTFILES@|$(CURDIR)|g" "$(CURDIR)/gnupg/gpg-agent.mac.conf"); \
 	if [ -e "$$dst" ] && [ "$$(cat "$$dst")" = "$$rendered" ]; then \

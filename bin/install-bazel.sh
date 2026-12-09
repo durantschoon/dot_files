@@ -30,6 +30,7 @@ set -euo pipefail
 BAZELISK_VERSION="v1.30.0"
 RELEASE_URL="https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK_VERSION"
 BIN_DIR="$HOME/.local/bin"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -50,9 +51,9 @@ fi
 
 case "$(uname -s)" in
     Darwin)
-        command -v brew >/dev/null 2>&1 || die "Homebrew not found; install it, then re-run"
         log "installing bazelisk (provides bazel) with Homebrew"
-        brew install bazelisk
+        # Installs for Homebrew's owner; records it for any other account.
+        "$HERE/brew-ensure" bazelisk
         exit 0
         ;;
     Linux) ;;

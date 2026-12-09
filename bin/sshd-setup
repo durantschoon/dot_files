@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install/start or check the host's SSH server (not the client-side SSH agent)."""
 import argparse
+import grp
 import json
 import os
 from pathlib import Path
@@ -38,6 +39,17 @@ def platform():
     if 'microsoft' not in kernel and (Path('/.dockerenv').exists() or Path('/run/.containerenv').exists()):
         return 'container'
     return 'linux'
+
+
+def mac_administrator():
+    """True when this account may use sudo on macOS: root, or in the admin group."""
+    if os.geteuid() == 0:
+        return True
+    try:
+        admin = grp.getgrnam('admin').gr_gid
+    except KeyError:
+        return False
+    return admin in os.getgroups() or admin == os.getgid()
 
 
 def login_account():
@@ -168,6 +180,15 @@ def setup():
         run('tailscale', 'set', '--ssh', root=True)
     elif kind == 'mac':
         authorize_hub(login_account())
+        if not mac_administrator():
+            # Remote Login is one switch for the whole Mac, and reading or
+            # setting it goes through sudo, which a standard account (a
+            # second, sandbox user) does not have.  Its key is in place; the
+            # switch is an administrator's to turn.
+            print('    skipped: Remote Login is a setting of the whole Mac and this account is not')
+            print('    an administrator. From an administrator account: make setup-sshd-for-ingress')
+            print('    (System Settings > General > Sharing > Remote Login also lists who may log in).')
+            return
         run('/usr/sbin/systemsetup', '-setremotelogin', 'on', root=True)
     elif kind == 'linux':
         if not Path('/run/systemd/system').is_dir():

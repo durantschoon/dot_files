@@ -36,6 +36,7 @@ set -euo pipefail
 
 INSTALLER_URL="https://install.julialang.org"
 LOCAL_BIN_DIR="$HOME/.local/bin"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JULIAUP_BIN_DIR="$HOME/.juliaup/bin"
 
 log() { printf '==> %s\n' "$*" >&2; }
@@ -108,9 +109,10 @@ main() {
         return 0
     fi
 
-    if [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null 2>&1; then
+    # Homebrew only when this account owns it; otherwise the official installer.
+    if [[ "$(uname -s)" == Darwin ]] && "$HERE/brew-ensure" --mine; then
         log "installing juliaup with Homebrew"
-        brew list juliaup >/dev/null 2>&1 || brew install juliaup
+        "$HERE/brew-ensure" juliaup
         ensure_default_channel
     else
         command -v curl >/dev/null 2>&1 || die "curl is required (guix/brew/apt/yum/pacman install curl)"
