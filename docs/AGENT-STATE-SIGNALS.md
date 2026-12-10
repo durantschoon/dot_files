@@ -415,3 +415,80 @@ should still appear. Read, not run:
 | `rex` | `SessionStart` | `rex __internal session-start --agent claude --feature-session-naming=false`, errors ignored | the session appears in Rex's session list; unverified, `rex` was not run |
 | Herdr (`~/.claude/hooks/herdr-agent-state.sh session`) | `SessionStart` (matcher `startup`, `resume`, `clear`, `compact`, `fork`) | exits unless `HERDR_ENV=1`, `HERDR_SOCKET_PATH` and `HERDR_PANE_ID` are set (lines 20-22) and the event is `SessionStart` without `agent_id` (lines 53-58); then sends `pane.report_agent_session` with the session id to Herdr's socket (lines 68-97) | `herdr agent list` shows the agent session id on that pane; only in a Herdr pane, so its absence elsewhere is expected |
 | an inline-hook tool | `PermissionRequest`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `SessionStart`, `SessionEnd`, `Stop`, `StopFailure`, `SubagentStart`, `SubagentStop`, `UserPromptSubmit`, `TeammateIdle`, `PostCompact` | an inline `if ...` command (about 3 KB) that runs a script from the tool's own directory in the home directory, or drains stdin and prints `{}`; the script posts the payload to the tool's app on a localhost port when its pane variables are set, or appends a line to its spool file | the event reaches that tool's app (or its spool file); only in that tool's own terminal panes, so its absence elsewhere is expected |
+
+## Reader (stage 45, 2026-12-10)
+
+`bin/agent-state-probe` now folds the state record into its verdict. It only
+reads: it never writes, removes or repairs a record (the reader smoke test
+checksums its scratch state directory around every run).
+
+**Where.** `--state-dir DIR`, else `$AGENT_STATE_DIR`, else
+`${XDG_STATE_HOME:-$HOME/.local/state}/agent-tasks/state`. Under
+`AGENT_STATE_PROBE_HARNESS` with neither of the first two, **no records are
+read**, so a test that passes no state directory never sees the real one. Each
+record is opened with `O_NOFOLLOW`: a record that is a symlink is "unreadable".
+
+**Which file.** `<key>.json`, the key built as the writer builds it:
+`@session-id`, else `@job-id`, else the session name; any character outside
+`A-Za-z0-9._@+-` becomes `_`, a leading `.` becomes `_`. Both options come from
+the one `list-sessions -F` call. For a non-ASCII key the reader tries the
+per-character form, then the per-byte form (`tr -c` in a UTF-8 or the C
+locale); the test table is ASCII.
+
+**Valid.** A JSON object of at most 4096 bytes with `v` 1, `state` one of
+`idle`, `working`, `blocked`, `ended`, a numeric `since`, a string `engine`, and
+a `pid` key that is a positive integer or null. Anything else is ignored and
+shown as `unreadable`; nothing is guessed.
+
+**The agent process** is the record's `pid` when that is a live process of the
+record's engine, else the first process of the engine found breadth-first in
+the session's pane trees. A process is of engine E when the basename of its
+`comm` (or of `comm`'s first word), or of the first or second word of its `args`
+(a second `ps -A -o pid=,args=` call), is one of E's names: the writer's rule,
+plus `claude.exe` from the probe's old table.
+
+**What a record contributes** (`age = now - since`, a future `since` counts
+as 0; `STUCK_AFTER_SECONDS = 180`, `--stuck-after N`):
+
+| Record | `record` field | Contribution |
+|---|---|---|
+| none | `none` | nothing |
+| invalid, symlink, over 4 KB | `unreadable` | nothing; reason "unreadable record" |
+| non-null `pid` not running, or not a process of the record's engine | `stale: process gone` | nothing, and no engine; reason "record from a process that is gone" |
+| `pid` null | as its state | judged by the pane tree, never stale |
+| `ended` | `ended` | not busy; reason "state file: ended" |
+| `idle` | `idle Ns` | nothing: it never overrides a busy signal |
+| `working`, age < stuck-after | `working Ns` | busy: "state file: working N s" |
+| `working`, age >= stuck-after, corroborated | `working Ns` | busy, naming what corroborated it |
+| `working`, age >= stuck-after, nothing corroborates | `stranded working Ns` | nothing; reason "stranded working record: no pane output, no CPU, no tool child" |
+| `blocked`, any age | `blocked Ns` | verdict `blocked` unless another busy signal makes it `working`; never `idle` |
+
+**Corroborated**: pane output newer than `--idle-after` or changed in the
+window; tree CPU at or above `CPU_BUSY_FRACTION`; Herdr `working` or `blocked`;
+or a **tool child**, a descendant of the agent process (of the pane processes
+when no agent process is found) that started later than `since` minus 2 s. A
+start time is the clock read right after the post-window `ps`, minus `etime`
+(`ps -A -o pid=,ppid=,etime=,time=,comm=`, `comm` last). The state writer and
+`ps`, with everything below them, and the probe's own processes are never tool
+children; a helper started before `since` (an MCP server, a language server)
+is not one either.
+
+**Verdicts**, in order of precedence: `working` (any busy signal), `blocked` (a
+`blocked` record and no busy signal), `idle`, and `unknown` only as before (no
+engine, or no pane). **Engine**: the option wins; a session with no option takes
+the record's engine only when the record's `pid` is a live process of it (a
+stranded record still names it; a null `pid` or a stale record does not).
+`bin/claude-launch` sets no option, so for its sessions this is the only way to
+be anything but `unknown`.
+
+Why `blocked` is never idle: after a denial the record stays `blocked` (measured
+2026-12-10, 170 s), and a stranded `blocked` and a pending permission dialog
+look the same to everything the probe may read without capturing the pane.
+`task-hibernate --wait` (stage 46) is to report `blocked` and wait for its
+timeout, not treat it as idle.
+
+Not settled by tests: whether the live interrupt case goes `working` then
+`idle` at 180 s, a long turn with no tool call and a quiet pane (the remaining
+path to a false idle), other engines (no hooks wired), and concurrent hooks.
+A follow-up: a writer-side `seen` timestamp moved by every event would let
+"stuck" mean "no event for 180 s" instead of "`since` is 180 s old".

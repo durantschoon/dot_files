@@ -1,26 +1,34 @@
 #!/usr/bin/env python3
-"""agent-state-probe -- is each agent session working or idle?  Read-only.
+"""agent-state-probe -- is each agent session working, blocked or idle?  Read-only.
 
-    bin/agent-state-probe [--window N] [--idle-after N] [--json] [--anon]
+    bin/agent-state-probe [--window N] [--idle-after N] [--stuck-after N]
+                          [--state-dir DIR] [--json] [--anon]
                           [--anon-map FILE] [--tmux CMD] [--herdr CMD|none]
                           [--include-self] [SESSION ...]
 
 For each tmux session (or each SESSION named) prints one line:
 
     session  engine  tmux last-activity age  whole-tree CPU over the window
-    agent-process CPU  Herdr's state  verdict (working | idle | unknown) + reason
+    agent-process CPU  Herdr's state  the state file's record
+    verdict (working | blocked | idle | unknown) + reason
 
-It is the FALLBACK signal of docs/AGENT-STATE-SIGNALS.md: it needs no hook
-and no cooperation from the agent.  It reads, and only reads:
+The base signals (pane activity, CPU, Herdr) need no hook and no cooperation
+from the agent; the state file written by .agents/hooks/agent-state-write is
+folded in on top of them (docs/AGENT-STATE-SIGNALS.md, "Reader").  It reads,
+and only reads:
 
-    tmux list-sessions -F ...        engine options, attached flag
+    tmux list-sessions -F ...        engine and id options, attached flag
     tmux list-panes -a -F ...        pane pids, window_activity
-    ps -A -o pid=,ppid=,time=,comm=  process tree and CPU time
+    ps -A -o pid=,ppid=,etime=,time=,comm=
+                                     process tree, start and CPU time
+    ps -A -o pid=,args=              argument words (an agent run as a script)
     herdr agent list                 Herdr's agent_status per pane
     herdr pane process-info --pane   which tmux session a Herdr pane attaches
+    STATE_DIR/<key>.json             the session's state record (O_NOFOLLOW)
 
 Never capture-pane, send-keys, attach or pipe-pane; never a pane's content,
 never its working directory or terminal title (they carry private paths).
+Never writes, removes or repairs a state record.
 
 Fields:
   session            the tmux session name (with --anon: <engine>-N)
@@ -38,13 +46,28 @@ Fields:
   herdr              Herdr's agent_status for the Herdr pane attached to this
                      session; "no-match" when no Herdr pane attaches it;
                      "n/a" when Herdr did not answer or --herdr none
-  verdict            working | idle | unknown
+  record             the state record: none, "idle 33s", "working 412s",
+                     "blocked 90s", ended, "stale: process gone",
+                     "stranded working 400s", unreadable
+  verdict            working | blocked | idle | unknown
+                       working  a busy signal (any one is enough)
+                       blocked  no busy signal, and the record says blocked:
+                                needs the human or a new prompt; NEVER idle
+                       idle     no busy signal, no blocked record
+                       unknown  no engine, or no pane
   reason             why
 
 Options:
   --window N       sampling window in seconds (default 10)
   --idle-after N   pane output newer than N seconds counts as working
                    (default IDLE_AFTER_SECONDS below)
+  --stuck-after N  a `working' record older than N seconds is a busy signal
+                   only when something corroborates it (default
+                   STUCK_AFTER_SECONDS below)
+  --state-dir DIR  where the state records are; else $AGENT_STATE_DIR, else
+                   ${XDG_STATE_HOME:-$HOME/.local/state}/agent-tasks/state
+                   (under AGENT_STATE_PROBE_HARNESS with neither of the first
+                   two given, NO records are read)
   --json           one JSON object per line, same fields
   --anon           replace session names by <engine>-N labels; REQUIRED for
                    any output that is published
@@ -59,15 +82,20 @@ Options:
 
 Safety: when AGENT_STATE_PROBE_HARNESS is set (the test harness sets it) the
 probe refuses to run unless BOTH --tmux and --herdr are given, so a test that
-forgets a flag cannot reach the live tmux server or Herdr.
+forgets a flag cannot reach the live tmux server or Herdr; and with no
+--state-dir and no $AGENT_STATE_DIR it reads no state records at all, so a
+test that passes no state directory never sees the real one.
 
 Exit status: 0 ok, 64 usage or refused, 69 tmux did not answer.
 """
 import argparse
 import collections
 import json
+import math
 import os
 import shlex
+import stat
+import string
 import subprocess
 import sys
 import time
@@ -90,40 +118,73 @@ IDLE_AFTER_SECONDS = 120
 # a person mid-turn: stopping it loses the turn just as stopping a busy one does.
 HERDR_BUSY_STATES = ("working", "blocked")
 
-# Process names (basename of ps's comm) of each engine's agent process.
+# A `working' state record older than this many seconds is a busy signal only
+# when something corroborates it (pane output, CPU, a tool child).  Measured
+# on minius, 2026-12-10, one interactive Claude Code 2.1.284 session started
+# through bin/claude-launch: a normal turn goes idle -> working -> idle in 3
+# to 5 s, but an Esc interrupt left the record `working' for the 173 s
+# watched, and denying a permission dialog left it `blocked' for 170 s, both
+# with the prompt back on screen (no Stop, no idle_prompt notification).  The
+# writer moves `since' only on UserPromptSubmit, PermissionRequest and a
+# change of state, so a turn longer than this always has an old `since': the
+# record never REMOVES a busy signal, after this it only stops adding one.
+STUCK_AFTER_SECONDS = 180
+# A process counts as a tool child when it started later than the record's
+# `since' minus this margin (ps's etime has one-second resolution, `since' is
+# floored to the second).
+TOOL_CHILD_MARGIN_S = 2
+# A state record larger than this is not one the writer wrote.
+RECORD_MAX_BYTES = 4096
+RECORD_STATES = ("idle", "working", "blocked", "ended")
+STATE_DIR_ENV = "AGENT_STATE_DIR"
+
+# Process names (basename of ps's comm) of each engine's agent process.  An
+# engine not listed matches its own name.  Matching (is_engine_process) also
+# takes the first or second word of ps's args, as the writer does.
 ENGINE_PROCESS_NAMES = {
     "claude": ("claude", "claude.exe"),
     "codex": ("codex",),
     "agy": ("agy",),
     "grok": ("grok",),
 }
+# Processes that are never a tool child, nor is anything below them: the
+# state writer (and the jq, tmux and ps it runs), and ps itself.
+NOT_TOOL_CHILDREN = ("agent-state-write", "ps")
 
 HARNESS_ENV = "AGENT_STATE_PROBE_HARNESS"
 FIELDS = ("session", "engine", "attached", "activity_age_s", "activity_changed",
           "tree_cpu_s", "agent_cpu_s", "window_s", "procs", "herdr",
-          "verdict", "reason")
+          "record", "verdict", "reason")
 
 
 def verdict(engine, n_panes, tree_cpu_s, window_s, activity_age_s,
             activity_changed, herdr, idle_after_s=IDLE_AFTER_SECONDS,
-            cpu_busy_fraction=CPU_BUSY_FRACTION):
+            cpu_busy_fraction=CPU_BUSY_FRACTION, record=None):
     """Return (verdict, reason).  Pure: no I/O, no clock.
 
     The rule is an OR of the busy signals, because the dangerous error is
     calling a working agent idle (hibernating it loses its turn), while
     calling an idle agent working only makes the wait longer:
 
-      unknown  no engine option (never guessed), or no pane / process tree
+      unknown  no engine (never guessed), or no pane / process tree
       working  Herdr says working or blocked, OR the tree's CPU over the
                window is at or above cpu_busy_fraction of one core, OR the
                pane printed something in the last idle_after_s seconds
-               (a redraw with no CPU therefore counts as working)
+               (a redraw with no CPU therefore counts as working), OR the
+               state record gives a busy signal (record["busy"])
+      blocked  none of those, and the state record says blocked
+               (record["blocked"]): never resolved to idle
       idle     none of those
+
+    RECORD is the state record's contribution from record_signal(): a dict
+    with optional keys "busy", "blocked" and "note" (strings), or None.
     """
+    record = record or {}
+    note = record.get("note")
     if not engine:
-        return "unknown", "no engine option on the session"
+        return "unknown", _join("no engine option on the session", note)
     if n_panes == 0:
-        return "unknown", "no pane"
+        return "unknown", _join("no pane", note)
     busy = []
     if herdr in HERDR_BUSY_STATES:
         busy.append("herdr %s" % herdr)
@@ -132,13 +193,214 @@ def verdict(engine, n_panes, tree_cpu_s, window_s, activity_age_s,
         busy.append("tree cpu %.3f of a core >= %.3f" % (fraction, cpu_busy_fraction))
     if activity_changed or (activity_age_s is not None and activity_age_s < idle_after_s):
         busy.append("pane output %ss ago < %ss" % (activity_age_s, idle_after_s))
+    if record.get("busy"):
+        busy.append(record["busy"])
     if busy:
-        return "working", "; ".join(busy)
+        return "working", _join("; ".join(busy), record.get("blocked"), note)
     quiet = "tree cpu %.3f of a core < %.3f; no pane output for %ss" % (
         fraction, cpu_busy_fraction, activity_age_s)
     if herdr not in ("n/a", "no-match"):
         quiet += "; herdr %s" % herdr
-    return "idle", quiet
+    if record.get("blocked"):
+        return "blocked", _join(record["blocked"], quiet, note)
+    return "idle", _join(quiet, note)
+
+
+def _join(*parts):
+    return "; ".join(p for p in parts if p)
+
+
+def record_signal(status, record, age_s, corroboration, stuck_after_s=STUCK_AFTER_SECONDS):
+    """Return (record field, contribution for verdict()).  Pure.
+
+    STATUS is "none", "unreadable", "stale" (a non-null pid that is not a
+    live process of the record's engine) or "ok"; RECORD the parsed record
+    when "ok"; AGE_S now - since, floored at 0 (a `since' in the future is
+    fresh); CORROBORATION the list of things that say the agent is busy
+    (pane output, CPU, a tool child), used only for an old `working' record.
+    """
+    if status == "none":
+        return "none", {}
+    if status == "unreadable":
+        return "unreadable", {"note": "unreadable record (ignored)"}
+    if status == "stale":
+        return "stale: process gone", {"note": "record from a process that is gone (ignored)"}
+    state, age = record["state"], int(age_s)
+    if state == "ended":
+        return "ended", {"note": "state file: ended"}
+    if state == "idle":
+        # Never overrides a busy signal: a hook can fail.
+        return "idle %ds" % age, {"note": "state file: idle %d s" % age}
+    if state == "blocked":
+        return "blocked %ds" % age, {
+            "blocked": "state file: blocked %d s (needs the human or a new prompt)" % age}
+    # working
+    if age < stuck_after_s:
+        return "working %ds" % age, {"busy": "state file: working %d s" % age}
+    if corroboration:
+        return "working %ds" % age, {
+            "busy": "state file: working %d s, older than %s s but corroborated by %s"
+                    % (age, _num(stuck_after_s), ", ".join(corroboration))}
+    return "stranded working %ds" % age, {
+        "note": "stranded working record: no pane output, no CPU, no tool child"}
+
+
+def _num(value):
+    return int(value) if float(value).is_integer() else value
+
+
+# --------------------------------------------------------------------------
+# State records (written by .agents/hooks/agent-state-write; only read here)
+# --------------------------------------------------------------------------
+
+KEY_SAFE = frozenset(string.ascii_letters + string.digits + "._@+-")
+
+
+def state_key(session_id, old_id, name, per_byte=False):
+    """The record's file key, exactly as the writer builds it: @session-id,
+    else the older id option, else the session name; any character outside
+    [A-Za-z0-9._@+-] becomes `_', and a leading `.' becomes `_'.
+
+    PER_BYTE replaces each byte of a non-ASCII character (what `tr -c' does
+    in the C locale) instead of each character (a UTF-8 locale); the two
+    differ only for non-ASCII keys, and the reader tries both."""
+    key = session_id or old_id or name
+    if per_byte:
+        key = key.encode("utf-8", "surrogateescape").decode("latin-1")
+    key = "".join(c if c in KEY_SAFE else "_" for c in key)
+    if key.startswith("."):
+        key = "_" + key[1:]
+    return key
+
+
+def state_keys(session_id, old_id, name):
+    """The candidate file keys, most likely first, without duplicates."""
+    keys = [state_key(session_id, old_id, name)]
+    other = state_key(session_id, old_id, name, per_byte=True)
+    if other not in keys:
+        keys.append(other)
+    return keys
+
+
+def _is_number(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def valid_record(record):
+    """A JSON object with v 1, a known state, a numeric since, a string
+    engine, and a pid that is a positive integer or null.  Nothing else is
+    accepted, repaired or guessed."""
+    if not isinstance(record, dict):
+        return False
+    pid = record.get("pid", False)
+    return (type(record.get("v")) is int and record["v"] == 1
+            and record.get("state") in RECORD_STATES
+            and _is_number(record.get("since"))
+            and isinstance(record.get("engine"), str) and record["engine"] != ""
+            and (pid is None or (type(pid) is int and pid > 0)))
+
+
+def read_record(path):
+    """(record, status) for the file at PATH: (None, "none") when there is no
+    file, (None, "unreadable") for anything that is not a valid record
+    (including a symlink, never followed, and a file over RECORD_MAX_BYTES),
+    else (record, "ok").  Opens read-only; never writes."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return None, "none"
+    except OSError:  # ELOOP (a symlink), EACCES, ...
+        return None, "unreadable"
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None, "unreadable"
+        chunks, size = [], 0
+        while size <= RECORD_MAX_BYTES:
+            chunk = os.read(fd, RECORD_MAX_BYTES + 1 - size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    except OSError:
+        return None, "unreadable"
+    finally:
+        os.close(fd)
+    if size > RECORD_MAX_BYTES:
+        return None, "unreadable"
+    try:
+        record = json.loads(b"".join(chunks).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None, "unreadable"
+    return (record, "ok") if valid_record(record) else (None, "unreadable")
+
+
+def find_record(state_dir, keys):
+    """The first of KEYS with a file in STATE_DIR: (record, status)."""
+    if state_dir is None:
+        return None, "none"
+    for key in keys:
+        record, status = read_record(os.path.join(state_dir, key + ".json"))
+        if status != "none":
+            return record, status
+    return None, "none"
+
+
+def state_dir_for(cli_dir, environ):
+    """--state-dir, else $AGENT_STATE_DIR, else the writer's directory; None
+    (read no records) under the test harness with neither of the first two."""
+    if cli_dir:
+        return cli_dir
+    if environ.get(STATE_DIR_ENV):
+        return environ[STATE_DIR_ENV]
+    if environ.get(HARNESS_ENV):
+        return None
+    base = environ.get("XDG_STATE_HOME") or os.path.join(
+        environ.get("HOME", os.path.expanduser("~")), ".local", "state")
+    return os.path.join(base, "agent-tasks", "state")
+
+
+def is_engine_process(proc, args, engine):
+    """Is the process PROC (a read_ps() value) with argument string ARGS an
+    agent process of ENGINE?  The writer's rule: the basename of its comm (or
+    of comm's first word, a process title), or of the first or second word of
+    its args (a script run as `sh DIR/claude'), is one of the engine's names."""
+    if not engine:
+        return False
+    names = ENGINE_PROCESS_NAMES.get(engine, (engine,))
+    comm = proc[2]
+    words = (args or "").split()[:2]
+    candidates = [comm, os.path.basename(comm.split()[0]) if comm.split() else ""]
+    candidates += [os.path.basename(w) for w in words]
+    return any(c in names for c in candidates)
+
+
+def tool_children(table, cmdlines, roots, since, clock, exclude=(),
+                  margin_s=TOOL_CHILD_MARGIN_S):
+    """Descendants of ROOTS (not the roots themselves) that started later
+    than SINCE - MARGIN_S, a process's start being CLOCK minus its elapsed
+    time.  The state writer and ps, with everything below them, and the pids
+    in EXCLUDE (the probe's own) are skipped.  Pure."""
+    children = collections.defaultdict(list)
+    for pid, (ppid, _cpu, _name, _elapsed) in table.items():
+        children[ppid].append(pid)
+    found, seen = [], set(roots)
+    queue = [c for r in roots for c in children[r]]
+    while queue:
+        pid = queue.pop(0)
+        if pid in seen or pid not in table:
+            continue
+        seen.add(pid)
+        if pid in exclude:
+            continue
+        words = [os.path.basename(w) for w in (cmdlines.get(pid) or "").split()[:2]]
+        if any(w in NOT_TOOL_CHILDREN for w in [table[pid][2]] + words):
+            continue
+        if clock - table[pid][3] > since - margin_s:
+            found.append(pid)
+        queue.extend(children[pid])
+    return found
 
 
 # --------------------------------------------------------------------------
@@ -154,20 +416,28 @@ def run(argv, timeout=20):
     return result.stdout if result.returncode == 0 else None
 
 
+SESSION_FORMAT = "\t".join((
+    "#{session_name}", "#{@agent-task-engine}", "#{@agent-job-engine}",
+    "#{session_attached}", "#{@session-id}",
+    "#{@job-id}",  # the id option of sessions created before the rename
+))
+
+
 def read_sessions(tmux):
-    """{name: {"engine": str, "attached": int}} from one list-sessions call."""
-    out = run(tmux + ["list-sessions", "-F",
-                      "#{session_name}\t#{@agent-task-engine}\t#{@agent-job-engine}\t#{session_attached}"])
+    """{name: {"engine", "attached", "session_id", "old_id"}} from one
+    list-sessions call (an unset option prints empty)."""
+    out = run(tmux + ["list-sessions", "-F", SESSION_FORMAT])
     if out is None:
         return None
     sessions = {}
     for line in out.splitlines():
         parts = line.split("\t")
-        if len(parts) != 4:
+        if len(parts) != 6:
             continue
-        name, new, old, attached = parts
+        name, new, old, attached, session_id, old_id = parts
         sessions[name] = {"engine": new or old,  # the new option name wins
-                          "attached": int(attached or 0)}
+                          "attached": int(attached or 0),
+                          "session_id": session_id, "old_id": old_id}
     return sessions
 
 
@@ -201,26 +471,47 @@ def parse_cputime(text):
     return days * 86400 + total
 
 
-def read_ps():
-    """{pid: (ppid, cpu_seconds, name)}."""
-    out = run(["ps", "-A", "-o", "pid=,ppid=,time=,comm="])
+def parse_ps(out):
+    """{pid: (ppid, cpu_seconds, name, elapsed_seconds)} from the output of
+    `ps -A -o pid=,ppid=,etime=,time=,comm='.  comm stays the LAST column: it
+    may contain spaces.  Pure."""
     table = {}
     for line in (out or "").splitlines():
-        parts = line.split(None, 3)
-        if len(parts) < 4:
+        parts = line.split(None, 4)
+        if len(parts) < 5:
             continue
         try:
-            table[int(parts[0])] = (int(parts[1]), parse_cputime(parts[2]),
-                                    os.path.basename(parts[3].strip()))
+            table[int(parts[0])] = (int(parts[1]), parse_cputime(parts[3]),
+                                    os.path.basename(parts[4].strip()),
+                                    parse_cputime(parts[2]))
         except ValueError:
             continue
     return table
 
 
+def read_ps():
+    """{pid: (ppid, cpu_seconds, name, elapsed_seconds)}."""
+    return parse_ps(run(["ps", "-A", "-o", "pid=,ppid=,etime=,time=,comm="]))
+
+
+def read_args():
+    """{pid: args string}, from a second ps call (comm, in the first, may
+    contain spaces and must stay that call's last column)."""
+    out = run(["ps", "-A", "-o", "pid=,args="])
+    cmdlines = {}
+    for line in (out or "").splitlines():
+        parts = line.split(None, 1)
+        try:
+            cmdlines[int(parts[0])] = parts[1] if len(parts) > 1 else ""
+        except (ValueError, IndexError):
+            continue
+    return cmdlines
+
+
 def descendants(table, roots):
     """The pids of roots and all their descendants present in table."""
     children = collections.defaultdict(list)
-    for pid, (ppid, _cpu, _name) in table.items():
+    for pid, (ppid, _cpu, _name, _elapsed) in table.items():
         children[ppid].append(pid)
     seen, order, queue = set(), [], list(roots)
     while queue:
@@ -360,6 +651,11 @@ def main(argv=None):
     parser.add_argument("sessions", nargs="*")
     parser.add_argument("--window", type=float, default=10.0)
     parser.add_argument("--idle-after", type=float, default=IDLE_AFTER_SECONDS)
+    parser.add_argument("--stuck-after", type=float, default=STUCK_AFTER_SECONDS,
+                        help="age in seconds after which a working record needs corroboration")
+    parser.add_argument("--state-dir",
+                        help="the state records' directory (default: $%s, else the writer's)"
+                             % STATE_DIR_ENV)
     parser.add_argument("--cpu-busy", type=float, default=CPU_BUSY_FRACTION,
                         help="tree CPU fraction of one core that counts as working")
     parser.add_argument("--json", action="store_true")
@@ -378,6 +674,10 @@ def main(argv=None):
     if args.window < 0:
         print("agent-state-probe: --window must be >= 0", file=sys.stderr)
         return 64
+    if args.stuck_after < 0 or args.idle_after < 0:
+        print("agent-state-probe: --stuck-after and --idle-after must be >= 0", file=sys.stderr)
+        return 64
+    state_dir = state_dir_for(args.state_dir, os.environ)
     if args.anon_map and inside_git_work_tree(args.anon_map):
         print("agent-state-probe: refusing -- --anon-map must be outside any git "
               "work tree (the mapping names private sessions)", file=sys.stderr)
@@ -397,7 +697,11 @@ def main(argv=None):
         time.sleep(args.window)
     panes1 = read_panes(tmux) or {}
     ps1 = read_ps()
-    window_s = time.time() - start
+    # The clock for process start times: right after the ps read they are
+    # measured from, so a real tool child can never look older than `since'.
+    ps_clock = time.time()
+    window_s = ps_clock - start
+    cmdlines = read_args()
     herdr_states = read_herdr(herdr)
     now = int(time.time())
 
@@ -416,7 +720,6 @@ def main(argv=None):
         if not args.include_self and any(pid in own for pid in pane_pids):
             excluded += 1
             continue
-        engine = info["engine"]
         act0 = max([a for _, a in panes0.get(name, [])] or [0])
         act1 = max([a for _, a in panes1.get(name, [])] or [0])
         tree0 = set(descendants(ps0, pane_pids))
@@ -425,22 +728,63 @@ def main(argv=None):
         for pid in tree1:
             before = ps0[pid][1] if pid in tree0 else 0.0
             tree_cpu += max(0.0, ps1[pid][1] - before)
+
+        # The state record, and whether its pid is a live process of its
+        # engine.  A non-null pid that is not: stale, ignored entirely.
+        record, status = find_record(
+            state_dir, state_keys(info["session_id"], info["old_id"], name))
+        record_engine = record["engine"] if record else None
+        record_pid = record["pid"] if record else None
+        pid_alive = (record_pid is not None and record_pid in ps1
+                     and is_engine_process(ps1[record_pid], cmdlines.get(record_pid),
+                                           record_engine))
+        if status == "ok" and record_pid is not None and not pid_alive:
+            status, record = "stale", None
+        # The engine option wins; without one, only a live record pid names it.
+        engine = info["engine"]
+        if not engine and status == "ok" and pid_alive:
+            engine = record_engine
+        # The agent process: the record's pid when live, else the first
+        # process of the engine in the panes' trees (breadth-first).
+        agent_pid = record_pid if (status == "ok" and pid_alive) else None
+        if agent_pid is None:
+            for pid in tree1:
+                if any(is_engine_process(ps1[pid], cmdlines.get(pid), e)
+                       for e in (record_engine, engine) if e):
+                    agent_pid = pid
+                    break
         agent_cpu = None
-        names = ENGINE_PROCESS_NAMES.get(engine, ())
-        for pid in tree1:
-            if ps1[pid][2] in names:
-                before = ps0[pid][1] if pid in ps0 else 0.0
-                agent_cpu = max(0.0, ps1[pid][1] - before)
-                break
+        if agent_pid is not None and agent_pid in ps1:
+            before = ps0[agent_pid][1] if agent_pid in ps0 else 0.0
+            agent_cpu = max(0.0, ps1[agent_pid][1] - before)
+
         if herdr_states is None:
             herdr_state = "n/a"
         else:
             herdr_state = herdr_states.get(name, "no-match")
         age = (now - act1) if act1 else None
         changed = bool(act0 and act1 > act0)
+
+        record_age = 0
+        corroboration = []
+        if status == "ok":
+            record_age = max(0, now - record["since"])  # since in the future: fresh
+            if record["state"] == "working" and record_age >= args.stuck_after:
+                if changed or (age is not None and age < args.idle_after):
+                    corroboration.append("pane output")
+                if window_s > 0 and tree_cpu / window_s >= args.cpu_busy:
+                    corroboration.append("CPU")
+                if herdr_state in HERDR_BUSY_STATES:
+                    corroboration.append("herdr %s" % herdr_state)
+                roots = [agent_pid] if agent_pid is not None else pane_pids
+                if tool_children(ps1, cmdlines, roots, record["since"], ps_clock,
+                                 exclude=own | {os.getpid()}):
+                    corroboration.append("a tool child")
+        record_field, contribution = record_signal(status, record, record_age,
+                                                   corroboration, args.stuck_after)
         result, reason = verdict(engine, len(pane_pids), tree_cpu, window_s,
                                  age, changed, herdr_state, args.idle_after,
-                                 args.cpu_busy)
+                                 args.cpu_busy, contribution)
         shown = label_for(mapping, name, engine) if args.anon else name
         rows.append({
             "session": shown, "engine": engine or "-",
@@ -448,7 +792,8 @@ def main(argv=None):
             "activity_changed": changed, "tree_cpu_s": round(tree_cpu, 2),
             "agent_cpu_s": None if agent_cpu is None else round(agent_cpu, 2),
             "window_s": round(window_s, 2), "procs": len(tree1),
-            "herdr": herdr_state, "verdict": result, "reason": reason,
+            "herdr": herdr_state, "record": record_field,
+            "verdict": result, "reason": reason,
         })
 
     if args.anon and args.anon_map:

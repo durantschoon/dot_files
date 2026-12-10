@@ -436,7 +436,7 @@ help-text:
 	@echo "  make check-tasks-tests - Run the bin/task-tee, .tasks.zsh and .agent-tasks.zsh smoke tests (not part of 'make check': they start containers, tmux servers and a launchd agent)"
 	@echo "                       (tests/tasks/tee-smoke.zsh runs first and needs none of that, so it works on any host)"
 	@echo "                       (check-jobs-tests, its name before 2026-12-06, still works)"
-	@echo "  make check-agent-state-tests - Run the bin/agent-state-probe and state-file smoke tests (fake agents, private tmux, stub herdr and claude; not part of 'make check')"
+	@echo "  make check-agent-state-tests - Run the bin/agent-state-probe, state-file and state-reader smoke tests (fake agents, private tmux, stub herdr and claude; not part of 'make check')"
 	@echo "  make check-claude-launcher - Read-only: does ~/.claude/local/claude exec bin/claude-launch? (0 yes, 1 stock wrapper, 2 missing/other; not part of 'make check')"
 	@echo "  make check-tasks-live-tests - Run the .tasks.zsh container assertions against a REAL engine"
 	@echo "                       (needs a live container engine; skips loudly without one; not part of 'make check')"
@@ -3716,10 +3716,13 @@ check-jobs-tests: check-tasks-tests
 # (bin/agent-state-write in panes of a private server, bin/claude-launch and
 # bin/check-claude-launcher against stubs and fixtures). Like check-tasks-tests,
 # kept out of `check': it starts tmux servers and burns CPU for a few seconds.
+# Then the reader (stage 45): the probe reading state records from a scratch
+# --state-dir, against fake agents and the real writer in private panes.
 .PHONY: check-agent-state-tests
 check-agent-state-tests:
 	@./tests/agent-state/smoke.zsh
 	@./tests/agent-state/state-smoke.zsh
+	@./tests/agent-state/reader-smoke.zsh
 
 # Read-only watcher for "every Claude launch goes through the wrapper": exit 0
 # when ~/.claude/local/claude execs bin/claude-launch, 1 for the stock wrapper

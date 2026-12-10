@@ -87,6 +87,8 @@ tests/agent-state/smoke.zsh:@agent-job-engine  # stage 43: proves the probe read
 .agents/hooks/agent-state-write:@job-id  # stage 44: the session key falls back to the id option of sessions created before the rename
 tests/agent-state/state-smoke.zsh:@job-id  # stage 44: proves the state file is named for the older id option when @session-id is absent
 docs/AGENT-STATE-SIGNALS.md:@job-id  # stage 44: the state-file key's fallback, the id option of sessions created before the rename
+bin/agent-state-probe:@job-id  # stage 45: the reader builds the state-file key as the writer does, falling back to the id option of sessions created before the rename
+tests/agent-state/reader-smoke.zsh:@job-id  # stage 45: proves the reader's state-file key matches the writer's when only the older id option is set
 bin/session-ids:agent-jobs|@job-id|@agent-job-engine  # the registry and tmux options from before the rename, read as fallbacks
 tests/tasks/claude-smoke.zsh:JOB_[A-Z_]+  # old variable names: unset so an agent shell cannot leak them in through the fallbacks; the old engine marker is proved cleared from a tmux server; a dated measurement
 tests/tasks/claude-smoke.zsh:agent-jobs/sessions\.log|agent-jobs before|local\.job\.claudesmoke\.t3\.conf in ~/\.local/share/agent-jobs  # the session log's live-state path (not in the table); the old registry name; a dated measurement

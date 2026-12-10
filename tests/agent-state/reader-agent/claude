@@ -1,0 +1,31 @@
+#!/bin/sh
+# -*- mode: sh; -*-
+#
+# tests/agent-state/reader-agent/claude MODE PIDFILE [FIFO] -- a stand-in
+# agent for tests/agent-state/reader-smoke.zsh.  It is a script NAMED claude,
+# run as `sh DIR/claude', so ps shows comm `sh' and args `sh DIR/claude ...':
+# the probe has to match it by args, as the writer does.  No real agent is
+# ever started by a test.
+#
+# It writes its own pid to PIDFILE, prints a prompt once, then:
+#
+#   quiet   blocks in the shell's `read' (no child process, no CPU, no output)
+#   burn    burns CPU and prints nothing
+#   child   starts `sleep 300' in the background, then blocks in `read'
+#   helper  starts a helper shell that waits on FIFO and, once something is
+#           written there, runs `sleep 300' (a grandchild started later
+#           than the helper itself), then blocks in `read'
+
+mode=${1:-quiet}
+pidfile=${2:-/dev/null}
+fifo=${3:-}
+echo $$ > "$pidfile"
+printf '> '
+case $mode in
+  quiet) ;;
+  burn) while :; do :; done ;;
+  child) sleep 300 & ;;
+  helper) sh -c 'read -r x < "$1"; sleep 300; :' helper "$fifo" & ;;
+  *) echo "reader-agent: unknown mode: $mode" >&2; exit 64 ;;
+esac
+read -r line
