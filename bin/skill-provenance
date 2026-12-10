@@ -7,7 +7,7 @@
 #                    DOTFILES_DIR/.skill-provenance-allow)
 #
 # An entry is fine when it is a symlink resolving into DOTFILES_DIR (or a Guix
-# store link named claude-skill-* / gemini-skill-*).  Anything else prints
+# store link named claude-skill-* / gemini-skill-* / dotfiles-skill-*).  Anything else prints
 # "ORPHAN <path> (<why>)" plus the mv that would set it aside (never run).
 # Exit 1 when there is any orphan.  Never writes, moves or deletes.
 set -u
@@ -31,7 +31,7 @@ check_root() {
         if [ -L "$p" ]; then
             dest=$(readlink "$p")
             case "$dest" in
-                "$dot"/*|/gnu/store/*-claude-skill-*|/gnu/store/*-gemini-skill-*) continue ;;
+                "$dot"/*|/gnu/store/*-claude-skill-*|/gnu/store/*-gemini-skill-*|/gnu/store/*-dotfiles-skill-*) continue ;;
             esac
             if [ ! -e "$p" ]; then why="dangling link -> $dest"; else why="foreign link -> $dest"; fi
         elif [ -d "$p" ]; then why="real dir"
