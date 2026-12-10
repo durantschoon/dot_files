@@ -1,0 +1,178 @@
+#!/bin/sh
+# -*- mode: sh; -*-
+#
+# .agents/hooks/agent-state-write ENGINE EVENT  -- one state file per agent session
+#
+#   (also reachable as bin/agent-state-write, a relative symlink to this file)
+#
+# Called from an agent engine's hooks with the hook payload on stdin.  Maps
+# ENGINE's EVENT to a state and writes, atomically, one JSON record per tmux
+# session to
+#
+#   ${XDG_STATE_HOME:-$HOME/.local/state}/agent-tasks/state/<key>.json
+#
+#   {"v":1,"engine":"claude","state":"idle|working|blocked|ended",
+#    "since":<unix seconds>,"turn":<prompts since the session started>,
+#    "pid":<agent pid or null>,"source":"hook:claude",
+#    "name":"<tmux session name>","host":"<short host name>",
+#    "reason":"failure"}                       (reason only after StopFailure)
+#
+# <key> is the session's immutable id, the tmux option @session-id, else the
+# option from before the 2026-12-06 rename, @job-id, else the session name.
+# docs/AGENT-STATE-SIGNALS.md ("State files") has the event table and why each
+# row is what it is.  Only engine `claude' has a mapping so far; any other
+# engine, and any event not in the table, writes nothing.
+#
+# Contract, because a hook runs inside the agent's own turn:
+#
+#   - stdout is never written.  Claude Code shows a hook's plain stdout to the
+#     model on SessionStart and UserPromptSubmit, and parses it as a decision
+#     on PermissionRequest.  stderr is silent too unless AGENT_STATE_DEBUG=1.
+#   - the exit status is always 0: no TMUX_PANE, no tmux, no jq, an unwritable
+#     directory, missing or invalid input.  A hook that exits 2 on
+#     UserPromptSubmit blocks the user's prompt.
+#   - no TMUX_PANE means no tmux call at all (never `display-message -t ""',
+#     which could reach another server) and no file.
+#   - an empty session name means no file: display-message exits 0 and prints
+#     empty fields for a pane that does not exist.
+#   - a payload carrying agent_id (a subagent's event) changes nothing.
+#
+# POSIX sh plus jq; no Python (its startup here goes through a pyenv shim).
+
+exec 1>/dev/null
+[ "${AGENT_STATE_DEBUG:-}" = 1 ] || exec 2>/dev/null
+trap 'exit 0' EXIT
+
+say() { [ "${AGENT_STATE_DEBUG:-}" = 1 ] && printf 'agent-state-write: %s\n' "$*" >&2; return 0; }
+
+# quit: drain the payload (so the agent never writes into a closed pipe), exit 0.
+quit() {
+  [ -n "${1:-}" ] && say "$1"
+  [ -t 0 ] || cat >/dev/null 2>&1
+  exit 0
+}
+
+engine=${1:-}
+event=${2:-}
+[ -n "$engine" ] && [ -n "$event" ] || quit "usage: agent-state-write ENGINE EVENT"
+
+# Events the table knows; anything else is "no change", decided before any
+# process is started.
+case $engine:$event in
+  claude:SessionStart|claude:UserPromptSubmit|claude:PreToolUse|claude:PermissionRequest) ;;
+  claude:PostToolUse|claude:PostToolUseFailure|claude:Notification) ;;
+  claude:Stop|claude:StopFailure|claude:SessionEnd) ;;
+  *) quit "no mapping for $engine $event" ;;
+esac
+
+[ -n "${TMUX_PANE:-}" ] || quit "no TMUX_PANE: not in tmux, nothing written"
+command -v jq >/dev/null 2>&1 || quit "jq not found"
+command -v tmux >/dev/null 2>&1 || quit "tmux not found"
+
+# ---------------------------------------------------------------------------
+# The session key.  The new option name first, the old one (@job-id, from
+# before the 2026-12-06 rename) as the fallback, then the session name.  The
+# exit status of display-message is not trusted: for a pane that does not
+# exist it exits 0 and prints empty fields.
+# ---------------------------------------------------------------------------
+fields=$(tmux display-message -p -t "$TMUX_PANE" '#{@session-id}|#{@job-id}|#{session_name}' 2>/dev/null)
+sid=${fields%%|*}
+rest=${fields#*|}
+oldid=${rest%%|*}
+name=${rest#*|}
+[ "$rest" = "$fields" ] && name=     # no separator at all: nothing usable
+[ -n "$name" ] || quit "no session name for pane $TMUX_PANE: nothing written"
+key=$sid
+[ -n "$key" ] || key=$oldid
+[ -n "$key" ] || key=$name
+# A file name: anything outside [A-Za-z0-9._@+-] becomes `_', and a leading
+# `.' too (dot files in the directory are this script's temporary files).
+case $key in *[!A-Za-z0-9._@+-]*) key=$(printf '%s' "$key" | tr -c 'A-Za-z0-9._@+-' '_') ;; esac
+case $key in .*) key=_${key#.} ;; esac
+
+# ---------------------------------------------------------------------------
+# pid: the nearest ancestor whose comm basename, or the basename of the first
+# or second word of its args (a script run through an interpreter), equals the
+# engine.  `ps -o ppid=,comm=,args=' prints "PPID COMM ARGS"; COMM is checked
+# as its first word (a process title such as "claude bg-spare" has spaces), and
+# when COMM is one word the next two words are the first two of ARGS.  Not
+# found means null, never a guess.
+# ---------------------------------------------------------------------------
+pid=
+p=$PPID
+n=0
+while [ "$n" -lt 32 ]; do
+  case $p in ''|*[!0-9]*) break ;; esac
+  [ "$p" -gt 1 ] || break
+  line=$(ps -o ppid=,comm=,args= -p "$p" 2>/dev/null) || break
+  [ -n "$line" ] || break
+  set -f
+  # shellcheck disable=SC2086  # word splitting is the point
+  set -- $line
+  set +f
+  pp=${1:-}
+  w1=${2:-} w2=${3:-} w3=${4:-}
+  if [ "${w1##*/}" = "$engine" ] || [ "${w2##*/}" = "$engine" ] || [ "${w3##*/}" = "$engine" ]; then
+    pid=$p
+    break
+  fi
+  p=$pp
+  n=$((n + 1))
+done
+
+host=$(uname -n 2>/dev/null)
+host=${host%%.*}
+
+dir=${XDG_STATE_HOME:-${HOME:-}/.local/state}/agent-tasks/state
+mkdir -p "$dir" 2>/dev/null || quit "cannot create $dir"
+file=$dir/$key.json
+tmp=$dir/.$key.json.$$
+old=
+[ -r "$file" ] && IFS= read -r old < "$file"
+
+# The mapping, one jq program over the raw payload (fed on stdin, never as an
+# argument: a PostToolUse payload can be larger than an argument may be).  It
+# prints the new record, or nothing for "no change".
+# shellcheck disable=SC2016  # $names are jq's
+prog='
+def obj: if type == "object" then . else {} end;
+(try fromjson catch null | obj) as $p
+| (try ($old | fromjson) catch null | obj) as $o
+| (now | floor) as $now
+| if ((($p.agent_id // "") | tostring) != "") then empty
+  else
+    ( if $event == "SessionStart" then
+        (if (($p.source // "") | IN("startup", "resume", "clear")) then {state: "idle", turn: 0, since: $now} else null end)
+      elif $event == "UserPromptSubmit" then
+        {state: "working", since: $now, turn: (((try ($o.turn | tonumber) catch 0) // 0) + 1)}
+      elif $event == "PreToolUse" then {state: "working"}
+      elif $event == "PermissionRequest" then {state: "blocked", since: $now}
+      elif $event == "PostToolUse" or $event == "PostToolUseFailure" then {state: "working"}
+      elif $event == "Notification" then
+        (if $p.notification_type == "idle_prompt" then {state: "idle", since: $now} else null end)
+      elif $event == "Stop" then {state: "idle", since: $now}
+      elif $event == "StopFailure" then {state: "idle", since: $now, reason: "failure"}
+      elif $event == "SessionEnd" then {state: "ended"}
+      else null end ) as $c
+    | if $c == null then empty
+      else
+        {v: 1, engine: $engine, state: $c.state,
+         since: ($c.since // (if $o.state == $c.state and ($o.since | type) == "number" then $o.since else $now end)),
+         turn: ($c.turn // (if ($o.turn | type) == "number" then $o.turn else 0 end)),
+         pid: (try ($pid | tonumber) catch null),
+         source: ("hook:" + $engine),
+         name: $name, host: $host}
+        + (if $c.reason then {reason: $c.reason} else {} end)
+      end
+  end'
+
+[ -t 0 ] && exec </dev/null
+if jq -c -R -s --arg event "$event" --arg engine "$engine" --arg name "$name" \
+      --arg host "$host" --arg pid "$pid" --arg old "$old" "$prog" > "$tmp" 2>/dev/null \
+   && [ -s "$tmp" ]; then
+  mv -f "$tmp" "$file" 2>/dev/null || { rm -f "$tmp"; say "cannot write $file"; }
+else
+  rm -f "$tmp" 2>/dev/null
+  say "$engine $event: no change"
+fi
+exit 0

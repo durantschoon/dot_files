@@ -241,3 +241,177 @@ the stage 43 report. In short:
 So the fallback is safe-leaning and usable for Claude, too eager for codex,
 and never says idle for agy. A hook is what makes `--wait` finish for codex
 and agy, and what makes it trustworthy for any of them.
+
+## State files (stage 44, 2026-12-09)
+
+Added by stage 44 (report: `docs/stages/stage-44-REPORT.md`). Claude only so
+far; the registrations for codex, agy and grok are a later stage. The reader
+(`bin/agent-state-probe` learning these files) is stage 45, and
+`task-hibernate --wait` stage 46. Vendor quotes below are from
+<https://code.claude.com/docs/en/hooks> (cited as "hooks.md" with the line of
+the Markdown version, `https://code.claude.com/docs/en/hooks.md`), fetched
+2026-12-09(W); the installed Claude Code is 2.1.284.
+
+### The record
+
+One file per tmux session,
+`${XDG_STATE_HOME:-~/.local/state}/agent-tasks/state/<key>.json`, one line of
+JSON, replaced atomically (a temporary `.<key>.json.<pid>` in the same
+directory, then `mv`), so a reader sees the old record or the new one, never a
+part. A reader skips names that start with `.`.
+
+```
+{"v":1,"engine":"claude","state":"idle|working|blocked|ended",
+ "since":<unix seconds>,"turn":<prompts since the session started>,
+ "pid":<agent pid or null>,"source":"hook:claude",
+ "name":"<tmux session name>","host":"<short host name>",
+ "reason":"failure"}          <- only after StopFailure, gone at the next write
+```
+
+- **`<key>`** is the session's immutable id: the tmux option `@session-id`,
+  else `@job-id` (sessions created before the 2026-12-06 rename), else the
+  session name, read with one
+  `tmux display-message -p -t "$TMUX_PANE" '#{@session-id}|#{@job-id}|#{session_name}'`.
+  A character outside `[A-Za-z0-9._@+-]` becomes `_`. With no `TMUX_PANE` the
+  writer makes no tmux call and writes nothing; an empty session name (which
+  is what `display-message` prints, with exit 0, for a pane that does not
+  exist) writes nothing.
+- **`since`** is when `state` last changed: the rows below that say "since =
+  now" set it, and any other row sets it only when the state actually changes
+  (so `PreToolUse` during a working turn keeps the turn's start).
+- **`turn`** counts `UserPromptSubmit` events; a reset sets it to 0.
+- **`pid`** is the nearest ancestor of the writer whose command name, or the
+  base name of the first or second word of its arguments (a script run
+  through an interpreter), is `claude`; `null` when there is none. Never a
+  guess, but not a proof either: a reader should check that the pid is still
+  alive and still a `claude`.
+- **`ended`** means the agent process exited cleanly (`SessionEnd`); a reader
+  treats it as not busy.
+
+### The writer: `.agents/hooks/agent-state-write ENGINE EVENT`
+
+POSIX `sh` plus `jq` (no Python: its startup here goes through a pyenv shim),
+also reachable as `bin/agent-state-write` (a relative symlink). It reads the
+hook payload on stdin. It **prints nothing on stdout**: Claude Code adds a
+hook's plain stdout to the model's context on `UserPromptSubmit` and
+`SessionStart` (hooks.md line 857), and on `PermissionRequest` a JSON object
+on stdout is the allow-or-deny decision (hooks.md lines 826-833 and 2302-2304).
+It **always exits 0**: exit 2 is a blocking error (hooks.md line 822), and on
+`UserPromptSubmit` it "Blocks the prompt" (line 1061): the prompt does not
+reach Claude and comes back only inside the block message (line 1622-1624). Missing `jq` or `tmux`, an unwritable directory, invalid or empty
+input all end in exit 0 with nothing written; `AGENT_STATE_DEBUG=1` says why on
+stderr. Median 23.8 ms per write on `minius` (50 writes, test 7).
+
+### The event mapping (engine `claude`)
+
+| Event | Record | Why |
+|---|---|---|
+| `SessionStart`, source `startup`, `resume` or `clear` | `idle`, turn 0, since now | a new, resumed or cleared session waits for a prompt; `source` values: hooks.md line 1320-1324 |
+| `SessionStart`, source `compact`, `fork` or any other | no change | `compact` is "Auto or manual compaction" (hooks.md line 1323), which can fire in the middle of a turn; `fork` (line 1324) was not in the table, so it changes nothing until someone decides it |
+| `UserPromptSubmit` | `working`, turn + 1, since now | "When a prompt is submitted, before Claude processes it" (hooks.md line 35); also fires on turns Claude Code starts on its own |
+| `PreToolUse` | `working` | fires before every tool call "whether or not it needs permission" (hooks.md line 2277), so before the permission check; a denial fires `PreToolUse` and not `PostToolUseFailure` (line 2497) |
+| `PermissionRequest` | `blocked`, since now | "when Claude Code is about to ask you for permission to use a tool" (hooks.md line 2260); immediate, unlike the `permission_prompt` notification, which waits about six seconds (line 2265) |
+| `PostToolUse`, `PostToolUseFailure` | `working` | the tool ran (or failed after it started, line 2491), so the turn goes on; this is what clears `blocked` after an approval |
+| `Notification`, `notification_type` `idle_prompt` | `idle`, since now | "Claude finished responding about 60 seconds ago and you haven't typed since" (hooks.md line 2673); the field name is `notification_type` (line 2742) |
+| `Notification` of another type | no change | |
+| `Stop` | `idle`, since now | "Runs when the main Claude Code agent has finished responding. Does not run if the stoppage occurred due to a user interrupt" (hooks.md line 2955-2957) |
+| `StopFailure` | `idle`, `reason` failure, since now | "Runs instead of Stop when the turn ends due to an API error" (hooks.md line 3061) |
+| `SessionEnd` | `ended` | the session ended (hooks.md line 3798) |
+| a payload with `agent_id` | no change | `agent_id` identifies a subagent or in-process teammate (hooks.md line 780-784); `agent_type` alone (a session started with `--agent`) is the main agent and does count |
+| anything else, any other engine | no change | |
+
+`PostToolUseFailure` and `StopFailure` both exist in the installed 2.1.284: the
+event names are string constants in its binary, and the documented
+`notification_type` field is the matcher field it declares for `Notification`
+(see the report for how this was checked without running it).
+
+**`idle_prompt` is not immediate.** The vendor documents it as firing about 60
+seconds after Claude finishes responding, and only if nobody has typed since
+and no background agent is running; in a terminal it shares its timing with
+desktop notifications, so it fires only when the user appears to be away
+(hooks.md line 2695-2698). So a record left `blocked` or `working` by a turn
+that ended without `Stop` stays that way for at least a minute, and whether
+`idle_prompt` fires at all after such a turn is unverified (its wording, "after
+Claude finishes responding", may not cover an interrupted turn).
+
+**A denied permission reads `blocked`** until a later event moves it: a
+denial fires no `PostToolUse`/`PostToolUseFailure` (hooks.md line 2497), and
+`Stop` "does not run if the stoppage occurred due to a user interrupt" (line
+2956). The same goes for an Esc interrupt during a turn (`working`). A reader
+that treats `blocked` as busy waits; that is the safe error. Both cases are
+for the coordinator's live check to record.
+
+### The launcher: `bin/claude-launch`
+
+`exec`s the real binary (`${CLAUDE_REAL_BIN:-$HOME/.claude/local/node_modules/.bin/claude}`)
+with `--settings <dot_files>/.agents/hooks/claude-hooks.json` in front of the
+caller's arguments, unchanged and in order. `--settings` "takes precedence over
+project and local settings" for keys, while "Hook entries merge across settings
+levels rather than replacing each other" (hooks.md line 281, said there of
+user, project, local and managed settings; that it also holds for
+`--settings` is what the coordinator's live check confirms). The hooks file
+registers one command per event of the table,
+`"$HOME/dot_files/bin/agent-state-write" claude <Event>`, timeout 5 s; a
+command hook is passed to `sh -c` on macOS and Linux, which expands `$HOME`
+(hooks.md line 482). It finds the hooks file from its own resolved path. It
+never blocks a launch:
+
+- a subcommand first (`update`, `mcp`, `doctor`, `auth`, `agents`, ... from the
+  command table of <https://code.claude.com/docs/en/cli-reference>, fetched
+  2026-12-09(W)) is run untouched: "with any other flag ahead of `daemon`, the
+  subcommand doesn't run" (the same page). A bare prompt (`claude "explain this"`)
+  is not a subcommand and gets the flag;
+- a caller's own `--settings` (either form) is left alone and stderr warns that
+  the hooks are not injected for that launch;
+- a missing hooks file runs the binary without the flag, with a warning;
+- `CLAUDE_LAUNCH_SKIP=1` adds nothing;
+- a loop exits 127: the real binary resolving to the launcher, or
+  `CLAUDE_LAUNCH_ACTIVE` (which the launcher exports as its own pid) equal to
+  its own pid, which only an exec chain back into the same process can produce.
+  A different value was inherited from an enclosing session and is overwritten.
+
+`bin/check-claude-launcher` (`make check-claude-launcher`, read-only, not part
+of `make check`) is the watcher for the assumption this all rests on, that
+every launch goes through `~/.claude/local/claude` and that it execs the
+launcher: exit 0 when it does, 1 for the stock wrapper ("hooks are not
+injected"), 2 when it is missing or something else; a second install at
+`~/.local/bin/claude` is a warning.
+
+### What is not covered
+
+- The **second install** (`~/.local/bin/claude`) and any binary run by hand
+  from another path: no launcher, no hooks, no state file. The probe is the
+  fallback.
+- **Engines other than Claude**: codex, agy and grok have no registration yet.
+- A caller-supplied **`--settings`**: the hooks are not injected for that
+  launch (merging two settings files is out of scope).
+- Sessions dispatched by **`claude agents`** and other subcommands: they run
+  without the flag.
+- **Denial and interrupt**: their events are unverified (above); the record
+  stays `blocked` or `working` until `idle_prompt`, if it fires.
+- Two hooks firing at once (parallel tool calls) both rewrite the file; the
+  last one wins. Both write `working`, so the state is right, but a turn
+  counted by one could in principle be lost to the other.
+
+### Do not add `.agents/hooks.json` to dot_files
+
+agy reads a workspace file `.agents/hooks.json` ("Workspace level:
+`.agents/hooks.json` at your project root",
+<https://antigravity.google/docs/hooks.md>, fetched 2026-12-09(W)). dot_files has
+only the directory `.agents/hooks/`, scripts any engine's configuration can
+call; a `hooks.json` next to it would start running in every agy session opened
+on this repository.
+
+### Existing hooks and how to tell they still fire
+
+`~/.claude/settings.json` already registers hooks from four tools (read
+2026-12-09: the `hooks` key and command text only). `--settings` must add to
+them, not replace them; after the launcher goes live, each one's artifact
+should still appear. Read, not run:
+
+| Tool | Events | What the command does | Observable artifact |
+|---|---|---|---|
+| iTerm2 status (`~/.config/iterm2/cc-status`) | `Notification`, `PermissionRequest`, `PreToolUse`, `PostToolUse`, `SessionStart`, `SessionEnd`, `Stop`, `StopFailure`, `SubagentStop`, `UserPromptSubmit` | a compiled launcher (a universal Mach-O binary, not readable as a script); its strings show it hands the payload to a helper's `handle-agent-hook` through `/usr/bin/env` | the iTerm2 session's status indicator changes with the turn; only in an iTerm2 session. Unverified: nothing here ran it |
+| `rex` | `SessionStart` | `rex __internal session-start --agent claude --feature-session-naming=false`, errors ignored | the session appears in Rex's session list; unverified, `rex` was not run |
+| Herdr (`~/.claude/hooks/herdr-agent-state.sh session`) | `SessionStart` (matcher `startup`, `resume`, `clear`, `compact`, `fork`) | exits unless `HERDR_ENV=1`, `HERDR_SOCKET_PATH` and `HERDR_PANE_ID` are set (lines 20-22) and the event is `SessionStart` without `agent_id` (lines 53-58); then sends `pane.report_agent_session` with the session id to Herdr's socket (lines 68-97) | `herdr agent list` shows the agent session id on that pane; only in a Herdr pane, so its absence elsewhere is expected |
+| an inline-hook tool | `PermissionRequest`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `SessionStart`, `SessionEnd`, `Stop`, `StopFailure`, `SubagentStart`, `SubagentStop`, `UserPromptSubmit`, `TeammateIdle`, `PostCompact` | an inline `if ...` command (about 3 KB) that runs a script from the tool's own directory in the home directory, or drains stdin and prints `{}`; the script posts the payload to the tool's app on a localhost port when its pane variables are set, or appends a line to its spool file | the event reaches that tool's app (or its spool file); only in that tool's own terminal panes, so its absence elsewhere is expected |

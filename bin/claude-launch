@@ -1,0 +1,128 @@
+#!/bin/sh
+# -*- mode: sh; -*-
+#
+# bin/claude-launch [ARGS...]  -- run Claude Code with the agent-state hooks added
+#
+# Runs the real binary, ${CLAUDE_REAL_BIN:-$HOME/.claude/local/node_modules/.bin/claude},
+# as
+#
+#   exec REAL --settings <this repo>/.agents/hooks/claude-hooks.json ARGS...
+#
+# with the caller's ARGS unchanged and in order.  --settings ADDS the hooks in
+# that file to the ones in ~/.claude/settings.json (hook entries merge across
+# settings levels); the coordinator's live check confirms it on a real run.
+# The hooks call bin/agent-state-write, which keeps one state file per tmux
+# session (docs/AGENT-STATE-SIGNALS.md, "State files").
+#
+# The hooks file is found from this script's own resolved path (symlinks
+# followed), never from a variable set elsewhere.  The launcher must not be
+# able to block an agent, so every case it does not handle runs the real
+# binary untouched:
+#
+#   - CLAUDE_LAUNCH_SKIP=1: no hooks, no other changes (see "loops" below).
+#   - a subcommand first (`claude update', `claude mcp list', `claude doctor',
+#     ...): the vendor documents that a flag ahead of a subcommand stops the
+#     subcommand from running, so --settings is not put in front of one.  A
+#     bare prompt (`claude "explain this"') is not a subcommand.
+#   - the caller already passed --settings (`--settings FILE' or
+#     `--settings=FILE'): ours is not added, and stderr says so.
+#   - the hooks file is missing: stderr says so.
+#
+# Loops, which exit 127 instead of exec'ing forever:
+#
+#   - the real binary resolves to this script;
+#   - CLAUDE_LAUNCH_ACTIVE equals this process's own pid.  The launcher exports
+#     CLAUDE_LAUNCH_ACTIVE=$$ before it execs, and every step of a wrapper loop
+#     is an exec, so a loop comes back with the SAME pid.  A different value was
+#     inherited from an ancestor (a `claude' started inside a session): not a
+#     loop, so the hooks are added and the variable is overwritten.
+#
+# Exit status: the real binary's; 127 for a loop.
+
+warn() { printf 'claude-launch: %s\n' "$*" >&2; }
+
+# resolve PATH: follow symlinks with a portable readlink loop, then make the
+# directory physical.  Prints the result.
+resolve() {
+  r=$1 i=0
+  while [ -L "$r" ] && [ "$i" -lt 40 ]; do
+    t=$(readlink "$r") || break
+    case $t in
+      /*) r=$t ;;
+      *)  case $r in */*) r=${r%/*}/$t ;; *) r=$t ;; esac ;;
+    esac
+    i=$((i + 1))
+  done
+  case $r in
+    */*) d=${r%/*} b=${r##*/} ;;
+    *)   d=. b=$r ;;
+  esac
+  [ -n "$d" ] || d=/
+  if d=$(cd -P -- "$d" 2>/dev/null && pwd -P); then
+    printf '%s/%s\n' "${d%/}" "$b"
+  else
+    printf '%s\n' "$r"
+  fi
+}
+
+case $0 in
+  */*) self=$0 ;;
+  *)   self=$(command -v -- "$0" 2>/dev/null) || self=$0 ;;
+esac
+self=$(resolve "$self")
+real=${CLAUDE_REAL_BIN:-${HOME:-}/.claude/local/node_modules/.bin/claude}
+
+case $real in
+  */*) ;;
+  *) real_path=$(command -v -- "$real" 2>/dev/null) && real=$real_path ;;
+esac
+if [ "$(resolve "$real")" = "$self" ]; then
+  warn "refusing: the real binary ($real) resolves to this launcher; that would loop"
+  exit 127
+fi
+if [ "${CLAUDE_LAUNCH_ACTIVE:-}" = "$$" ]; then
+  warn "refusing: re-entered with CLAUDE_LAUNCH_ACTIVE=$$ (a wrapper loop: the real binary execs this launcher again)"
+  exit 127
+fi
+CLAUDE_LAUNCH_ACTIVE=$$
+export CLAUDE_LAUNCH_ACTIVE
+
+[ "${CLAUDE_LAUNCH_SKIP:-}" = 1 ] && exec "$real" "$@"
+
+# Subcommands, from the CLI reference's command table
+# (https://code.claude.com/docs/en/cli-reference, fetched 2026-12-09) and its
+# aliases (plugins, rc, kill).  Only a leading --dangerously-skip-permissions
+# or --allow-dangerously-skip-permissions may precede one (the same page), so
+# that form is passed through untouched as well.
+is_subcommand() {
+  case ${1:-} in
+    agents|attach|auth|auto-mode|daemon|doctor|gateway|import|install|kill|logs|mcp|\
+    plugin|plugins|purge|rc|remote-control|respawn|rm|self-hosted-runner|setup-token|\
+    stop|ultrareview|update) return 0 ;;
+  esac
+  return 1
+}
+if is_subcommand "${1:-}"; then
+  exec "$real" "$@"
+fi
+case ${1:-} in
+  --dangerously-skip-permissions|--allow-dangerously-skip-permissions)
+    is_subcommand "${2:-}" && exec "$real" "$@" ;;
+esac
+
+for a in "$@"; do
+  case $a in
+    --settings|--settings=*)
+      warn "the caller passed --settings; the agent-state hooks are NOT injected for this launch"
+      exec "$real" "$@" ;;
+  esac
+done
+
+hooks=${self%/*}/../.agents/hooks/claude-hooks.json
+if [ ! -f "$hooks" ]; then
+  warn "no hooks file at $hooks; running without the agent-state hooks"
+  exec "$real" "$@"
+fi
+hooks=$(resolve "$hooks")
+
+exec "$real" --settings "$hooks" "$@"

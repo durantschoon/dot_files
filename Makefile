@@ -436,7 +436,8 @@ help-text:
 	@echo "  make check-tasks-tests - Run the bin/task-tee, .tasks.zsh and .agent-tasks.zsh smoke tests (not part of 'make check': they start containers, tmux servers and a launchd agent)"
 	@echo "                       (tests/tasks/tee-smoke.zsh runs first and needs none of that, so it works on any host)"
 	@echo "                       (check-jobs-tests, its name before 2026-12-06, still works)"
-	@echo "  make check-agent-state-tests - Run the bin/agent-state-probe smoke test (fake agents, private tmux, stub herdr; not part of 'make check')"
+	@echo "  make check-agent-state-tests - Run the bin/agent-state-probe and state-file smoke tests (fake agents, private tmux, stub herdr and claude; not part of 'make check')"
+	@echo "  make check-claude-launcher - Read-only: does ~/.claude/local/claude exec bin/claude-launch? (0 yes, 1 stock wrapper, 2 missing/other; not part of 'make check')"
 	@echo "  make check-tasks-live-tests - Run the .tasks.zsh container assertions against a REAL engine"
 	@echo "                       (needs a live container engine; skips loudly without one; not part of 'make check')"
 	@echo "  make check-home-ownership-tests - Run the bin/check-home-ownership smoke test (fake HOME in a temp dir)"
@@ -3710,11 +3711,23 @@ check-tasks-tests:
 check-jobs-tests: check-tasks-tests
 
 # bin/agent-state-probe against fake agents on a private tmux server (through
-# tests/tasks/private-tmux) and a stub herdr. Like check-tasks-tests, kept out
-# of `check': it starts a tmux server and burns CPU for a few seconds.
+# tests/tasks/private-tmux) and a stub herdr, then the state files
+# (bin/agent-state-write in panes of a private server, bin/claude-launch and
+# bin/check-claude-launcher against stubs and fixtures). Like check-tasks-tests,
+# kept out of `check': it starts tmux servers and burns CPU for a few seconds.
 .PHONY: check-agent-state-tests
 check-agent-state-tests:
 	@./tests/agent-state/smoke.zsh
+	@./tests/agent-state/state-smoke.zsh
+
+# Read-only watcher for "every Claude launch goes through the wrapper": exit 0
+# when ~/.claude/local/claude execs bin/claude-launch, 1 for the stock wrapper
+# (the agent-state hooks are not injected), 2 when it is missing or something
+# else; a second install at ~/.local/bin/claude is a warning. Not part of
+# `check': the answer is machine-specific.
+.PHONY: check-claude-launcher
+check-claude-launcher:
+	@./bin/check-claude-launcher
 
 # The container half of .tasks.zsh against a REAL engine -- the one thing
 # check-tasks-tests above cannot do, because its `docker' and `podman' are scratch-dir

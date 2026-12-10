@@ -1,0 +1,78 @@
+#!/bin/sh
+# -*- mode: sh; -*-
+#
+# bin/check-claude-launcher [--wrapper FILE] [--second FILE]   (make check-claude-launcher)
+#
+# Read-only watcher for one assumption: "every Claude launch goes through the
+# wrapper, and the wrapper goes through bin/claude-launch", without which the
+# agent-state hooks are not injected (docs/AGENT-STATE-SIGNALS.md, "State
+# files").  It reads the text of one file, the wrapper
+# (default ~/.claude/local/claude, the path the `claude' alias and the stored
+# relaunch commands call), and lists the second install
+# (default ~/.local/bin/claude), which bypasses the wrapper.  It changes nothing.
+#
+# Exit status:
+#   0  the wrapper execs claude-launch
+#   1  the wrapper is the stock one (it execs node_modules/.bin/claude):
+#      hooks are not injected
+#   2  the wrapper is missing, or is something else
+# A second install is a warning, never an error.  Not part of `make check':
+# the answer is machine-specific.
+
+wrapper=${HOME:-}/.claude/local/claude
+second=${HOME:-}/.local/bin/claude
+while [ $# -gt 0 ]; do
+  case $1 in
+    --wrapper) wrapper=${2:-}; shift 2 || exit 2 ;;
+    --second)  second=${2:-};  shift 2 || exit 2 ;;
+    -h|--help) sed -n '3,20p' "$0"; exit 0 ;;
+    *) printf 'check-claude-launcher: unknown argument: %s\n' "$1" >&2; exit 2 ;;
+  esac
+done
+
+# Paths are printed with $HOME shown as ~.
+show() {
+  tilde='~'
+  case $1 in
+    "${HOME:-/nonexistent}"/*) printf '%s/%s' "$tilde" "${1#"$HOME"/}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# The second install: listed, a warning when present.
+if [ -e "$second" ] || [ -L "$second" ]; then
+  if [ -L "$second" ]; then
+    printf 'warning: a second install, %s -> %s, bypasses the wrapper (a session started from it gets no state hooks)\n' \
+      "$(show "$second")" "$(show "$(readlink "$second")")"
+  else
+    printf 'warning: a second install, %s, bypasses the wrapper (a session started from it gets no state hooks)\n' "$(show "$second")"
+  fi
+else
+  printf 'ok: no second install at %s\n' "$(show "$second")"
+fi
+
+if [ ! -f "$wrapper" ]; then
+  printf 'error: no wrapper at %s\n' "$(show "$wrapper")"
+  exit 2
+fi
+
+# The wrapper's commands: lines that are neither blank nor comments.  The forms
+# recognised are a single `exec "<path>" "$@"' line.
+body=$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$wrapper")
+case $body in
+  *"
+"*) printf 'unknown: %s has more than one command; not a wrapper this check recognises\n' "$(show "$wrapper")"
+      exit 2 ;;
+esac
+# shellcheck disable=SC2016  # the literal "$@" is what is matched
+if printf '%s\n' "$body" | grep -Eq '^[[:space:]]*exec[[:space:]]+"?[^"[:space:]]*/claude-launch"?[[:space:]]+"\$@"[[:space:]]*$'; then
+  printf 'ok: %s execs claude-launch: the agent-state hooks are injected\n' "$(show "$wrapper")"
+  exit 0
+fi
+# shellcheck disable=SC2016
+if printf '%s\n' "$body" | grep -Eq '^[[:space:]]*exec[[:space:]]+"?[^"[:space:]]*/node_modules/\.bin/claude"?[[:space:]]+"\$@"[[:space:]]*$'; then
+  printf 'stock: %s execs the real binary directly: hooks are not injected\n' "$(show "$wrapper")"
+  exit 1
+fi
+printf 'unknown: %s is not the stock wrapper and does not exec claude-launch\n' "$(show "$wrapper")"
+exit 2
