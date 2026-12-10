@@ -1593,9 +1593,9 @@ check-ssh-with-gpg-for-egress:
 	    echo "    [ok] key      : $${comment:-$$fpr} -- $$state"; \
 	    if [ "$$cached" != 1 ] && command -v security >/dev/null 2>&1 \
 	       && security find-generic-password -s GnuPG -a "$$grip" >/dev/null 2>&1; then \
-	      echo "         its passphrase is saved in the login Keychain (service GnuPG), so a pinentry window"; \
-	      echo "         for it means the pinentry in use is not reading the Keychain; bin/pinentry-auto prefers"; \
-	      echo "         GPG Suite's (PINENTRY_PREFER_BREW=1 switches that off). Now: $$($$pin --version 2>&1 | head -1)"; \
+	      echo "         its passphrase is saved in the login Keychain (service GnuPG): a pinentry window for it"; \
+	      echo "         means the pinentry in use is not reading the Keychain. In use: $$($$pin --version 2>&1 | head -1)"; \
+	      echo "         (Homebrew's pinentry-mac reads it; GPG Suite's bundled one did not, 2026-12-10)"; \
 	    fi; \
 	  done; \
 	fi; \
