@@ -2981,7 +2981,7 @@ setup-claude-skill-links: warn-dotfiles-home guard-native-over-guix
 check-claude-skill-links:
 	@sh tests/claude/skill-links-smoke.sh
 
-# The problem-stack scripts (bin/prob-mark, bin/prob-tree, bin/prob-notice-drain)
+# The problem-stack scripts (bin/prob-mark, bin/prob-tree, bin/prob-repo, bin/prob-notice-drain)
 # on scratch stack files.  Hermetic, so kept out of `make check'.
 .PHONY: check-prob-tests
 check-prob-tests:
@@ -2989,6 +2989,7 @@ check-prob-tests:
 	@sh tests/prob/import-smoke.sh
 	@sh tests/prob/job-line-smoke.sh
 	@sh tests/prob/format2-smoke.sh
+	@sh tests/prob/repo-smoke.sh
 
 # The `pushahead` action of .mrconfig against throwaway repos (no mr binary,
 # no network), and the `mr' wrapper in .aliases.

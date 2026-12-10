@@ -5,9 +5,12 @@ Deterministic and READ-ONLY (prob-mark is the one writer of the root `Status:` l
 Replaces the model-run prob-tree skill (same rules, no tokens).  Format owner:
 the prob-push skill and docs/problem-stack/README.md in the central repo.
 
-    prob-tree [MACHINE | HANDLE | SLUG] [--all] [--session ID]
+    prob-tree [MACHINE | HANDLE | SLUG] [--all] [--repo NAME] [--by-repo] [--session ID]
 
   --all       also list closed sessions and resolved entries (prob-tree-all)
+  --repo      only the entries whose `- Repo:` is NAME (a repo's section name in the
+              mr config, its basename, or `unknown`; see bin/prob-repo)
+  --by-repo   the open entries of every machine grouped by repo, instead of the tree
   --session   the calling session's id (default: $CLAUDE_SESSION_ID)
 
 An open entry with `- For: HOST` was pushed by a stand-in session because HOST
@@ -386,11 +389,36 @@ def machine_label(name):
     return name
 
 
+def entry_repo(e):
+    """(repo, guessed) from an entry's `- Repo:` line; ('', False) when it has none.
+
+    The value is a mr section name or `unknown`, followed by `(guessed)` until
+    durant has confirmed it (prob-push writes the guess first and asks after).
+    """
+    v = first(e["fields"], "Repo").strip().strip("`")
+    guessed = bool(re.search(r"\(guess(ed)?\)\s*$", v))
+    return re.sub(r"\s*\(guess(ed)?\)\s*$", "", v).strip("` "), guessed
+
+
+def repo_is(e, wanted):
+    """Does the entry belong to `wanted` (section name, basename or `unknown`)?"""
+    repo, _ = entry_repo(e)
+    w = wanted.strip().strip("`").rstrip("/")
+    return bool(repo) and (repo.lower() == w.lower()
+                           or os.path.basename(repo).lower() == w.lower())
+
+
+def repo_tag(e):
+    """` [basename]` for an entry that has a repo, with ? while it is a guess."""
+    repo, guessed = entry_repo(e)
+    return f" [{os.path.basename(repo)}{'?' if guessed else ''}]" if repo else ""
+
+
 def entry_line(e, host_is_me, machine):
     star = " ★" if "Highlighted" in e["fields"] else ""
     blocked = first(e["fields"], "Blocked on")
     note = f"   BLOCKED on {shorten(blocked.split('.')[0] if len(blocked) > 120 else blocked)}" if is_blocked(blocked) else ""
-    return f"[{e['n']}]{star} {e['slug']} · {e['title']}{note}"
+    return f"[{e['n']}]{star} {e['slug']} · {e['title']}{repo_tag(e)}{note}"
 
 
 def slugs_of(stack):
@@ -409,6 +437,34 @@ def for_host(e):
     return v.split()[0].strip("`") if v else ""
 
 
+def print_by_repo(stacks, host, repo_filter):
+    """The open entries of every machine grouped by repo; entries with no Repo line last."""
+    groups = {}
+    for m, (f, st) in stacks.items():
+        for r in st["roots"]:
+            for e in r["entries"]:
+                if repo_filter is not None and not repo_is(e, repo_filter):
+                    continue
+                repo, guessed = entry_repo(e)
+                key = repo or "(no Repo: line)"
+                groups.setdefault(key, []).append((m, r, e, guessed))
+    if not groups:
+        print("no open entries" + (f" for repo {repo_filter}" if repo_filter else ""))
+        return 0
+    order = sorted(groups, key=lambda k: (k.startswith("("), k == "unknown", k.lower()))
+    out = []
+    for key in order:
+        rows = groups[key]
+        out.append(f"{key}   ({len(rows)})")
+        for i, (m, r, e, guessed) in enumerate(rows):
+            w = "└── " if i == len(rows) - 1 else "├── "
+            out.append(f"{w}{machine_label(m)} · {r['handle']} · [{e['n']}] {e['slug']} · {e['title']}"
+                       + ("   (repo is a guess)" if guessed else ""))
+        out.append("")
+    print("\n".join(out).rstrip())
+    return 0
+
+
 def tilde(p):
     return "~" + p[len(HOME):] if p.startswith(HOME) else p
 
@@ -416,12 +472,21 @@ def tilde(p):
 def main():
     args = sys.argv[1:]
     show_all = "--all" in args
+    by_repo = "--by-repo" in args
+    repo_filter = None
+    if "--repo" in args:
+        i = args.index("--repo")
+        if i + 1 >= len(args):
+            print("prob-tree: --repo needs a repo name", file=sys.stderr)
+            return 2
+        repo_filter = args[i + 1]
+        del args[i:i + 2]
     session = os.environ.get("CLAUDE_SESSION_ID", "")
     if "--session" in args:
         i = args.index("--session")
         session = args[i + 1]
         del args[i:i + 2]
-    args = [a for a in args if a != "--all"]
+    args = [a for a in args if a not in ("--all", "--by-repo")]
     narrow = args[0] if args else None
 
     central = find_central()
@@ -445,7 +510,15 @@ def main():
         for r in mine[1]["roots"]:
             live[r["handle"]] = liveness(r)
 
+    def repo_ok(entry):
+        return repo_filter is None or repo_is(entry, repo_filter)
+
     def matches(machine, root=None, entry=None):
+        if entry is not None and not repo_ok(entry):
+            return False
+        if root is not None and entry is None and repo_filter is not None \
+                and not any(repo_ok(e) for e in root["entries"]):
+            return False
         if narrow is None:
             return True
         if narrow == machine:
@@ -457,6 +530,9 @@ def main():
         if root and entry is None and any(narrow == e["slug"] for e in root["entries"]):
             return True
         return False
+
+    if by_repo:
+        return print_by_repo(stacks, host, repo_filter)
 
     # Highlighted block
     hl = []

@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""prob-repo -- which repo does a problem-stack entry belong to?
+
+Every entry of a problem stack carries `- Repo: <name>`: the section name of one
+repo in the mr config (`Repos/ds/central-command`, `dot_files`), or `unknown`.
+prob-push writes it, prob-tree shows and filters by it.  This script is the one
+place that knows the repo list and how to guess; it is read-only.
+
+    prob-repo list                          the known repos, one section name per line
+    prob-repo canon NAME                    NAME (section, unique basename or alias) as a
+                                            section name, or `unknown`; exit 1 if it is none
+    prob-repo guess [--cwd DIR] [TEXT...]   ranked guesses, best first:  SCORE<TAB>NAME<TAB>WHY
+                                            the first line is `0<TAB>unknown<TAB>no evidence`
+                                            when nothing points anywhere
+
+Repos are the sections of ~/.mrconfig (dot_files/.mrconfig), the private
+half (dot_files/private/mrconfig) and ~/.mrconfig.local, so a repo mr knows is
+a repo here.  Guessing weighs, strongest first: a repo named in TEXT (its path,
+its basename, or an alias from bin/prob-repo-aliases) and, weaker, the repo
+the session is in (--cwd, default the current directory).  A session that
+works from central-command for everything therefore names a different repo
+in its text and gets that one; with no other evidence the cwd's repo wins.
+PROB_MRCONFIGS (colon separated) overrides the config files and PROB_HOME
+the home directory (tests).
+"""
+import os
+import re
+import subprocess
+import sys
+
+HOME = os.environ.get("PROB_HOME") or os.path.expanduser("~")
+UNKNOWN = "unknown"
+NOT_REPOS = {"DEFAULT"}
+TEXT_POINTS = 5        # a repo named in the text
+ALIAS_POINTS = 6       # an alias named in the text (beats the repo its own words also name)
+CWD_POINTS = 2         # the session works in the repo
+
+
+def config_files():
+    """The mr config files to read, existing ones only."""
+    override = os.environ.get("PROB_MRCONFIGS")
+    if override:
+        paths = [p for p in override.split(":") if p]
+    else:
+        paths = [os.path.join(HOME, ".mrconfig"),
+                 os.path.join(HOME, "dot_files", ".mrconfig"),
+                 os.path.join(HOME, "dot_files", "private", "mrconfig"),
+                 os.path.join(HOME, ".mrconfig.local")]
+    seen, out = set(), []
+    for p in paths:
+        real = os.path.realpath(p)
+        if os.path.isfile(real) and real not in seen:
+            seen.add(real)
+            out.append(real)
+    return out
+
+
+def repos():
+    """Every repo section name, in file order, without duplicates."""
+    found = []
+    for path in config_files():
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = re.match(r"^\[([^\]]+)\]\s*$", line)
+                if m and m.group(1) not in NOT_REPOS and m.group(1) not in found:
+                    found.append(m.group(1))
+    return found
+
+
+def aliases():
+    """{alias (lower case): section name} from bin/prob-repo-aliases (ALIAS<TAB>NAME)."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    out = {}
+    try:
+        lines = open(os.path.join(here, "prob-repo-aliases"), encoding="utf-8").read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        cells = line.split("\t")
+        if len(cells) >= 2:
+            out[cells[0].strip().lower()] = cells[1].strip()
+    return out
+
+
+def canon(name, known=None):
+    """The section name `name` stands for, or None.  `unknown` is a name."""
+    known = repos() if known is None else known
+    name = name.strip().strip("`").rstrip("/")
+    if name.lower() == UNKNOWN:
+        return UNKNOWN
+    if name in known:
+        return name
+    home = HOME.rstrip("/") + "/"
+    stripped = name[len(home):] if name.startswith(home) else name.lstrip("~/")
+    if stripped in known:
+        return stripped
+    by_base = [k for k in known if os.path.basename(k).lower() == name.lower()]
+    if len(by_base) == 1:
+        return by_base[0]
+    al = aliases().get(name.lower())
+    if al and al in known:
+        return al
+    return None
+
+
+def repo_of_dir(directory, known):
+    """The repo a directory belongs to: a worktree counts as its main checkout."""
+    try:
+        common = subprocess.run(["git", "-C", directory, "rev-parse", "--path-format=absolute",
+                                 "--git-common-dir"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    path = common.stdout.strip() if common.returncode == 0 else directory
+    if path.endswith("/.git"):
+        path = path[:-5]
+    path = os.path.realpath(path)
+    best = None
+    for name in known:
+        root = os.path.realpath(os.path.join(HOME, name))
+        if path == root or path.startswith(root + os.sep):
+            if best is None or len(name) > len(best):
+                best = name
+    return best
+
+
+def mentions(text, name):
+    """How the text names the repo (its path or basename as whole words), or ''."""
+    base = os.path.basename(name)
+    for form in (name, base):
+        if re.search(r"(?<![\w.-])" + re.escape(form) + r"(?![\w-])", text, re.I):
+            return form
+    return ""
+
+
+def guess(text, cwd):
+    """Ranked [(points, name, why)], best first; [(0, unknown, ...)] without evidence."""
+    known = repos()
+    scores = {}
+
+    def add(name, points, why):
+        entry = scores.setdefault(name, [0, []])
+        entry[0] += points
+        entry[1].append(why)
+
+    for name in known:
+        form = mentions(text, name)
+        if form:
+            add(name, TEXT_POINTS, f"text names {form}")
+    for alias, name in aliases().items():
+        if name in known and re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text, re.I):
+            add(name, ALIAS_POINTS, f"text says {alias.upper()}")
+    here = repo_of_dir(cwd, known) if cwd else None
+    if here:
+        add(here, CWD_POINTS, "the session is working there")
+    ranked = sorted(((p, n, "; ".join(w)) for n, (p, w) in scores.items()),
+                    key=lambda t: (-t[0], t[1]))
+    return ranked or [(0, UNKNOWN, "no evidence")]
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if argv else 2
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "list":
+        print("\n".join(repos()))
+        return 0
+    if cmd == "canon":
+        if len(rest) != 1:
+            print("usage: prob-repo canon NAME", file=sys.stderr)
+            return 2
+        found = canon(rest[0])
+        if found is None:
+            print(f"prob-repo: {rest[0]!r} is no repo in the mr config (use `unknown` when unsure)", file=sys.stderr)
+            return 1
+        print(found)
+        return 0
+    if cmd == "guess":
+        cwd = os.getcwd()
+        if rest[:1] == ["--cwd"]:
+            cwd, rest = rest[1], rest[2:]
+        for points, name, why in guess(" ".join(rest), cwd):
+            print(f"{points}\t{name}\t{why}")
+        return 0
+    print(f"prob-repo: unknown command {cmd!r}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

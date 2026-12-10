@@ -1,0 +1,5 @@
+# prob-repo-aliases -- a word that names a repo (ALIAS<TAB>repo section name).
+# Read by bin/prob-repo.  An alias is matched as a whole word, any case.
+# Seeded 2026-12-10 from the tags durant types on /prob-push; he corrects these.
+FREEPLANE DEV	Repos/enveloped/efreeplane-customizations
+ENVELOPE	Repos/enveloped/ENVELOPE_MAIN
