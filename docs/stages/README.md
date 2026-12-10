@@ -383,3 +383,53 @@ worktree is a prunable leftover), so the five reports since the last addendum ar
   behaviour that already worked on the base were reported as never seen red.
   Prompts that enumerate tests say which ones are expected to fail at the base,
   and the executor runs the new tests once at the base before the change.
+
+### Added at the stage 45 retro (reports 40–44)
+
+Five reports, 40 (two attempts), 41, 42, 43 and 44. Patterns, each with what
+changed:
+
+- **A Definition-of-Done target that breaks the ground rules (40, 43, 44).** Stage
+  40's baseline `make check` took the live radicle node down on minius; 43 and 44
+  were told `launchctl` is forbidden and also told to run `make check-tasks-tests`,
+  which runs `launchctl` on its own test labels. Before launching, read every DoD
+  target's recipe, and the scripts it calls, for `launchctl`, `kill-server` and
+  writes outside the worktree. Either name the exception in the ground rules (a
+  suite's own test labels are allowed; a leftover is booted out and reported) or
+  name the narrower suite instead of the target. A target that is red at the base is
+  named with the exact failing assertions, as stage 44 did, and the prompt says
+  once that a pre-existing red named there is not a Block.
+- **The executor contract and the prompt disagreed about test files (43, 44).** The
+  contract forbids editing an existing test file; prompts that said "extend
+  `smoke.zsh`" got a new file and a deviation (44 D1). A prompt that adds tests asks
+  for a NEW test file and allow-lists the Makefile line that runs it.
+- **Reads beyond the listed files (43 `ps -E`, 44 D3).** Checking a vendor claim
+  without running the agent keeps needing reads the prompt did not list. The ground
+  rules now list the read categories up front: installed package metadata, strings
+  of the installed binary (`grep -a`, `strings`, `file`), the command text of hooks
+  registered in `settings.json`, and those tools' own hook scripts, read and never
+  run. Never environment values, tokens, or a transcript's contents. The report
+  discloses each read.
+- **Host quirks cost every executor the same discovery (40 D3, 41, 43, 44).** On
+  minius `stat` and `date` are GNU (`stat -f` and `date -j` fail; report 40), a Make
+  variable built from `$(CURDIR)` names the worktree in a worktree (41), and
+  `python3` is a pyenv shim with a startup cost. The coordinator's own observations,
+  not in the reports: tmux 3.8 answers `show-options -t =name` with nothing and needs
+  `=name:`, zsh does not word-split an unquoted variable, and `~/bin/<tool>` is a copy
+  made by `make apply`, not a link. Prompts that touch these say so in the ground
+  rules.
+- **Adversarial prompt review earned its cost (by the coordinator's count, not in
+  the reports: 43, 8 findings; 44, three rounds and about 19, including a hook-order
+  bug and an inherited-guard bug that would have silently disabled the hooks for
+  nested sessions).** Launch only when a review has
+  no blocking finding, apply the fixes, then run a narrow re-review of the fixes
+  alone. When the preferred reviewer is rate-limited, say which model reviewed.
+- **Third-party runtime behaviour is the weakest part of any test (44).** Denial and
+  interrupt strand the state file as `blocked` or `working`; no test could show it,
+  and a real interactive session after the merge did. A prompt that depends on a
+  runtime lists "things only a real run can settle", the coordinator plans the live
+  check, and the NEXT stage's prompt encodes what the check found before it is
+  authored (stage 45 does).
+- **Stated minimums produced honest reports (43).** "At least 20 working
+  observations, otherwise insufficient data" gave a report that said so. Prompts
+  that ask for a measured rate keep stating the minimum.
