@@ -170,7 +170,16 @@ check_repo() {
 
     # Linked worktrees are separate directories whose administrative files live
     # in this .git. Deleting this repo breaks them, wherever they are.
-    out=$(git -C "$dir" worktree list 2>/dev/null | tail -n +2)
+    #
+    # Only the MAIN worktree owns that .git. Checked from a linked worktree,
+    # `worktree list' names the main repo and every sibling, none of which
+    # deleting this one breaks, so the check would make every linked worktree
+    # a STOP. Its commits, stashes and branches are still checked above.
+    out=""
+    if [[ "$(git -C "$dir" rev-parse --path-format=absolute --git-dir 2>/dev/null)" \
+          == "$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]]; then
+        out=$(git -C "$dir" worktree list 2>/dev/null | tail -n +2)
+    fi
     if [[ -n "$out" ]]; then
         say "  !! linked worktrees (deleting this repo breaks them):"
         printf '%s\n' "$out" | sed "s/^/${PREFIX}       /"

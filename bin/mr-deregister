@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""mr-deregister -- take a repo out of the mr config, after checking nothing is lost.
+
+mr has `register' but no way back.  This removes a repo's section from the
+file that lists it, and with --delete also removes the local copy:
+
+  mr-deregister ~/Repos/ds/old-thing       show what would happen (dry run)
+  mr-deregister old-thing                  the same, by the section's last name
+  mr-deregister old-thing --yes            remove the section
+  mr-deregister old-thing --delete --yes   remove the section and the folder
+
+WHICH FILE
+
+  The section is looked up in all three files mr reads, and removed from each
+  one that lists it:
+
+    ~/dot_files/.mrconfig          public; committed in dot_files, not pushed
+    ~/dot_files/private/mrconfig   private; committed in the private submodule
+                                   and pushed (then bump the submodule in
+                                   dot_files as usual)
+    ~/.mrconfig.local              this machine only; never committed
+
+  A file that already has other uncommitted changes is edited but not
+  committed, so unrelated edits are never swept into the commit.
+
+WHAT IS REMOVED
+
+  The `[path]' line, the lines under it up to the next section, and a comment
+  block directly above it (no blank line between) when a blank line, a
+  banner or the top of the file is above that block.  A comment block that
+  runs straight on from the previous section's body is kept, since it may end
+  that section, and the report names its lines.  A `# -----' banner line is
+  never taken, nor the comments that belong to the next section.
+
+SAFETY
+
+  `git safe-to-delete' runs on the folder first: unpushed commits on any
+  branch, stashes, local-only branches and tags, ignored and uncommitted files,
+  submodules.  Then:
+
+    deregister only   the folder stays, but a private repo stops being pushed
+                      automatically, so anything unpushed would be stranded:
+                      refused unless --force.
+    --delete          refused whenever the check is not clean; --force does
+                      not override it.  Push, or save what it lists, first.
+
+  A folder that is a git worktree (an envelope's `worktree add' section) is
+  removed with `git worktree remove', unlocked first, so its main repo keeps
+  no stale record.  A symlink or a submodule of another repo is never
+  deleted: remove the link, or `git rm' the submodule, yourself.  A folder
+  that does not exist is fine: only the section goes.
+
+OPTIONS
+
+  --yes, -y     act; without it nothing is changed
+  --delete      also remove the folder
+  --force       deregister although the check found something (not --delete)
+  --no-fetch    pass --no-fetch to git safe-to-delete
+  --no-commit   edit the files, commit nothing
+  --no-push     commit, push nothing
+
+EXIT STATUS
+
+  0  done, or the dry run found nothing in the way
+  1  refused: the check found something, or the folder cannot be deleted;
+     or a commit, push or delete failed (the report says which; a config
+     edit already made stays, and the folder is not deleted after a failed
+     commit or push)
+  2  usage error, or no section by that name
+
+The paths can be moved for tests: MR_DEREGISTER_HOME (default ~),
+MR_DEREGISTER_PUBLIC, MR_DEREGISTER_PRIVATE, MR_DEREGISTER_LOCAL, and
+MR_DEREGISTER_SAFE (the check command, default `git safe-to-delete').
+"""
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from itertools import dropwhile
+
+HOME = os.path.expanduser(os.environ.get("MR_DEREGISTER_HOME", "~"))
+CONFIGS = [  # (label, path): the files mr reads, in the order they are searched
+    ("public", os.environ.get("MR_DEREGISTER_PUBLIC", os.path.join(HOME, "dot_files/.mrconfig"))),
+    ("private", os.environ.get("MR_DEREGISTER_PRIVATE", os.path.join(HOME, "dot_files/private/mrconfig"))),
+    ("local", os.environ.get("MR_DEREGISTER_LOCAL", os.path.join(HOME, ".mrconfig.local"))),
+]
+SAFE = shlex.split(os.environ.get("MR_DEREGISTER_SAFE", "git safe-to-delete"))
+
+HEADER = re.compile(r"^\[([^\]]+)\]\s*$")
+BANNER = re.compile(r"^#\s*-{5,}")
+
+
+def die(message, status=2):
+    """Print message to stderr and exit with status."""
+    print(f"mr-deregister: {message}", file=sys.stderr)
+    sys.exit(status)
+
+
+def git(*args, cwd=None):
+    """Run git; return (returncode, stdout stripped)."""
+    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    return result.returncode, result.stdout.strip()
+
+
+# ---------------------------------------------------------------- the config files
+
+def sections(lines):
+    """[(index, name)] of every section header among lines."""
+    return [(i, m.group(1)) for i, line in enumerate(lines) if (m := HEADER.match(line))]
+
+
+def is_blank(line):
+    return not line.strip()
+
+
+def is_comment(line):
+    """True for a `#' comment line that is not a `# -----' banner."""
+    return line.lstrip().startswith("#") and not BANNER.match(line.lstrip())
+
+
+def attached_comments_start(lines, header):
+    """The first line of the comment block directly above header (header itself when none)."""
+    start = header
+    while start > 0 and is_comment(lines[start - 1]):
+        start -= 1
+    return start
+
+
+def owned_comments_start(lines, header):
+    """(start, kept): where the section's own comment block above header begins,
+    and the [from, to) of a block left in place, or None.
+
+    A comment block directly above a header is the section's only when a blank
+    line, a banner or the top of the file is above the block. A block that runs
+    straight on from the previous section's body might end that section rather
+    than introduce this one, so it is kept, and named in the report."""
+    block = attached_comments_start(lines, header)
+    if block == header:
+        return header, None
+    above = lines[block - 1] if block > 0 else ""
+    if block == 0 or is_blank(above) or BANNER.match(above.lstrip()):
+        return block, None
+    return header, (block, header)
+
+
+def section_range(lines, header):
+    """[start, end) of the lines that belong to the section whose header is at index header."""
+    start, _ = owned_comments_start(lines, header)
+    following = [i for i, _ in sections(lines) if i > header]
+    # Any comment block directly above the next header stays, owned by it or
+    # not: an ambiguous one is never taken from either side.
+    end = attached_comments_start(lines, following[0]) if following else len(lines)
+    # A banner ends the section, with whatever it heads (its text lines too).
+    end = next((i for i in range(header + 1, end) if BANNER.match(lines[i].lstrip())), end)
+
+    def trim_blanks(end):
+        while end > header + 1 and is_blank(lines[end - 1]):
+            end -= 1
+        return end
+
+    end = trim_blanks(end)
+    # A comment standing apart after a blank line is not clearly this
+    # section's: it stays.
+    tail = end
+    while tail > header + 1 and is_comment(lines[tail - 1]):
+        tail -= 1
+    if tail < end and is_blank(lines[tail - 1]):
+        end = trim_blanks(tail)
+    return start, end
+
+
+def remove_range(lines, start, end):
+    """lines without [start, end), leaving at most one blank line where it was.
+
+    At the start or the end of the file no blank line is left at all, so a
+    file whose only section goes ends up empty rather than holding a newline.
+    """
+    before, after = lines[:start], lines[end:]
+    if not before:
+        after = list(dropwhile(is_blank, after))
+    if all(map(is_blank, after)):
+        after = []
+        before = list(reversed(list(dropwhile(is_blank, reversed(before)))))
+    if before and after and is_blank(before[-1]) and is_blank(after[0]):
+        after = after[1:]
+    return before + after
+
+
+def read_lines(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read().splitlines(keepends=True)
+
+
+# ---------------------------------------------------------------- finding the repo
+
+def section_name_for(arg):
+    """The section name an argument names: a path under HOME, or None for a bare name.
+
+    A bare name (no `/', not `.' or `~') is always a name, even where the
+    current directory holds a folder of that name: the folder may not be the
+    repo mr lists.
+    """
+    if os.sep in arg or arg.startswith((".", "~")):
+        path = os.path.realpath(os.path.abspath(os.path.expanduser(arg))) if not os.path.islink(arg.rstrip("/")) \
+            else os.path.abspath(os.path.expanduser(arg.rstrip("/")))
+        home = os.path.realpath(HOME)
+        for root in (home, HOME):
+            if path == root or path.startswith(root + os.sep):
+                return os.path.relpath(path, root)
+        die(f"{arg} is not under {HOME}, where mr's sections live")
+    return None
+
+
+def listed_sections():
+    """[(label, path, section name)] for every repo section in the files that exist."""
+    return [(label, path, name)
+            for label, path in CONFIGS if os.path.isfile(path)
+            for _, name in sections(read_lines(path)) if name != "DEFAULT"]
+
+
+def find(arg):
+    """[(label, path, section name)] for every file listing the repo arg names.
+
+    A section's full name (`Repos/ds/old-thing') is taken as that section
+    wherever the command runs; anything else with a `/' is a path.
+    """
+    listed = listed_sections()
+    exact = arg.rstrip("/")
+    if any(name == exact for _, _, name in listed):
+        wanted = exact
+    else:
+        wanted = section_name_for(arg)
+    found = [(label, path, name) for label, path, name in listed
+             if (wanted is not None and name == wanted) or
+                (wanted is None and os.path.basename(name).lower() == arg.lower())]
+    names = sorted({name for _, _, name in found})
+    if not found:
+        die(f"no section for {arg} in {', '.join(p for _, p in CONFIGS if os.path.isfile(p))}")
+    if len(names) > 1:
+        die(f"{arg} names more than one section ({', '.join(names)}); give the full path")
+    return found
+
+
+# ---------------------------------------------------------------- the folder
+
+def describe_folder(folder):
+    """{kind: missing|link|plain|not-git|repo|worktree|submodule, ...} for the repo's folder."""
+    if os.path.islink(folder):
+        return {"kind": "link", "target": os.readlink(folder)}
+    if not os.path.exists(folder):
+        return {"kind": "missing"}
+    if not os.path.isdir(folder):
+        return {"kind": "plain"}
+    code, top = git("rev-parse", "--show-toplevel", cwd=folder)
+    if code != 0 or os.path.realpath(top) != os.path.realpath(folder):
+        return {"kind": "not-git"}
+    _, superproject = git("rev-parse", "--show-superproject-working-tree", cwd=folder)
+    if superproject:
+        return {"kind": "submodule", "superproject": superproject}
+    _, git_dir = git("rev-parse", "--absolute-git-dir", cwd=folder)
+    _, common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=folder)
+    if os.path.realpath(git_dir) != os.path.realpath(common):
+        return {"kind": "worktree", "main": os.path.dirname(os.path.realpath(common)),
+                "locked": os.path.exists(os.path.join(git_dir, "locked"))}
+    return {"kind": "repo"}
+
+
+def safety_check(folder, fetch):
+    """(clean?, report) from git safe-to-delete on folder."""
+    result = subprocess.run([*SAFE, *([] if fetch else ["--no-fetch"]), folder],
+                            capture_output=True, text=True)
+    return result.returncode == 0, (result.stdout + result.stderr).rstrip()
+
+
+def delete_folder(folder, info):
+    """Remove the folder as its kind requires."""
+    if info["kind"] == "worktree":
+        if info["locked"]:
+            subprocess.run(["git", "-C", info["main"], "worktree", "unlock", folder], check=True)
+        subprocess.run(["git", "-C", info["main"], "worktree", "remove", folder], check=True)
+    else:
+        shutil.rmtree(folder)
+
+
+# ---------------------------------------------------------------- committing
+
+def run_git(top, *args):
+    """Run git in top; (ok?, its error output)."""
+    result = subprocess.run(["git", "-C", top, *args], capture_output=True, text=True)
+    return result.returncode == 0, (result.stderr or result.stdout).strip()
+
+
+def commit(label, path, name, push):
+    """Commit the edit to path in its repo as the label says: (ok?, a line for the report).
+    Not ok when the commit or the push of the private list failed; the edit stays."""
+    if label == "local":
+        return True, f"{path}: not committed (this machine's own file)"
+    directory = os.path.dirname(path)
+    code, top = git("rev-parse", "--show-toplevel", cwd=directory)
+    if code != 0:
+        return True, f"{path}: not in a git repo; not committed"
+    relative = os.path.relpath(os.path.realpath(path), os.path.realpath(top))
+    message = f"mrconfig: deregister {name}"
+    for step in (("add", "--", relative), ("commit", "-q", "-m", message, "--", relative)):
+        ok, error = run_git(top, *step)
+        if not ok:
+            return False, f"{path}: edited, but git {step[0]} FAILED in {top}: {error}"
+    if label == "private" and push:
+        ok, error = run_git(top, "push", "-q")
+        if not ok:
+            return False, f"{path}: committed in {top}, push FAILED: {error}"
+        return True, f"{path}: committed and pushed in {top}; bump the submodule in dot_files"
+    return True, f"{path}: committed in {top}" + ("" if label == "private" else ", not pushed (public)")
+
+
+def dirty_before(path):
+    """True when path already has uncommitted changes in its repo."""
+    directory = os.path.dirname(path)
+    code, top = git("rev-parse", "--show-toplevel", cwd=directory)
+    if code != 0:
+        return False
+    _, status = git("status", "--porcelain", "--", os.path.realpath(path), cwd=top)
+    return bool(status)
+
+
+# ---------------------------------------------------------------- main
+
+def main(argv):
+    options = {"yes": False, "delete": False, "force": False, "fetch": True, "commit": True, "push": True}
+    flags = {"--yes": ("yes", True), "-y": ("yes", True), "--delete": ("delete", True),
+             "--force": ("force", True), "--no-fetch": ("fetch", False),
+             "--no-commit": ("commit", False), "--no-push": ("push", False)}
+    targets = []
+    for arg in argv:
+        if arg in ("-h", "--help"):
+            print(__doc__)
+            return 0
+        if arg in flags:
+            key, value = flags[arg]
+            options[key] = value
+        elif arg.startswith("-"):
+            die(f"unknown option {arg} (try --help)")
+        else:
+            targets.append(arg)
+    if len(targets) != 1:
+        die("give one repo: a path under ~ or a section's name (try --help)")
+
+    found = find(targets[0])
+    name = found[0][2]
+    folder = os.path.join(HOME, name)
+    info = describe_folder(folder)
+
+    print(f"section [{name}]")
+    edits = []
+    for label, path, _ in found:
+        lines = read_lines(path)
+        header = next(i for i, n in sections(lines) if n == name)
+        start, end = section_range(lines, header)
+        edits.append((label, path, lines, start, end))
+        print(f"  in {path} ({label}), lines {start + 1}-{end}:")
+        for line in lines[start:end]:
+            print(f"    - {line.rstrip()}")
+        _, kept = owned_comments_start(lines, header)
+        if kept:
+            print(f"  kept lines {kept[0] + 1}-{kept[1]}, a comment that runs on from the section above;"
+                  " remove it by hand if it is about this one:")
+            for line in lines[kept[0]:kept[1]]:
+                print(f"    = {line.rstrip()}")
+
+    print(f"folder {folder}: {info['kind']}" + {
+        "worktree": f" of {info.get('main')}" + (" (locked)" if info.get("locked") else ""),
+        "link": f" -> {info.get('target')}",
+        "submodule": f" of {info.get('superproject')}",
+    }.get(info["kind"], ""))
+
+    clean, report = True, ""
+    if info["kind"] in ("repo", "worktree", "submodule"):
+        clean, report = safety_check(folder, options["fetch"])
+        print(report)
+
+    refusal = None
+    if options["delete"]:
+        if info["kind"] == "link":
+            refusal = "it is a symlink; remove the link yourself if you mean to"
+        elif info["kind"] == "submodule":
+            refusal = f"it is a submodule of {info['superproject']}; git rm it there"
+        elif info["kind"] in ("not-git", "plain"):
+            refusal = "it is not a git checkout; nothing vouches that it is kept elsewhere"
+        elif not clean:
+            refusal = "git safe-to-delete found something only this folder has"
+    elif not clean and not options["force"]:
+        refusal = ("git safe-to-delete found something only this folder has, and an "
+                   "deregistered repo is no longer pushed automatically; push it, or --force")
+    if refusal:
+        print(f"refused: {refusal}")
+        return 1
+
+    if not options["yes"]:
+        print("dry run: nothing changed; --yes to " + ("deregister and delete" if options["delete"] else "deregister"))
+        return 0
+
+    failed = False
+    for label, path, lines, start, end in edits:
+        was_dirty = options["commit"] and dirty_before(path)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join(remove_range(lines, start, end)))
+        if not options["commit"]:
+            print(f"{path}: edited, not committed (--no-commit)")
+        elif was_dirty:
+            print(f"{path}: edited, not committed: it already had other uncommitted changes")
+        else:
+            ok, line = commit(label, path, name, options["push"])
+            print(line)
+            failed = failed or not ok
+
+    if options["delete"] and info["kind"] in ("repo", "worktree"):
+        if failed:
+            print(f"not deleted {folder}: finish the commit or push above first, then run again with --delete")
+            return 1
+        try:
+            delete_folder(folder, info)
+        except (subprocess.CalledProcessError, OSError) as error:
+            print(f"delete FAILED for {folder}: {error}")
+            return 1
+        print(f"deleted {folder}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
