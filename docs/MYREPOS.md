@@ -477,21 +477,21 @@ Do not run a bare `mr register`. It appends to `~/.mrconfig`, which under
 Guix Home is a read-only store symlink (it fails) and on native hosts is the
 repo file itself (it edits your dotfiles behind your back).
 
-## Removing a repo: `mr-unregister`
+## Removing a repo: `mr-deregister`
 
-mr has `register` but no way back. `mr-unregister` takes a repo's section out
+mr has `register` but no way back. `mr-deregister` takes a repo's section out
 of whichever of the three files lists it, after `git safe-to-delete` has
 checked that nothing exists only in its folder (unpushed commits on any
 branch, stashes, local-only branches and tags, ignored and uncommitted files,
 submodules). It is a dry run until `--yes`:
 
 ```bash
-mr-unregister old-thing                  # show the lines it would remove, and the check
-mr-unregister old-thing --yes            # remove the section
-mr-unregister old-thing --delete --yes   # and the folder
+mr-deregister old-thing                  # show the lines it would remove, and the check
+mr-deregister old-thing --yes            # remove the section
+mr-deregister old-thing --delete --yes   # and the folder
 ```
 
-- Unregistering alone keeps the folder, but a private repo then stops being
+- Deregistering alone keeps the folder, but a private repo then stops being
   pushed automatically, so an unclean check refuses unless `--force`.
 - `--delete` refuses whenever the check is not clean. A git worktree goes
   through `git worktree remove`; a symlink, a submodule or a non-git folder is

@@ -3006,7 +3006,7 @@ check-prob-tests:
 check-mr-tests:
 	@python3 tests/mr/pushahead.py
 	@python3 tests/mr/multiple-directories.py
-	@python3 tests/mr/unregister.py
+	@python3 tests/mr/deregister.py
 	@bash tests/mr/pushahead-private.sh
 	@bash tests/push-recovery/start.sh
 

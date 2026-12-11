@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Run bin/mr-unregister against throwaway mr configs and git repos.
+"""Run bin/mr-deregister against throwaway mr configs and git repos.
 
 Every path the script touches is moved into a temporary directory with its
-MR_UNREGISTER_* overrides: a fake HOME holding the repos, and the public,
+MR_DEREGISTER_* overrides: a fake HOME holding the repos, and the public,
 private and local config files.  The safety check is the real
 bin/git-safe-to-delete with --no-fetch, so no network and no mr binary are
 needed.  A repo is made "safe" by giving it a local bare `origin' and pushing
 everything to it.
 
-  python3 tests/mr/unregister.py -v
+  python3 tests/mr/deregister.py -v
 """
 import os
 from pathlib import Path
@@ -17,7 +17,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "bin" / "mr-unregister"
+SCRIPT = ROOT / "bin" / "mr-deregister"
 SAFE = f"{ROOT / 'bin' / 'git-safe-to-delete'} --no-fetch"
 
 # A git environment that works in a clean account and ignores the user's own
@@ -99,7 +99,7 @@ def section(name):
     return f"[{name}]\ncheckout = git clone x {os.path.basename(name)}\n\n"
 
 
-class Unregister(unittest.TestCase):
+class Deregister(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -112,11 +112,11 @@ class Unregister(unittest.TestCase):
         self.private = self.configs / "private"
         self.local = self.configs / "local"
         self.env = dict(os.environ, **GIT_ENV,
-                        MR_UNREGISTER_HOME=str(self.home),
-                        MR_UNREGISTER_PUBLIC=str(self.public),
-                        MR_UNREGISTER_PRIVATE=str(self.private),
-                        MR_UNREGISTER_LOCAL=str(self.local),
-                        MR_UNREGISTER_SAFE=SAFE)
+                        MR_DEREGISTER_HOME=str(self.home),
+                        MR_DEREGISTER_PUBLIC=str(self.public),
+                        MR_DEREGISTER_PRIVATE=str(self.private),
+                        MR_DEREGISTER_LOCAL=str(self.local),
+                        MR_DEREGISTER_SAFE=SAFE)
 
     # ------------------------------------------------------------ helpers
 
@@ -129,7 +129,7 @@ class Unregister(unittest.TestCase):
         return result.stdout.strip()
 
     def run_script(self, *args):
-        """Run mr-unregister from a neutral directory; return the CompletedProcess."""
+        """Run mr-deregister from a neutral directory; return the CompletedProcess."""
         return subprocess.run([str(SCRIPT), *args], cwd=self.root, env=self.env,
                               capture_output=True, text=True)
 
@@ -258,12 +258,12 @@ checkout = git clone x next
 
     def test_private_is_committed_and_pushed(self):
         directory, real = self.config_repo(self.private, PUBLIC, remote=True)
-        self.env["MR_UNREGISTER_PRIVATE"] = str(real)
+        self.env["MR_DEREGISTER_PRIVATE"] = str(real)
         self.assert_status(self.run_script("old-thing", "--yes"), 0)
         self.assertEqual(real.read_text(), PUBLIC_WITHOUT_OLD_THING)
         self.assertEqual(self.git("status", "--porcelain", cwd=directory), "")
         self.assertEqual(self.git("log", "-1", "--format=%s", cwd=directory),
-                         "mrconfig: unregister Repos/old-thing")
+                         "mrconfig: deregister Repos/old-thing")
         self.assertEqual(self.git("rev-parse", "HEAD", cwd=directory),
                          self.git("rev-parse", "origin/main", cwd=directory))
         remote = self.root / "remotes" / "private-config.git"
@@ -272,25 +272,25 @@ checkout = git clone x next
 
     def test_private_no_push(self):
         directory, real = self.config_repo(self.private, PUBLIC, remote=True)
-        self.env["MR_UNREGISTER_PRIVATE"] = str(real)
+        self.env["MR_DEREGISTER_PRIVATE"] = str(real)
         self.assert_status(self.run_script("old-thing", "--yes", "--no-push"), 0)
         self.assertEqual(self.git("rev-list", "--count", "origin/main..HEAD", cwd=directory), "1")
 
     def test_public_is_committed_not_pushed(self):
         directory, real = self.config_repo(self.public, PUBLIC, remote=True)
-        self.env["MR_UNREGISTER_PUBLIC"] = str(real)
+        self.env["MR_DEREGISTER_PUBLIC"] = str(real)
         remote = self.root / "remotes" / "public-config.git"
         before = self.git("rev-parse", "main", cwd=remote)
         self.assert_status(self.run_script("old-thing", "--yes"), 0)
         self.assertEqual(real.read_text(), PUBLIC_WITHOUT_OLD_THING)
         self.assertEqual(self.git("status", "--porcelain", cwd=directory), "")
         self.assertEqual(self.git("log", "-1", "--format=%s", cwd=directory),
-                         "mrconfig: unregister Repos/old-thing")
+                         "mrconfig: deregister Repos/old-thing")
         self.assertEqual(self.git("rev-parse", "main", cwd=remote), before)
 
     def test_local_is_never_committed(self):
         directory, real = self.config_repo(self.local, PUBLIC)
-        self.env["MR_UNREGISTER_LOCAL"] = str(real)
+        self.env["MR_DEREGISTER_LOCAL"] = str(real)
         head = self.git("rev-parse", "HEAD", cwd=directory)
         self.assert_status(self.run_script("old-thing", "--yes"), 0)
         self.assertEqual(real.read_text(), PUBLIC_WITHOUT_OLD_THING)
@@ -299,7 +299,7 @@ checkout = git clone x next
 
     def test_no_commit_edits_only(self):
         directory, real = self.config_repo(self.public, PUBLIC)
-        self.env["MR_UNREGISTER_PUBLIC"] = str(real)
+        self.env["MR_DEREGISTER_PUBLIC"] = str(real)
         head = self.git("rev-parse", "HEAD", cwd=directory)
         self.assert_status(self.run_script("old-thing", "--yes", "--no-commit"), 0)
         self.assertEqual(real.read_text(), PUBLIC_WITHOUT_OLD_THING)
@@ -316,7 +316,7 @@ checkout = git clone x next
 
     def test_file_with_other_uncommitted_change_is_not_committed(self):
         directory, real = self.config_repo(self.public, PUBLIC)
-        self.env["MR_UNREGISTER_PUBLIC"] = str(real)
+        self.env["MR_DEREGISTER_PUBLIC"] = str(real)
         real.write_text(PUBLIC + "\n[Repos/unrelated]\nx = 1\n")
         head = self.git("rev-parse", "HEAD", cwd=directory)
         self.assert_status(self.run_script("old-thing", "--yes"), 0)
@@ -326,7 +326,7 @@ checkout = git clone x next
 
     def test_other_staged_file_is_not_swept_into_the_commit(self):
         directory, real = self.config_repo(self.public, PUBLIC)
-        self.env["MR_UNREGISTER_PUBLIC"] = str(real)
+        self.env["MR_DEREGISTER_PUBLIC"] = str(real)
         (directory / "other").write_text("staged elsewhere\n")
         self.git("add", "other", cwd=directory)
         self.assert_status(self.run_script("old-thing", "--yes"), 0)
@@ -383,7 +383,7 @@ checkout = git clone x next
     def test_failed_private_push_exits_1_and_keeps_the_folder(self):
         # A private list whose repo has no remote: the commit is made, the push fails.
         directory, real = self.config_repo(self.private, PUBLIC, remote=False)
-        self.env["MR_UNREGISTER_PRIVATE"] = str(real)
+        self.env["MR_DEREGISTER_PRIVATE"] = str(real)
         folder = self.safe_repo("old-thing")
         result = self.run_script("old-thing", "--delete", "--yes")
         self.assert_status(result, 1)
@@ -393,7 +393,7 @@ checkout = git clone x next
         self.assertTrue(folder.exists())
         self.assertEqual(real.read_text(), PUBLIC_WITHOUT_OLD_THING)
         self.assertEqual(self.git("log", "-1", "--format=%s", cwd=directory),
-                         "mrconfig: unregister Repos/old-thing")
+                         "mrconfig: deregister Repos/old-thing")
 
     def test_delete_safe_clone(self):
         self.public.write_text(PUBLIC)
@@ -459,7 +459,7 @@ checkout = git clone x next
         self.public.write_text(section("Repos/plain"))
         self.assert_status(self.run_script("plain", "--delete", "--yes"), 1)
         self.assertTrue((folder / "file").is_file())
-        # Unregistering alone is allowed: the folder stays.
+        # Deregistering alone is allowed: the folder stays.
         self.assert_status(self.run_script("plain", "--yes"), 0)
         self.assertEqual(self.public.read_text(), "")
         self.assertTrue((folder / "file").is_file())

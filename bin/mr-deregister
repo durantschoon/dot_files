@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""mr-unregister -- take a repo out of the mr config, after checking nothing is lost.
+"""mr-deregister -- take a repo out of the mr config, after checking nothing is lost.
 
 mr has `register' but no way back.  This removes a repo's section from the
 file that lists it, and with --delete also removes the local copy:
 
-  mr-unregister ~/Repos/ds/old-thing       show what would happen (dry run)
-  mr-unregister old-thing                  the same, by the section's last name
-  mr-unregister old-thing --yes            remove the section
-  mr-unregister old-thing --delete --yes   remove the section and the folder
+  mr-deregister ~/Repos/ds/old-thing       show what would happen (dry run)
+  mr-deregister old-thing                  the same, by the section's last name
+  mr-deregister old-thing --yes            remove the section
+  mr-deregister old-thing --delete --yes   remove the section and the folder
 
 WHICH FILE
 
@@ -38,7 +38,7 @@ SAFETY
   branch, stashes, local-only branches and tags, ignored and uncommitted files,
   submodules.  Then:
 
-    unregister only   the folder stays, but a private repo stops being pushed
+    deregister only   the folder stays, but a private repo stops being pushed
                       automatically, so anything unpushed would be stranded:
                       refused unless --force.
     --delete          refused whenever the check is not clean; --force does
@@ -54,7 +54,7 @@ OPTIONS
 
   --yes, -y     act; without it nothing is changed
   --delete      also remove the folder
-  --force       unregister although the check found something (not --delete)
+  --force       deregister although the check found something (not --delete)
   --no-fetch    pass --no-fetch to git safe-to-delete
   --no-commit   edit the files, commit nothing
   --no-push     commit, push nothing
@@ -68,9 +68,9 @@ EXIT STATUS
      commit or push)
   2  usage error, or no section by that name
 
-The paths can be moved for tests: MR_UNREGISTER_HOME (default ~),
-MR_UNREGISTER_PUBLIC, MR_UNREGISTER_PRIVATE, MR_UNREGISTER_LOCAL, and
-MR_UNREGISTER_SAFE (the check command, default `git safe-to-delete').
+The paths can be moved for tests: MR_DEREGISTER_HOME (default ~),
+MR_DEREGISTER_PUBLIC, MR_DEREGISTER_PRIVATE, MR_DEREGISTER_LOCAL, and
+MR_DEREGISTER_SAFE (the check command, default `git safe-to-delete').
 """
 import os
 import re
@@ -80,13 +80,13 @@ import subprocess
 import sys
 from itertools import dropwhile
 
-HOME = os.path.expanduser(os.environ.get("MR_UNREGISTER_HOME", "~"))
+HOME = os.path.expanduser(os.environ.get("MR_DEREGISTER_HOME", "~"))
 CONFIGS = [  # (label, path): the files mr reads, in the order they are searched
-    ("public", os.environ.get("MR_UNREGISTER_PUBLIC", os.path.join(HOME, "dot_files/.mrconfig"))),
-    ("private", os.environ.get("MR_UNREGISTER_PRIVATE", os.path.join(HOME, "dot_files/private/mrconfig"))),
-    ("local", os.environ.get("MR_UNREGISTER_LOCAL", os.path.join(HOME, ".mrconfig.local"))),
+    ("public", os.environ.get("MR_DEREGISTER_PUBLIC", os.path.join(HOME, "dot_files/.mrconfig"))),
+    ("private", os.environ.get("MR_DEREGISTER_PRIVATE", os.path.join(HOME, "dot_files/private/mrconfig"))),
+    ("local", os.environ.get("MR_DEREGISTER_LOCAL", os.path.join(HOME, ".mrconfig.local"))),
 ]
-SAFE = shlex.split(os.environ.get("MR_UNREGISTER_SAFE", "git safe-to-delete"))
+SAFE = shlex.split(os.environ.get("MR_DEREGISTER_SAFE", "git safe-to-delete"))
 
 HEADER = re.compile(r"^\[([^\]]+)\]\s*$")
 BANNER = re.compile(r"^#\s*-{5,}")
@@ -94,7 +94,7 @@ BANNER = re.compile(r"^#\s*-{5,}")
 
 def die(message, status=2):
     """Print message to stderr and exit with status."""
-    print(f"mr-unregister: {message}", file=sys.stderr)
+    print(f"mr-deregister: {message}", file=sys.stderr)
     sys.exit(status)
 
 
@@ -302,7 +302,7 @@ def commit(label, path, name, push):
     if code != 0:
         return True, f"{path}: not in a git repo; not committed"
     relative = os.path.relpath(os.path.realpath(path), os.path.realpath(top))
-    message = f"mrconfig: unregister {name}"
+    message = f"mrconfig: deregister {name}"
     for step in (("add", "--", relative), ("commit", "-q", "-m", message, "--", relative)):
         ok, error = run_git(top, *step)
         if not ok:
@@ -392,13 +392,13 @@ def main(argv):
             refusal = "git safe-to-delete found something only this folder has"
     elif not clean and not options["force"]:
         refusal = ("git safe-to-delete found something only this folder has, and an "
-                   "unregistered repo is no longer pushed automatically; push it, or --force")
+                   "deregistered repo is no longer pushed automatically; push it, or --force")
     if refusal:
         print(f"refused: {refusal}")
         return 1
 
     if not options["yes"]:
-        print("dry run: nothing changed; --yes to " + ("unregister and delete" if options["delete"] else "unregister"))
+        print("dry run: nothing changed; --yes to " + ("deregister and delete" if options["delete"] else "deregister"))
         return 0
 
     failed = False
