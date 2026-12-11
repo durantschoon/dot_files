@@ -5,6 +5,7 @@ The term in **Use** is the one to write now. A later row may replace it again.
 
 | Since | Commit | Use | Instead of | Why |
 | --- | --- | --- | --- | --- |
+| 2026-12-11 | `2e6ad31f1f2b31d419e810e21569f4bdfc069a25` | `mr-deregister` | `mr-unregister` | Durant preferred the more formal word; the name changed before the command was merged, so only the earlier commits on its branch say `unregister`, and there is no alias. |
 | 2026-12-07 | `17d31a49c6c4a6939ca9b5b5568ec2f1b3d9dfa2` | `task-*` (`task-status`, `task-rename`, `task-record`, `task-hibernate`, ... the runner-independent commands) | `job-*` | Durant dropped "job" (central-command DECISIONS, 2026-12-06): a named unit of work run by tmux, launchd or Docker is a task, a running agent a session; the `job-*` names remain as wrappers until live state is migrated. |
 | 2026-12-07 | `17d31a49c6c4a6939ca9b5b5568ec2f1b3d9dfa2` | `NAME` (usage word for a task's short name), `TASK_NAME` (session variable) | `TASK`, `JOB_TASK` | Once the unit is a task, the word that names it cannot also be "task"; `JOB_TASK` is still read in sessions created before the rename. |
 | 2026-12-07 | `17d31a49c6c4a6939ca9b5b5568ec2f1b3d9dfa2` | `.tasks.zsh`, `.agent-tasks.zsh` | `.jobs.zsh`, `.agent-jobs.zsh` | The files are named for what they manage; the old names remain as one-line stubs that source the new files. |
