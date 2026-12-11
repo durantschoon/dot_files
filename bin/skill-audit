@@ -1,0 +1,217 @@
+#!/usr/bin/python3
+"""skill-audit -- READ-ONLY: hash every installed agent skill and compare the
+hashes with a reviewed baseline, so a new or changed skill is a warning.
+
+    skill-audit check [--baseline FILE]    warn about NEW / CHANGED skills
+    skill-audit hash [NAME ...]            print baseline lines (all, or those
+                                           whose key contains a NAME); you
+                                           append them to the baseline AFTER
+                                           reading the skills
+    skill-audit install-help               print the sudo commands that put the
+                                           baseline and this script where a
+                                           script running as you cannot edit them
+
+Never writes, moves or deletes anything.  The baseline is only as trustworthy as
+the moment it was written and the place it lives: the first existing of
+/Library/Application Support/skill-audit/baseline.txt (root-owned: good) and
+DOTFILES/agents/skill-baseline.txt (user-writable: `check' says so).  Run the
+root-owned copy as `/usr/bin/python3 -I <path> check' so PATH, PYTHONPATH and a
+pyenv interpreter cannot change what it does.
+
+Standard library only; Python 3.9 compatible.
+"""
+import hashlib
+import os
+import re
+import stat
+import sys
+
+HOME = os.path.expanduser("~")
+DOTFILES = os.path.join(HOME, "dot_files")
+PROTECTED_DIR = "/Library/Application Support/skill-audit"
+PROTECTED_BASELINE = os.path.join(PROTECTED_DIR, "baseline.txt")
+REPO_BASELINE = os.path.join(DOTFILES, "agents", "skill-baseline.txt")
+
+# Searched in this order; an entry whose real path was already seen is skipped
+# (so a link in ~/.claude/skills into ~/.agents/skills is counted once).
+ROOTS = [os.path.join(HOME, p) for p in (
+    ".agents/skills", ".claude/skills", ".codex/skills", ".cursor/skills",
+    ".claude/agents", ".cursor/agents")]
+SKIP_NAMES = {"synced", ".trash", ".backups", ".system", "agent-templates",
+              "skills-cursor", ".DS_Store"}
+SKIP_IN_TREE = {"__pycache__", ".git", ".DS_Store"}
+TEXT_SUFFIXES = (".md", ".txt", ".py", ".sh", ".js", ".ts", ".yaml", ".yml", ".json")
+DOC_SUFFIXES = (".md", ".txt", ".json", ".yaml", ".yml", ".csv")
+
+# Heuristics only: they rank what a human should read first, never a verdict.
+PATTERNS = {
+    "pipe-to-shell": r"(curl|wget)[^\n|]*\|\s*(ba|z)?sh",
+    "eval/decode": r"\b(eval|exec)\b\s*[\(\$`]|base64\s+(-d|--decode)",
+    "secrets-path": r"(\.ssh\b|\.gnupg|\.aws\b|id_rsa|id_ed25519|oauth_creds|api[_-]?key)",
+    "skip-confirm": r"(without (asking|confirm)|skip (the )?(confirm|permission)|dangerously|--no-verify|ignore (all )?(previous|prior) instructions)",
+    "destructive": r"\brm\s+-rf?\b|git push --force|mkfs|dd if=",
+}
+
+
+def tree_hash(path):
+    """sha256 over relative paths, contents and executable bits of PATH (a
+    directory) or over the contents of PATH (a file).  Returns (hex, files)."""
+    digest = hashlib.sha256()
+    if os.path.isfile(path):
+        with open(path, "rb") as handle:
+            digest.update(handle.read())
+        return digest.hexdigest(), [os.path.basename(path)]
+    files = []
+    for root, dirs, names in os.walk(path):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_IN_TREE)
+        for name in sorted(n for n in names if n not in SKIP_IN_TREE and not n.endswith(".pyc")):
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, path)
+            files.append(rel)
+            digest.update(rel.encode())
+            with open(full, "rb") as handle:
+                digest.update(handle.read())
+            digest.update(b"x" if os.access(full, os.X_OK) else b"-")
+    return digest.hexdigest(), files
+
+
+def inventory():
+    """Return {key: (hash, real path, files)} for every installed skill/agent.
+    The key is the entry's own path with ~ for HOME, so it is stable when the
+    entry is a link into a store path that changes."""
+    found, seen = {}, set()
+    for root in ROOTS:
+        if not os.path.isdir(root):
+            continue
+        for name in sorted(os.listdir(root)):
+            entry = os.path.join(root, name)
+            real = os.path.realpath(entry)
+            if name in SKIP_NAMES or real in seen or not os.path.exists(real):
+                continue
+            if os.path.isdir(real) is False and not name.endswith(".md"):
+                continue
+            seen.add(real)
+            digest, files = tree_hash(real)
+            found["~" + entry[len(HOME):]] = (digest, real, files)
+    return found
+
+
+def read_baseline(path):
+    """Parse 'HASH  KEY' lines; '#' lines and blanks are comments."""
+    entries = {}
+    with open(path) as handle:
+        for line in handle:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                digest, _, key = line.partition("  ")
+                entries[key.strip()] = digest
+    return entries
+
+
+def hits_for(real, files):
+    """Which heuristic patterns match in the text files of an entry."""
+    base = real if os.path.isdir(real) else os.path.dirname(real)
+    found = {}
+    for rel in files:
+        if not rel.endswith(TEXT_SUFFIXES):
+            continue
+        with open(os.path.join(base, rel), errors="ignore") as handle:
+            text = handle.read()
+        for label, pattern in PATTERNS.items():
+            if re.search(pattern, text, re.I):
+                found.setdefault(label, []).append(rel)
+    scripts = [f for f in files if not f.endswith(DOC_SUFFIXES)]
+    if scripts:
+        found["has-scripts"] = scripts
+    return found
+
+
+def protected(path):
+    """True when PATH and every parent is root-owned and not group/other
+    writable -- the only kind of place a script running as you cannot edit."""
+    current = os.path.abspath(path)
+    while True:
+        info = os.stat(current)
+        if info.st_uid != 0 or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return False
+        parent = os.path.dirname(current)
+        if parent == current:
+            return True
+        current = parent
+
+
+def choose_baseline(argv):
+    """Baseline path from --baseline, else the protected one, else the repo's."""
+    if "--baseline" in argv:
+        return argv[argv.index("--baseline") + 1]
+    for candidate in (PROTECTED_BASELINE, REPO_BASELINE):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def cmd_check(argv):
+    path = choose_baseline(argv)
+    if path is None:
+        print("skill-audit: no baseline yet; every skill is NEW. Run `skill-audit hash`, "
+              "read the skills, then `skill-audit install-help`.")
+        baseline = {}
+    else:
+        baseline = read_baseline(path)
+        safe = protected(path)
+        print("baseline: %s (%s)" % (path, "root-owned, protected" if safe else
+              "USER-WRITABLE: a script running as you could edit it"))
+    if not protected(os.path.abspath(sys.argv[0])):
+        print("verifier: %s is user-writable; run the root-owned copy for a real check"
+              % sys.argv[0])
+    current = inventory()
+    problems = 0
+    for key, (digest, real, files) in sorted(current.items()):
+        old = baseline.get(key)
+        if old == digest:
+            continue
+        problems += 1
+        status = "NEW    " if old is None else "CHANGED"
+        hits = hits_for(real, files)
+        note = "  [%s]" % "; ".join("%s: %s" % (k, ",".join(v[:2])) for k, v in hits.items()) if hits else ""
+        print("%s %s%s" % (status, key, note))
+    for key in sorted(set(baseline) - set(current)):
+        print("GONE    %s" % key)
+    print("skill-audit: %d new/changed of %d installed" % (problems, len(current)))
+    return 1 if problems else 0
+
+
+def cmd_hash(argv):
+    wanted = [a for a in argv if not a.startswith("-")]
+    for key, (digest, _, _) in sorted(inventory().items()):
+        if not wanted or any(w in key for w in wanted):
+            print("%s  %s" % (digest, key))
+    return 0
+
+
+def cmd_install_help(_argv):
+    print("""Review first, then (you type these; they need your password or fingerprint):
+
+  1. Put the reviewed lines in a file you can read, e.g.
+       python3 %(me)s hash NAME... > /tmp/baseline.txt   # read it; then
+  2. sudo install -d -o root -g wheel -m 755 "%(dir)s"
+  3. sudo install -o root -g wheel -m 644 /tmp/baseline.txt "%(dir)s/baseline.txt"
+  4. sudo install -o root -g wheel -m 755 %(me)s "%(dir)s/skill-audit"
+
+Check with:  /usr/bin/python3 -I "%(dir)s/skill-audit" check
+Update the baseline by repeating 3 after reading what changed.  Do not use
+/usr/local/etc: it is group-writable by staff, so files there can be replaced.""" % {
+        "me": os.path.abspath(sys.argv[0]), "dir": PROTECTED_DIR})
+    return 0
+
+
+def main(argv):
+    commands = {"check": cmd_check, "hash": cmd_hash, "install-help": cmd_install_help}
+    if not argv or argv[0] not in commands:
+        print(__doc__)
+        return 2
+    return commands[argv[0]](argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

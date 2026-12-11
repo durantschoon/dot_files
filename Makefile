@@ -2959,6 +2959,10 @@ check-agent-permissions:
 check-link-dotfile:
 	@sh tests/link-dotfile-smoke.sh
 
+.PHONY: check-skill-audit
+check-skill-audit:
+	@/usr/bin/python3 -I $(CURDIR)/bin/skill-audit check
+
 .PHONY: snapshot-agents-skill-lock
 snapshot-agents-skill-lock:
 	@cp "$$HOME/.agents/.skill-lock.json" "$(CURDIR)/agents/skill-lock.json"
