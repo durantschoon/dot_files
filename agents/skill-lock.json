@@ -1,0 +1,401 @@
+{
+  "dismissed": {
+    "findSkillsPrompt": true
+  },
+  "lastSelectedAgents": [
+    "amp",
+    "cline",
+    "codex",
+    "cursor",
+    "droid",
+    "gemini-cli",
+    "github-copilot",
+    "kilo",
+    "kimi-code-cli",
+    "opencode",
+    "warp",
+    "zed"
+  ],
+  "skills": {
+    "ask-matt": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.317Z",
+      "skillFolderHash": "da068f2392e1144469cbc602ffff96ef47881a88",
+      "skillPath": ".agents/skills/ask-matt/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.317Z"
+    },
+    "bitbottle": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.314Z",
+      "skillFolderHash": "61e811591c46ec3a991ab58104744ba6932699d4",
+      "skillPath": "skills/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.314Z"
+    },
+    "code-review": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.317Z",
+      "skillFolderHash": "d8e341cee7980127dddda05159bedf25dc853615",
+      "skillPath": ".agents/skills/code-review/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.317Z"
+    },
+    "codebase-design": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.318Z",
+      "skillFolderHash": "07ba1cd60efc12d0d3a083005c1d9651cf15e39a",
+      "skillPath": ".agents/skills/codebase-design/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.318Z"
+    },
+    "companion-clis": {
+      "installedAt": "2026-08-26T10:16:41.794Z",
+      "pluginName": "runpod",
+      "skillFolderHash": "864689101fd9508373fbff9661fd9f0e8b54d8f5",
+      "skillPath": "plugins/runpod/skills/companion-clis/SKILL.md",
+      "source": "runpod/runpod-plugins-official",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/runpod/runpod-plugins-official.git",
+      "updatedAt": "2026-08-26T10:16:56.305Z"
+    },
+    "diagnosing-bugs": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.318Z",
+      "skillFolderHash": "de4236cf34757c4e9ea7afe78d46c023213ff254",
+      "skillPath": ".agents/skills/diagnosing-bugs/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.318Z"
+    },
+    "domain-modeling": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.319Z",
+      "skillFolderHash": "ea30ee454ba264543dbe40737973b1a5afb9f0e6",
+      "skillPath": ".agents/skills/domain-modeling/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.319Z"
+    },
+    "find-skills": {
+      "installedAt": "2026-09-24T00:24:41.317Z",
+      "skillFolderHash": "76a98a285cb0434f3d39e1a873823556330e398b",
+      "skillPath": "skills/find-skills/SKILL.md",
+      "source": "vercel-labs/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/skills.git",
+      "updatedAt": "2026-09-24T00:24:41.317Z"
+    },
+    "flash": {
+      "installedAt": "2026-08-26T10:16:41.797Z",
+      "pluginName": "runpod",
+      "skillFolderHash": "e776ff4f9c37887265b987fd340ffe2317991df0",
+      "skillPath": "plugins/runpod/skills/flash/SKILL.md",
+      "source": "runpod/runpod-plugins-official",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/runpod/runpod-plugins-official.git",
+      "updatedAt": "2026-08-26T10:16:56.306Z"
+    },
+    "grill-me": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.319Z",
+      "skillFolderHash": "3df14e2d3a89459bf300614be9247e3ce74798f8",
+      "skillPath": ".agents/skills/grill-me/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.319Z"
+    },
+    "grill-with-docs": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.320Z",
+      "skillFolderHash": "eedaf2562c83155115e9c649fa3ecaac2e10e81d",
+      "skillPath": ".agents/skills/grill-with-docs/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.320Z"
+    },
+    "grilling": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.320Z",
+      "skillFolderHash": "f0732035b8b1b60ae39454e4191caef32fa91903",
+      "skillPath": ".agents/skills/grilling/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.320Z"
+    },
+    "handoff": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.321Z",
+      "skillFolderHash": "2242e8f05424b8c2ae94194a90d97b88d16108ec",
+      "skillPath": ".agents/skills/handoff/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.321Z"
+    },
+    "implement": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.321Z",
+      "skillFolderHash": "f07d230f645fc9ac390cf13a450bbff12ad791a3",
+      "skillPath": ".agents/skills/implement/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.321Z"
+    },
+    "implement-spec": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.322Z",
+      "skillFolderHash": "0cfefc751d0cb64f0c948ffcb17e13b94e778f08",
+      "skillPath": ".agents/skills/implement-spec/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.322Z"
+    },
+    "improve-codebase-architecture": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.322Z",
+      "skillFolderHash": "39bd9cc130f7dfcc4e3ea0b3613f6ebed0d0ad2b",
+      "skillPath": ".agents/skills/improve-codebase-architecture/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.322Z"
+    },
+    "pr": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.322Z",
+      "skillFolderHash": "00b896d811adffad747c7ca30078d909d60c7f93",
+      "skillPath": ".agents/skills/pr/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.322Z"
+    },
+    "prototype": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.323Z",
+      "skillFolderHash": "e41d92e171f074a2b6887d8f6faca4a15c83d1ca",
+      "skillPath": ".agents/skills/prototype/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.323Z"
+    },
+    "research": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.323Z",
+      "skillFolderHash": "0a6796c5667e95ed2301ba7381c123b4acb2ae1a",
+      "skillPath": ".agents/skills/research/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.323Z"
+    },
+    "retro": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.324Z",
+      "skillFolderHash": "335c1862a43da9d629abafdb79ca0c0de118be08",
+      "skillPath": ".agents/skills/retro/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.324Z"
+    },
+    "runpod": {
+      "installedAt": "2026-08-26T10:16:41.798Z",
+      "pluginName": "runpod",
+      "skillFolderHash": "2541a1ef51a0ae50f7208b6e67fdc5d26b35128d",
+      "skillPath": "plugins/runpod/skills/runpod/SKILL.md",
+      "source": "runpod/runpod-plugins-official",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/runpod/runpod-plugins-official.git",
+      "updatedAt": "2026-08-26T10:16:56.306Z"
+    },
+    "runpod-comfyui-models": {
+      "installedAt": "2026-08-26T10:16:41.799Z",
+      "pluginName": "runpod",
+      "skillFolderHash": "ed116ba7db35d07b3236747cc1061603595c6ebb",
+      "skillPath": "plugins/runpod/skills/runpod-comfyui-models/SKILL.md",
+      "source": "runpod/runpod-plugins-official",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/runpod/runpod-plugins-official.git",
+      "updatedAt": "2026-08-26T10:16:56.307Z"
+    },
+    "runpod-mcp": {
+      "installedAt": "2026-08-26T10:16:41.800Z",
+      "pluginName": "runpod",
+      "skillFolderHash": "b3ee6c3a7184ecd955988bfff8237f445987e51d",
+      "skillPath": "plugins/runpod/skills/runpod-mcp/SKILL.md",
+      "source": "runpod/runpod-plugins-official",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/runpod/runpod-plugins-official.git",
+      "updatedAt": "2026-08-26T10:16:56.307Z"
+    },
+    "runpod-migrate": {
+      "installedAt": "2026-08-26T10:16:41.801Z",
+      "pluginName": "runpod",
+      "skillFolderHash": "c9e011e54d100d84aaf8e7a4e0e983008f859c0f",
+      "skillPath": "plugins/runpod/skills/runpod-migrate/SKILL.md",
+      "source": "runpod/runpod-plugins-official",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/runpod/runpod-plugins-official.git",
+      "updatedAt": "2026-08-26T10:16:56.308Z"
+    },
+    "runpod-templates": {
+      "installedAt": "2026-08-26T10:16:41.802Z",
+      "pluginName": "runpod",
+      "skillFolderHash": "9c5b13084fd24c88489512e903d6c73ce812f94a",
+      "skillPath": "plugins/runpod/skills/runpod-templates/SKILL.md",
+      "source": "runpod/runpod-plugins-official",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/runpod/runpod-plugins-official.git",
+      "updatedAt": "2026-08-26T10:16:56.308Z"
+    },
+    "runpod-usage": {
+      "installedAt": "2026-08-26T10:16:41.803Z",
+      "pluginName": "runpod",
+      "skillFolderHash": "a110ca38346cfdf139732474188962de6585572f",
+      "skillPath": "plugins/runpod/skills/runpod-usage/SKILL.md",
+      "source": "runpod/runpod-plugins-official",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/runpod/runpod-plugins-official.git",
+      "updatedAt": "2026-08-26T10:16:56.309Z"
+    },
+    "runpodctl": {
+      "installedAt": "2026-08-26T10:16:41.804Z",
+      "pluginName": "runpod",
+      "skillFolderHash": "cc51663953dd7195aa0ec96fc905e763966a8082",
+      "skillPath": "plugins/runpod/skills/runpodctl/SKILL.md",
+      "source": "runpod/runpod-plugins-official",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/runpod/runpod-plugins-official.git",
+      "updatedAt": "2026-08-26T10:16:56.309Z"
+    },
+    "setup-matt-pocock-skills": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.324Z",
+      "skillFolderHash": "b1568cde855a189b16e5d7dd8a0fa4c3f156bc2e",
+      "skillPath": ".agents/skills/setup-matt-pocock-skills/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.324Z"
+    },
+    "tdd": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.324Z",
+      "skillFolderHash": "23d3c0eae85edf917b66932c067a3d61a6089d2a",
+      "skillPath": ".agents/skills/tdd/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.324Z"
+    },
+    "teach": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.325Z",
+      "skillFolderHash": "2ab11f2f51f3c29771edb5d4258d807a49462491",
+      "skillPath": ".agents/skills/teach/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.325Z"
+    },
+    "to-questionnaire": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.325Z",
+      "skillFolderHash": "46dfbeeba12a9e52eef446676f42e7551023d9a9",
+      "skillPath": ".agents/skills/to-questionnaire/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.325Z"
+    },
+    "to-spec": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.326Z",
+      "skillFolderHash": "136b9651747cfccbfbb7c50a6b0dfb757e7547d2",
+      "skillPath": ".agents/skills/to-spec/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.326Z"
+    },
+    "to-tickets": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.326Z",
+      "skillFolderHash": "b32c94e5a51c24ee9c41fcb7fe9ea9fff9af6369",
+      "skillPath": ".agents/skills/to-tickets/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.326Z"
+    },
+    "triage": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.327Z",
+      "skillFolderHash": "4cb951d62ecccaed601cdc5f9a1b7b3d8a799635",
+      "skillPath": ".agents/skills/triage/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.327Z"
+    },
+    "wait-what": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.327Z",
+      "skillFolderHash": "c8b050e6b8c711be1a9008ceacb2126914f0763e",
+      "skillPath": ".agents/skills/wait-what/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.327Z"
+    },
+    "wayfinder": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.327Z",
+      "skillFolderHash": "8ec0462658381bd1606d3f9db14ffc67df6a2a43",
+      "skillPath": ".agents/skills/wayfinder/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.327Z"
+    },
+    "wizard": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.328Z",
+      "skillFolderHash": "0a163daf092c6f361158ca9627e81f2cb5230574",
+      "skillPath": ".agents/skills/wizard/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.328Z"
+    },
+    "writing-for-agents": {
+      "commit": "4d29c5b415025cc8f455e4e8f27f20103dd02ae6",
+      "installedAt": "2026-12-10T23:42:03.328Z",
+      "skillFolderHash": "ad2925850efb8973a72d2e666f7a975f9a2d4a9b",
+      "skillPath": ".agents/skills/writing-for-agents/SKILL.md",
+      "source": "proggarapsody/bitbottle",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/proggarapsody/bitbottle.git",
+      "updatedAt": "2026-12-10T23:42:03.328Z"
+    }
+  },
+  "version": 3
+}

@@ -2959,6 +2959,11 @@ check-agent-permissions:
 check-link-dotfile:
 	@sh tests/link-dotfile-smoke.sh
 
+.PHONY: snapshot-agents-skill-lock
+snapshot-agents-skill-lock:
+	@cp "$$HOME/.agents/.skill-lock.json" "$(CURDIR)/agents/skill-lock.json"
+	@echo "snapshot: agents/skill-lock.json (commit it; skills reinstall from the sources and commits it names)"
+
 .PHONY: check-skill-provenance
 check-skill-provenance:
 	@$(CURDIR)/bin/skill-provenance "$(CURDIR)"

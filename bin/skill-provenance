@@ -9,6 +9,9 @@
 # An entry is fine when it is a symlink resolving into DOTFILES_DIR (or a Guix
 # store link named claude-skill-* / gemini-skill-* / dotfiles-skill-*).  Anything else prints
 # "ORPHAN <path> (<why>)" plus the mv that would set it aside (never run).
+# Skills installed by the `skills` CLI count as tracked when ~/.agents/.skill-lock.json
+# lists them (it records source repo + pinned commit; a snapshot is kept in
+# agents/skill-lock.json): a locked entry in ~/.agents/skills, and any link into one.
 # Exit 1 when there is any orphan.  Never writes, moves or deletes.
 set -u
 dot=${1:-$HOME/dot_files}
@@ -16,6 +19,14 @@ allow=",${ALLOW:-},"
 [ -f "$dot/.skill-provenance-allow" ] && \
     allow="$allow$(tr '\n' ',' < "$dot/.skill-provenance-allow")"
 orphans=0
+
+# names the skills CLI has locked (needs python3; without it nothing counts as locked)
+lock="$HOME/.agents/.skill-lock.json"
+locked=","
+if [ -f "$lock" ] && command -v python3 >/dev/null 2>&1; then
+    locked=",$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1])).get("skills", {})))' "$lock" 2>/dev/null),"
+fi
+agents_real=$(cd "$HOME/.agents/skills" 2>/dev/null && pwd -P)
 
 # generated agent files carry this marker instead of being links
 generated() { grep -q 'GENERATED FILE' "$1" 2>/dev/null; }
@@ -28,8 +39,15 @@ check_root() {
         name=$(basename "$p")
         case "$name" in synced|.trash|.backups|.system|agent-templates|skills-cursor) continue ;; esac
         case "$allow" in *",$name,"*) continue ;; esac
+        [ "$root" = "$HOME/.agents/skills" ] && case "$locked" in *",$name,"*) continue ;; esac
         if [ -L "$p" ]; then
             dest=$(readlink "$p")
+            resolved=$(cd "$p" 2>/dev/null && pwd -P)
+            if [ -n "${agents_real:-}" ]; then
+                case "$resolved" in
+                    "$agents_real"/*) case "$locked" in *",${resolved#"$agents_real"/},"*) continue ;; esac ;;
+                esac
+            fi
             case "$dest" in
                 "$dot"/*|/gnu/store/*-claude-skill-*|/gnu/store/*-gemini-skill-*|/gnu/store/*-dotfiles-skill-*) continue ;;
             esac
