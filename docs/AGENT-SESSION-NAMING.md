@@ -62,3 +62,8 @@ ID when present, checkout/worktree and repository as separate facts; tolerate
 missing fields, ambiguity, renames, offline machines and name collisions. The
 session naming convention describes discovery, not a message transport or a
 delivery acknowledgment. Inspect the actual sending and reply path separately.
+
+A more durable naming convention is being developed separately; it may include
+the existing short ID in the session name. That is not yet an established
+contract. Until it is adopted and documented here, do not infer an ID from a
+name or rely on a proposed format.
