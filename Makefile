@@ -292,6 +292,13 @@ help-text:
 	@echo "  make guard-identity - Stop unless this account is the owner's or has run setup-identity (first step of setup-native-links)"
 	@echo "  make check-setup-identity-tests - Run the bin/setup-identity and bin/check-identity smoke test (scratch HOME)"
 	@echo "  make check-brew-ensure-tests - Run the bin/brew-ensure smoke test (fake brew; installs nothing)"
+	@echo "  make install-agent-skills - Install the skills agents/skill-lock.json names that are missing"
+	@echo "                       from ~/.agents/skills: three allowed GitHub sources, each verified by"
+	@echo "                       folder hash, nothing overwritten (docs/AGENT-SKILLS.md). make apply"
+	@echo "                       runs it only with INSTALL_AGENT_SKILLS=1"
+	@echo "  make plan-agent-skills - What install-agent-skills would do (local, read-only, no network)"
+	@echo "  make check-agent-skills-tests - Run the bin/skill-install smoke test (scratch HOME, local"
+	@echo "                       fixture repos, no network; not part of 'make check')"
 	@echo ""
 	@echo "Guix System and Home:"
 	@echo "  make apply         - Apply Guix Home configuration (default; bare make runs this;"
@@ -1888,6 +1895,7 @@ apply: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	fi
 	@$(MAKE) --no-print-directory unlock-ssh-keys
 	$(EXPECTED_WARNINGS_SUMMARY)
+	$(if $(filter 1,$(INSTALL_AGENT_SKILLS)),@$(MAKE) --no-print-directory install-agent-skills || echo "WARNING: install-agent-skills failed; the deploy above is done and stays. See: make plan-agent-skills")
 	@# Last on purpose: the cloud-dirs step is unfinished and can fail, and a
 	@# failure here must not skip anything above it.
 	@$(MAKE) --no-print-directory check-cloud-dirs
@@ -2967,6 +2975,23 @@ check-skill-audit:
 snapshot-agents-skill-lock:
 	@cp "$$HOME/.agents/.skill-lock.json" "$(CURDIR)/agents/skill-lock.json"
 	@echo "snapshot: agents/skill-lock.json (commit it; skills reinstall from the sources and commits it names)"
+
+# Reinstall missing skills from the lock (bin/skill-install, docs/AGENT-SKILLS.md).
+# /usr/bin/python3 where it exists (macOS: not the pyenv shim), else python3
+# (Guix has no /usr/bin/python3).  `make apply' runs install-agent-skills only
+# with INSTALL_AGENT_SKILLS=1, and a failure there only warns.
+SKILL_PYTHON ?= $(or $(wildcard /usr/bin/python3),python3)
+
+.PHONY: install-agent-skills plan-agent-skills check-agent-skills-tests
+install-agent-skills:
+	@$(SKILL_PYTHON) -I $(CURDIR)/bin/skill-install apply
+
+plan-agent-skills:
+	@$(SKILL_PYTHON) -I $(CURDIR)/bin/skill-install plan
+
+# Hermetic (scratch HOME, local fixture repositories, no network); not in `make check'.
+check-agent-skills-tests:
+	@zsh tests/agent-skills/install-smoke.zsh
 
 .PHONY: check-skill-provenance
 check-skill-provenance:

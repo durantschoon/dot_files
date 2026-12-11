@@ -1,0 +1,809 @@
+#!/usr/bin/python3
+"""skill-install -- reinstall agent skills from agents/skill-lock.json.
+
+    skill-install sources                     print the allowed sources
+    skill-install plan  [--lock F] [--dest D] [--only NAME ...]
+    skill-install apply [--lock F] [--dest D] [--only NAME ...] [--replace NAME ...]
+
+The lock's skillFolderHash (the git tree id of the skill's folder at a commit
+of its source repository) is the trust anchor.  A source name proves nothing:
+GitHub serves a fork's commit under the parent repository by SHA.  So nothing
+is installed until its folder hashes, in plain Python, to the lock's value.
+
+What this script will not do, on purpose (docs/AGENT-SKILLS.md has the why):
+  - fetch from anything but the three sources in ALLOWED_SOURCES, from a URL it
+    builds itself; the lock's sourceUrl is checked, never used;
+  - honour the user's or the system's git configuration or GIT_* variables;
+  - let git apply attributes, filters or smudge to skill content (no
+    `git archive`, `git checkout` or `git add`; blobs are read raw);
+  - run, import or source anything from a skill, or call npm, pip or the
+    `skills` CLI;
+  - overwrite an installed skill that differs from the lock (--replace NAME
+    moves it to a backup first);
+  - write scratch files inside --dest: staging, backups and the run lock live
+    in <dest>/../.skill-install/.
+
+Exit status: 0 all fine; 1 an entry was refused, failed or differs; 64 usage
+(also: SKILL_INSTALL_HARNESS set without --dest); 65 unreadable lock; 75
+another apply holds the lock.
+
+Python 3.9, standard library only.  The Makefile runs it as `python3 -I`.
+"""
+
+import argparse
+import datetime
+import errno
+import hashlib
+import json
+import os
+import posixpath
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unicodedata
+
+# Adding a source is a code change, reviewed like any other.
+ALLOWED_SOURCES = (
+    "proggarapsody/bitbottle",
+    "runpod/runpod-plugins-official",
+    "vercel-labs/skills",
+)
+GITHUB_BASE = "https://github.com/"
+
+# bin/skill-audit skips these names when it scans; a skill installed under one
+# of them would never be audited.
+AUDIT_SKIPPED_NAMES = frozenset({
+    "synced", ".trash", ".backups", ".system", "agent-templates",
+    "skills-cursor", ".DS_Store"})
+
+KEY_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
+
+MAX_FILES = 2000
+MAX_TOTAL_BYTES = 20 * 1024 * 1024
+MAX_COMPONENT_BYTES = 255
+MAX_HISTORY = 500
+
+MODE_FILE, MODE_EXEC, MODE_LINK, MODE_TREE = "100644", "100755", "120000", "40000"
+
+EX_USAGE, EX_DATAERR, EX_TEMPFAIL = 64, 65, 75
+
+AUDIT_NOTE = ("new skills show as NEW in `bin/skill-audit check` until you have "
+              "read them and added their hashes to the baseline")
+
+
+class Refused(Exception):
+    """An entry failed a check: nothing of it is installed."""
+
+
+class Failed(Exception):
+    """An operational error (git or filesystem) for one entry."""
+
+
+# --------------------------------------------------------------------------
+# Hashing: git's object format, computed here, never by git.
+
+def blob_id(content):
+    """Git blob id (hex) of CONTENT (bytes)."""
+    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+
+
+def tree_id(entries):
+    """Git tree id (hex) of one tree level.
+
+    ENTRIES is an iterable of (mode, name, hex_id): mode one of "100644",
+    "100755", "120000", "40000"; name bytes.  Sorted the way git sorts: by
+    name, a directory comparing as if it ended in "/"."""
+    def order(entry):
+        mode, name, _ = entry
+        return name + b"/" if mode == MODE_TREE else name
+    body = b"".join(
+        mode.encode() + b" " + name + b"\0" + bytes.fromhex(hex_id)
+        for mode, name, hex_id in sorted(entries, key=order))
+    return hashlib.sha1(b"tree %d\0" % len(body) + body).hexdigest()
+
+
+def tree_id_from_files(files):
+    """Git tree id of a folder given as {relative path (bytes, "/"-separated):
+    (mode, content bytes)}; a symlink's content is its target.  Returns None
+    for an empty folder (git does not record one)."""
+    nested = {}
+    for path, (mode, content) in files.items():
+        parts = path.split(b"/")
+        node = nested
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+            if not isinstance(node, dict):
+                raise Refused("path collision: %s" % _show(path))
+        if parts[-1] in node:
+            raise Refused("path collision: %s" % _show(path))
+        node[parts[-1]] = (mode, content)
+    return _nested_tree_id(nested)
+
+
+def _nested_tree_id(node):
+    entries = []
+    for name, value in node.items():
+        if isinstance(value, dict):
+            sub = _nested_tree_id(value)
+            if sub is not None:
+                entries.append((MODE_TREE, name, sub))
+        else:
+            mode, content = value
+            entries.append((mode, name, blob_id(content)))
+    return tree_id(entries) if entries else None
+
+
+EMPTY_TREE = tree_id([])
+
+
+def local_tree_id(folder):
+    """Git tree id of FOLDER on disk, without git and without following any
+    symlink.  Every entry is lstat'ed: a symlink (to a file or a directory) is
+    hashed as a link, never descended into.  The owner's executable bit
+    decides 100755.  Empty directories are ignored, as git ignores them; an
+    empty FOLDER hashes as the empty tree.  Sockets, FIFOs and devices raise
+    Refused."""
+    result = _local_tree(os.fsencode(folder))
+    return EMPTY_TREE if result is None else result
+
+
+def _local_tree(path):
+    entries = []
+    for name in os.listdir(path):
+        full = os.path.join(path, name)
+        info = os.lstat(full)
+        if stat.S_ISLNK(info.st_mode):
+            entries.append((MODE_LINK, name, blob_id(os.readlink(full))))
+        elif stat.S_ISDIR(info.st_mode):
+            sub = _local_tree(full)
+            if sub is not None:
+                entries.append((MODE_TREE, name, sub))
+        elif stat.S_ISREG(info.st_mode):
+            fd = os.open(full, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as handle:
+                content = handle.read()
+            mode = MODE_EXEC if info.st_mode & stat.S_IXUSR else MODE_FILE
+            entries.append((mode, name, blob_id(content)))
+        else:
+            raise Refused("not a file, directory or symlink: %s" % _show(full))
+    return tree_id(entries) if entries else None
+
+
+def _show(path):
+    return os.fsdecode(path) if isinstance(path, bytes) else path
+
+
+# --------------------------------------------------------------------------
+# The lock and its validation (local only: no network, no git).
+
+def read_lock(path):
+    try:
+        with open(path, "rb") as handle:
+            data = json.loads(handle.read().decode("utf-8"))
+    except (OSError, ValueError) as error:
+        raise SystemExit(_die(EX_DATAERR, "cannot read lock %s: %s" % (path, error)))
+    skills = data.get("skills") if isinstance(data, dict) else None
+    if not isinstance(skills, dict):
+        raise SystemExit(_die(EX_DATAERR, "lock %s has no \"skills\" object" % path))
+    return skills
+
+
+def validate(key, entry):
+    """Check one lock entry.  Returns (source, folder, folder_hash, commit or
+    None); raises Refused.  The returned source is the ALLOWED_SOURCES
+    constant itself, so the fetch URL is built from it, not from the lock."""
+    if not isinstance(key, str) or not KEY_RE.match(key):
+        raise Refused("bad name (want %s)" % KEY_RE.pattern)
+    if key in AUDIT_SKIPPED_NAMES:
+        raise Refused("name is skipped by bin/skill-audit")
+    if not isinstance(entry, dict):
+        raise Refused("entry is not an object")
+    if entry.get("sourceType") != "github":
+        raise Refused("sourceType is not github")
+    source = entry.get("source")
+    allowed = [s for s in ALLOWED_SOURCES if s == source]
+    if not allowed:
+        raise Refused("source not in the allowed list")
+    source = allowed[0]
+    if entry.get("sourceUrl") != GITHUB_BASE + source + ".git":
+        raise Refused("sourceUrl is not %s%s.git" % (GITHUB_BASE, source))
+    skill_path = entry.get("skillPath")
+    if not isinstance(skill_path, str) or not skill_path:
+        raise Refused("skillPath missing")
+    if skill_path.startswith("/"):
+        raise Refused("skillPath is absolute")
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch == "\\" for ch in skill_path):
+        raise Refused("skillPath has a control character or backslash")
+    if not skill_path.endswith("/SKILL.md"):
+        raise Refused("skillPath does not end in /SKILL.md")
+    parts = skill_path.split("/")
+    for part in parts:
+        if part == "":
+            raise Refused("skillPath has an empty component")
+        if part in (".", ".."):
+            raise Refused("skillPath has a . or .. component")
+        if part.startswith("-"):
+            raise Refused("skillPath has a component starting with -")
+    folder = "/".join(parts[:-1])
+    folder_hash = entry.get("skillFolderHash")
+    if not isinstance(folder_hash, str) or not HEX40_RE.match(folder_hash):
+        raise Refused("skillFolderHash is not 40 lowercase hex")
+    commit = entry.get("commit")
+    if commit is not None and (not isinstance(commit, str) or not HEX40_RE.match(commit)):
+        raise Refused("commit is not 40 lowercase hex")
+    return source, folder, folder_hash, commit
+
+
+def classify(dest_dir, key, folder_hash):
+    """Local state of one skill: ("ok"|"missing"|"differs", detail)."""
+    target = os.path.join(dest_dir, key)
+    try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        return "missing", ""
+    if not stat.S_ISDIR(info.st_mode):
+        return "differs", "not a directory"
+    try:
+        local = local_tree_id(target)
+    except (Refused, OSError) as error:
+        return "differs", "unreadable: %s" % error
+    if local == folder_hash:
+        return "ok", ""
+    return "differs", "local copy hashes to %s" % local
+
+
+# --------------------------------------------------------------------------
+# Git, isolated.
+
+class Git:
+    """Runs git with a rebuilt environment and fixed options, whatever the
+    user's configuration says.  `git` is resolved to an absolute path once."""
+
+    def __init__(self):
+        found = shutil.which("git")
+        if not found:
+            raise Failed("git not found on PATH")
+        self.path = os.path.abspath(found)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update({
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_ATTR_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_ALLOW_PROTOCOL": "https",
+            "GIT_NO_REPLACE_OBJECTS": "1",
+            "LC_ALL": "C",
+        })
+        options = [
+            "--literal-pathspecs", "--no-replace-objects",
+            "-c", "core.hooksPath=/dev/null",
+            "-c", "core.fsmonitor=false",
+            "-c", "core.attributesFile=/dev/null",
+            "-c", "transfer.fsckObjects=true",
+            "-c", "protocol.version=2",
+            "-c", "credential.helper=",
+            "-c", "gc.auto=0",
+            "-c", "maintenance.auto=false",
+            "-c", "fetch.recurseSubmodules=false",
+        ]
+        # The one exception, for tests: only when the harness variable is set.
+        if os.environ.get("SKILL_INSTALL_HARNESS"):
+            base = os.environ.get("SKILL_INSTALL_TEST_BASE", "")
+            if base:
+                if not base.startswith("file://"):
+                    raise Failed("SKILL_INSTALL_TEST_BASE must be a file:// URL")
+                if not base.endswith("/"):
+                    base += "/"
+                options += ["-c", "url.%s.insteadOf=%s" % (base, GITHUB_BASE)]
+                env["GIT_ALLOW_PROTOCOL"] = "https:file"
+        self.env = env
+        self.options = options
+
+    def run(self, repo, args, stdin=None):
+        command = [self.path] + self.options
+        if repo is not None:
+            command += ["-C", repo]
+        command += args
+        proc = subprocess.run(
+            command, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=self.env, cwd="/")
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def check(self, repo, args, stdin=None, what=None):
+        code, out, err = self.run(repo, args, stdin)
+        if code != 0:
+            raise Failed("%s: %s" % (what or "git " + args[0], _last_line(err)))
+        return out
+
+
+def _last_line(err):
+    lines = [l for l in err.decode("utf-8", "replace").splitlines() if l.strip()]
+    return lines[-1].strip() if lines else "exit status nonzero"
+
+
+def init_repo(git, path):
+    git.check(None, ["init", "--quiet", "--bare", "--template=", path], what="git init")
+
+
+def fetch_commit(git, scratch, url, commit, name):
+    """Fetch COMMIT at depth 1 into a fresh bare repository; return its path."""
+    repo = os.path.join(scratch, name)
+    init_repo(git, repo)
+    git.check(repo, ["remote", "add", "origin", url], what="git remote add")
+    code, _, _ = git.run(repo, ["fetch", "--quiet", "--depth", "1", "--no-tags",
+                                "origin", commit])
+    if code != 0:
+        raise Refused("commit not fetchable")
+    code, out, _ = git.run(repo, ["rev-parse", "--verify", "--quiet", commit + "^{commit}"])
+    if code != 0 or out.strip().decode() != commit:
+        raise Refused("commit not fetchable")
+    return repo
+
+
+def find_commit(git, scratch, url, folder, folder_hash):
+    """For an entry with no commit: walk the folder's history in a blobless
+    clone for a commit whose folder tree equals FOLDER_HASH."""
+    repo = os.path.join(scratch, "history")
+    git.check(None, ["clone", "--quiet", "--bare", "--no-checkout", "--template=",
+                     "--filter=blob:none", "--no-tags", url, repo], what="git clone")
+    out = git.check(repo, ["log", "--full-history", "--format=%H", "-n", str(MAX_HISTORY),
+                           "HEAD", "--", folder], what="git log")
+    commits = out.decode().split()
+    if not commits:
+        raise Refused("no commit with this folder hash")
+    query = "".join("%s:%s\n" % (c, folder) for c in commits).encode()
+    out = git.check(repo, ["cat-file", "--batch-check"], stdin=query, what="git cat-file")
+    for commit, line in zip(commits, out.decode("utf-8", "replace").splitlines()):
+        fields = line.split()
+        if len(fields) == 3 and fields[1] == "tree" and fields[0] == folder_hash:
+            return commit
+    raise Refused("no commit with this folder hash")
+
+
+def read_folder(git, repo, commit, folder, folder_hash):
+    """Read the folder at COMMIT as raw objects: {relpath bytes: (mode,
+    content)}.  Checks the git tree id, the entry modes, the caps (from the
+    ls-tree sizes, before any content is read), collisions and symlinks, then
+    recomputes the tree id in Python."""
+    code, out, _ = git.run(repo, ["rev-parse", "--verify", "--quiet",
+                                  "%s:%s" % (commit, folder)])
+    if code != 0 or out.strip().decode() != folder_hash:
+        raise Refused("hash mismatch")
+    out = git.check(repo, ["ls-tree", "-r", "-z", "-l", commit, "--", folder],
+                    what="git ls-tree")
+    prefix = folder.encode() + b"/"
+    listing = []
+    total = 0
+    for record in out.split(b"\0"):
+        if not record:
+            continue
+        meta, _, path = record.partition(b"\t")
+        fields = meta.split()
+        if len(fields) != 4:
+            raise Failed("unexpected ls-tree output")
+        mode, kind, object_id, size = [f.decode() for f in fields]
+        if not path.startswith(prefix):
+            raise Refused("unsupported entry: %s" % _show(path))
+        rel = path[len(prefix):]
+        if mode not in (MODE_FILE, MODE_EXEC, MODE_LINK) or kind != "blob":
+            raise Refused("unsupported entry: %s (mode %s)" % (_show(rel), mode))
+        for part in rel.split(b"/"):
+            if part in (b"", b".", b".."):
+                raise Refused("unsupported entry: %s" % _show(rel))
+            if len(part) > MAX_COMPONENT_BYTES:
+                raise Refused("path component over %d bytes" % MAX_COMPONENT_BYTES)
+        total += int(size)
+        listing.append((rel, mode, object_id))
+    if not listing:
+        raise Refused("hash mismatch")
+    if len(listing) > MAX_FILES:
+        raise Refused("over the file-count cap (%d > %d)" % (len(listing), MAX_FILES))
+    if total > MAX_TOTAL_BYTES:
+        raise Refused("over the size cap (%d > %d bytes)" % (total, MAX_TOTAL_BYTES))
+    check_collisions([rel for rel, _, _ in listing])
+
+    query = b"".join(object_id.encode() + b"\n" for _, _, object_id in listing)
+    out = git.check(repo, ["cat-file", "--batch"], stdin=query, what="git cat-file")
+    files = {}
+    offset = 0
+    for rel, mode, object_id in listing:
+        end = out.index(b"\n", offset)
+        header = out[offset:end].split()
+        if len(header) != 3 or header[0].decode() != object_id or header[1] != b"blob":
+            raise Failed("object %s missing" % object_id)
+        length = int(header[2])
+        content = out[end + 1:end + 1 + length]
+        offset = end + 1 + length + 1
+        if mode == MODE_LINK:
+            check_link(rel, content)
+        files[rel] = (mode, content)
+    if tree_id_from_files(files) != folder_hash:
+        raise Refused("hash mismatch")
+    return files
+
+
+def check_collisions(paths):
+    """Refuse two paths (files or their parent directories) that are equal
+    after Unicode NFC normalisation and case-folding."""
+    nodes = set()
+    for rel in paths:
+        parts = rel.split(b"/")
+        for depth in range(1, len(parts) + 1):
+            nodes.add(b"/".join(parts[:depth]))
+    seen = {}
+    for node in sorted(nodes):
+        folded = unicodedata.normalize(
+            "NFC", node.decode("utf-8", "surrogateescape")).casefold()
+        folded = unicodedata.normalize("NFC", folded)
+        if folded in seen:
+            raise Refused("paths collide after case-folding or normalisation: %s, %s"
+                          % (_show(seen[folded]), _show(node)))
+        seen[folded] = node
+
+
+def check_link(rel, target):
+    """A symlink target must be relative and, resolved lexically against the
+    link's own directory, stay inside the folder."""
+    if not target or b"\0" in target:
+        raise Refused("symlink with an empty target: %s" % _show(rel))
+    if target.startswith(b"/"):
+        raise Refused("symlink points outside the folder: %s" % _show(rel))
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target))
+    if resolved == b".." or resolved.startswith(b"../") or resolved.startswith(b"/"):
+        raise Refused("symlink points outside the folder: %s" % _show(rel))
+
+
+def write_folder(root, files):
+    """Write FILES under ROOT (which must not exist): directories made here,
+    files created O_EXCL|O_NOFOLLOW, modes forced to 0644/0755."""
+    os.mkdir(root, 0o755)
+    os.chmod(root, 0o755)
+    root_b = os.fsencode(root)
+    for rel in sorted(files):
+        mode, content = files[rel]
+        parts = rel.split(b"/")
+        current = root_b
+        for part in parts[:-1]:
+            current = os.path.join(current, part)
+            try:
+                info = os.lstat(current)
+            except FileNotFoundError:
+                os.mkdir(current, 0o755)
+                os.chmod(current, 0o755)
+                continue
+            if not stat.S_ISDIR(info.st_mode):
+                raise Refused("unsupported entry: %s" % _show(rel))
+        target = os.path.join(current, parts[-1])
+        if mode == MODE_LINK:
+            os.symlink(content, target)
+            continue
+        perm = 0o755 if mode == MODE_EXEC else 0o644
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, perm)
+        try:
+            os.fchmod(fd, perm)
+            view = memoryview(content)
+            while view:
+                written = os.write(fd, view)
+                view = view[written:]
+        finally:
+            os.close(fd)
+
+
+# --------------------------------------------------------------------------
+# Scratch space, lock and filesystem checks.
+
+class Workspace:
+    """<dest>/../.skill-install: stage/, backups/, lock/."""
+
+    def __init__(self, dest_dir):
+        self.dest = dest_dir
+        self.root = os.path.join(os.path.dirname(dest_dir), ".skill-install")
+        self.stage = os.path.join(self.root, "stage")
+        self.backups = os.path.join(self.root, "backups")
+        self.lock = os.path.join(self.root, "lock")
+        self.locked = False
+
+    def _dir(self, path, mode):
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            os.mkdir(path, mode)
+            return
+        if not stat.S_ISDIR(info.st_mode):
+            raise Failed("%s is not a directory (or is a symlink)" % path)
+
+    def prepare(self):
+        self._dir(self.root, 0o700)
+        self._dir(self.stage, 0o700)
+        self._dir(self.backups, 0o700)
+        same_device(self.dest, self.stage)
+
+    def acquire(self):
+        """Take the run lock: a directory renamed into place with a pid file.
+        Exit 75 when a running process holds it; remove a stale one."""
+        for _ in range(2):
+            temp = tempfile.mkdtemp(prefix="lock-", dir=self.root)
+            with open(os.path.join(temp, "pid"), "w") as handle:
+                handle.write("%d %s\n" % (os.getpid(), utc_stamp()))
+            try:
+                os.rename(temp, self.lock)
+                self.locked = True
+                return
+            except OSError as error:
+                shutil.rmtree(temp, ignore_errors=True)
+                if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                    raise
+            pid = read_lock_pid(self.lock)
+            if pid is not None and pid_running(pid):
+                raise SystemExit(_die(EX_TEMPFAIL, "another apply holds %s (pid %d)"
+                                      % (self.lock, pid)))
+            print("note: removed a stale lock (pid %s is not running)"
+                  % (pid if pid is not None else "unknown"))
+            shutil.rmtree(self.lock, ignore_errors=True)
+        raise SystemExit(_die(EX_TEMPFAIL, "could not take the lock %s" % self.lock))
+
+    def release(self):
+        if self.locked:
+            shutil.rmtree(self.lock, ignore_errors=True)
+            self.locked = False
+
+
+def read_lock_pid(lock):
+    try:
+        with open(os.path.join(lock, "pid")) as handle:
+            return int(handle.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def pid_running(pid):
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def utc_stamp():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def harness_fault():
+    if os.environ.get("SKILL_INSTALL_HARNESS"):
+        return os.environ.get("SKILL_INSTALL_FAULT", "")
+    return ""
+
+
+def existing_ancestor(path):
+    while not os.path.lexists(path):
+        parent = os.path.dirname(path)
+        if parent == path:
+            break
+        path = parent
+    return path
+
+
+def same_device(a, b):
+    """Staging and --dest must share a filesystem, so the final rename is
+    atomic.  Checked on the nearest existing ancestors, so it can run before
+    anything is created."""
+    if harness_fault() == "cross-device":
+        raise Refused("staging and --dest are on different filesystems")
+    if os.stat(existing_ancestor(a)).st_dev != os.stat(existing_ancestor(b)).st_dev:
+        raise Refused("staging and --dest are on different filesystems")
+
+
+# --------------------------------------------------------------------------
+# Commands.
+
+def _die(code, message):
+    print("skill-install: %s" % message, file=sys.stderr)
+    return code
+
+
+def select(skills, only, replace):
+    for name in list(only or []) + list(replace or []):
+        if name not in skills:
+            raise SystemExit(_die(EX_USAGE, "unknown skill: %s" % name))
+    names = sorted(skills)
+    if only:
+        names = [n for n in names if n in set(only)]
+    return names
+
+
+def line(name, status):
+    print("%-28s %s" % (name, status))
+
+
+def cmd_sources(_args):
+    for source in ALLOWED_SOURCES:
+        print(source)
+    return 0
+
+
+def cmd_plan(args):
+    skills = read_lock(args.lock)
+    names = select(skills, args.only, None)
+    dest_exists = os.path.isdir(args.dest)
+    counts = {"ok": 0, "missing": 0, "differs": 0, "refused": 0, "not in lock": 0}
+    for name in names:
+        try:
+            _, _, folder_hash, _ = validate(name, skills[name])
+        except Refused as reason:
+            line(name, "refused: %s" % reason)
+            counts["refused"] += 1
+            continue
+        if not dest_exists:
+            state, detail = "missing", ""
+        else:
+            state, detail = classify(args.dest, name, folder_hash)
+        line(name, state + (" (%s)" % detail if detail else ""))
+        counts[state] += 1
+    if dest_exists and not args.only:
+        for name in sorted(os.listdir(args.dest)):
+            if name not in skills and name not in AUDIT_SKIPPED_NAMES:
+                line(name, "not in lock")
+                counts["not in lock"] += 1
+    print("summary: " + ", ".join("%d %s" % (counts[k], k) for k in counts))
+    return 1 if counts["differs"] or counts["refused"] else 0
+
+
+def cmd_apply(args):
+    skills = read_lock(args.lock)
+    names = select(skills, args.only, args.replace)
+    replace = set(args.replace or [])
+    counts = {"ok": 0, "installed": 0, "differs": 0, "refused": 0, "failed": 0}
+    work = []
+    dest_exists = os.path.isdir(args.dest)
+    for name in names:
+        try:
+            checked = validate(name, skills[name])
+        except Refused as reason:
+            line(name, "refused: %s" % reason)
+            counts["refused"] += 1
+            continue
+        state, detail = ("missing", "") if not dest_exists else \
+            classify(args.dest, name, checked[2])
+        if state == "ok":
+            line(name, "ok")
+            counts["ok"] += 1
+        elif state == "differs" and name not in replace:
+            line(name, "differs (%s); left untouched; --replace %s installs the "
+                       "locked version and keeps a backup" % (detail, name))
+            counts["differs"] += 1
+        else:
+            work.append((name, checked, state))
+
+    if work:
+        try:
+            run_work(args.dest, work, counts)
+        except Refused as reason:
+            # Whole-run refusal (for example a cross-device staging area).
+            for name, _, _ in work:
+                line(name, "refused: %s" % reason)
+                counts["refused"] += 1
+    print("summary: " + ", ".join("%d %s" % (counts[k], k) for k in counts))
+    if counts["installed"]:
+        print(AUDIT_NOTE)
+    return 1 if counts["differs"] or counts["refused"] or counts["failed"] else 0
+
+
+def run_work(dest, work, counts):
+    workspace = Workspace(dest)
+    # Checked before anything is created, then again on the real directories.
+    same_device(dest, workspace.root)
+    if not os.path.isdir(dest):
+        os.makedirs(dest, 0o755)
+        os.chmod(dest, 0o755)
+    workspace.prepare()
+    workspace.acquire()
+    try:
+        git = Git()
+        for name, checked, state in work:
+            try:
+                status = install_one(git, workspace, name, checked, state)
+                line(name, status)
+                counts["installed"] += 1
+            except Refused as reason:
+                line(name, "refused: %s" % reason)
+                counts["refused"] += 1
+            except (Failed, OSError) as error:
+                line(name, "failed: %s" % error)
+                counts["failed"] += 1
+    finally:
+        workspace.release()
+
+
+def install_one(git, workspace, name, checked, state):
+    source, folder, folder_hash, commit = checked
+    url = GITHUB_BASE + source + ".git"
+    target = os.path.join(workspace.dest, name)
+    scratch = tempfile.mkdtemp(prefix=name + "-", dir=workspace.stage)
+    try:
+        if commit is None:
+            commit = find_commit(git, scratch, url, folder, folder_hash)
+        repo = fetch_commit(git, scratch, url, commit, "pinned")
+        files = read_folder(git, repo, commit, folder, folder_hash)
+        staged = os.path.join(scratch, "out")
+        write_folder(staged, files)
+        if local_tree_id(staged) != folder_hash:
+            raise Refused("hash mismatch after extraction")
+        if harness_fault() == "after-extract":
+            raise Failed("injected fault after extraction")
+        if state == "missing":
+            if os.path.lexists(target):
+                raise Failed("%s appeared during the run" % target)
+            os.rename(staged, target)
+            return "installed"
+        return replace_one(workspace, name, staged, target)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def replace_one(workspace, name, staged, target):
+    """Two renames: old folder to backups/, verified one into place.  Not
+    atomic together; on a failure of the second the backup is moved back."""
+    backup = os.path.join(workspace.backups, "%s-%s" % (name, utc_stamp()))
+    suffix = 1
+    while os.path.lexists(backup):
+        suffix += 1
+        backup = os.path.join(workspace.backups, "%s-%s-%d" % (name, utc_stamp(), suffix))
+    os.rename(target, backup)
+    try:
+        if harness_fault() == "after-backup":
+            raise Failed("injected fault after the backup")
+        os.rename(staged, target)
+    except (Failed, OSError) as error:
+        try:
+            os.rename(backup, target)
+            restored = "old folder restored"
+        except OSError as undo:
+            restored = "could NOT restore the old folder from %s: %s" % (backup, undo)
+        raise Failed("%s (%s)" % (error, restored))
+    return "installed (replaced; old folder in %s)" % backup
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="skill-install", description=__doc__.split("\n\n")[0])
+    parser.error = lambda message: sys.exit(_die(EX_USAGE, message))
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("sources", help="print the allowed sources")
+    for command in ("plan", "apply"):
+        p = sub.add_parser(command)
+        p.error = parser.error
+        p.add_argument("--lock", default=None)
+        p.add_argument("--dest", default=None)
+        p.add_argument("--only", nargs="+", action="extend", metavar="NAME")
+        if command == "apply":
+            p.add_argument("--replace", nargs="+", action="extend", metavar="NAME")
+    args = parser.parse_args(argv)
+    if args.command == "sources":
+        return cmd_sources(args)
+    if args.command not in ("plan", "apply"):
+        parser.print_usage(sys.stderr)
+        return EX_USAGE
+    if os.environ.get("SKILL_INSTALL_HARNESS") and args.dest is None:
+        return _die(EX_USAGE, "SKILL_INSTALL_HARNESS is set: --dest is required")
+    if args.lock is None:
+        repo = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        args.lock = os.path.join(repo, "agents", "skill-lock.json")
+    if args.dest is None:
+        args.dest = os.path.join(os.path.expanduser("~"), ".agents", "skills")
+    args.dest = os.path.realpath(args.dest)
+    if os.path.lexists(args.dest) and not os.path.isdir(args.dest):
+        return _die(EX_USAGE, "--dest %s is not a directory" % args.dest)
+    if args.command == "plan":
+        return cmd_plan(args)
+    return cmd_apply(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
