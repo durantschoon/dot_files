@@ -59,7 +59,10 @@ OPTIONS
 EXIT STATUS
 
   0  done, or the dry run found nothing in the way
-  1  refused: the check found something, or the folder cannot be deleted
+  1  refused: the check found something, or the folder cannot be deleted;
+     or a commit, push or delete failed (the report says which; a config
+     edit already made stays, and the folder is not deleted after a failed
+     commit or push)
   2  usage error, or no section by that name
 
 The paths can be moved for tests: MR_UNREGISTER_HOME (default ~),
@@ -248,24 +251,33 @@ def delete_folder(folder, info):
 
 # ---------------------------------------------------------------- committing
 
+def run_git(top, *args):
+    """Run git in top; (ok?, its error output)."""
+    result = subprocess.run(["git", "-C", top, *args], capture_output=True, text=True)
+    return result.returncode == 0, (result.stderr or result.stdout).strip()
+
+
 def commit(label, path, name, push):
-    """Commit the edit to path in its repo as the label says; returns a line for the report."""
+    """Commit the edit to path in its repo as the label says: (ok?, a line for the report).
+    Not ok when the commit or the push of the private list failed; the edit stays."""
     if label == "local":
-        return f"{path}: not committed (this machine's own file)"
+        return True, f"{path}: not committed (this machine's own file)"
     directory = os.path.dirname(path)
     code, top = git("rev-parse", "--show-toplevel", cwd=directory)
     if code != 0:
-        return f"{path}: not in a git repo; not committed"
+        return True, f"{path}: not in a git repo; not committed"
     relative = os.path.relpath(os.path.realpath(path), os.path.realpath(top))
-    subprocess.run(["git", "-C", top, "add", "--", relative], check=True)
     message = f"mrconfig: unregister {name}"
-    subprocess.run(["git", "-C", top, "commit", "-q", "-m", message, "--", relative], check=True)
+    for step in (("add", "--", relative), ("commit", "-q", "-m", message, "--", relative)):
+        ok, error = run_git(top, *step)
+        if not ok:
+            return False, f"{path}: edited, but git {step[0]} FAILED in {top}: {error}"
     if label == "private" and push:
-        pushed = subprocess.run(["git", "-C", top, "push", "-q"], capture_output=True, text=True)
-        if pushed.returncode != 0:
-            return f"{path}: committed in {top}, push FAILED: {pushed.stderr.strip()}"
-        return f"{path}: committed and pushed in {top}; bump the submodule in dot_files"
-    return f"{path}: committed in {top}" + ("" if label == "private" else ", not pushed (public)")
+        ok, error = run_git(top, "push", "-q")
+        if not ok:
+            return False, f"{path}: committed in {top}, push FAILED: {error}"
+        return True, f"{path}: committed and pushed in {top}; bump the submodule in dot_files"
+    return True, f"{path}: committed in {top}" + ("" if label == "private" else ", not pushed (public)")
 
 
 def dirty_before(path):
@@ -348,6 +360,7 @@ def main(argv):
         print("dry run: nothing changed; --yes to " + ("unregister and delete" if options["delete"] else "unregister"))
         return 0
 
+    failed = False
     for label, path, lines, start, end in edits:
         was_dirty = options["commit"] and dirty_before(path)
         with open(path, "w", encoding="utf-8") as f:
@@ -357,12 +370,21 @@ def main(argv):
         elif was_dirty:
             print(f"{path}: edited, not committed: it already had other uncommitted changes")
         else:
-            print(commit(label, path, name, options["push"]))
+            ok, line = commit(label, path, name, options["push"])
+            print(line)
+            failed = failed or not ok
 
     if options["delete"] and info["kind"] in ("repo", "worktree"):
-        delete_folder(folder, info)
+        if failed:
+            print(f"not deleted {folder}: finish the commit or push above first, then run again with --delete")
+            return 1
+        try:
+            delete_folder(folder, info)
+        except (subprocess.CalledProcessError, OSError) as error:
+            print(f"delete FAILED for {folder}: {error}")
+            return 1
         print(f"deleted {folder}")
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

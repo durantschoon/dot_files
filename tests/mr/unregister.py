@@ -341,6 +341,21 @@ class Unregister(unittest.TestCase):
 
     # ------------------------------------------------------------ 6, 7. deleting
 
+    def test_failed_private_push_exits_1_and_keeps_the_folder(self):
+        # A private list whose repo has no remote: the commit is made, the push fails.
+        directory, real = self.config_repo(self.private, PUBLIC, remote=False)
+        self.env["MR_UNREGISTER_PRIVATE"] = str(real)
+        folder = self.safe_repo("old-thing")
+        result = self.run_script("old-thing", "--delete", "--yes")
+        self.assert_status(result, 1)
+        self.assertIn("push FAILED", result.stdout)
+        self.assertIn("not deleted", result.stdout)
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+        self.assertTrue(folder.exists())
+        self.assertEqual(real.read_text(), PUBLIC_WITHOUT_OLD_THING)
+        self.assertEqual(self.git("log", "-1", "--format=%s", cwd=directory),
+                         "mrconfig: unregister Repos/old-thing")
+
     def test_delete_safe_clone(self):
         self.public.write_text(PUBLIC)
         folder = self.safe_repo("old-thing")
