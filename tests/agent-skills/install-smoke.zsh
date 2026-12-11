@@ -183,6 +183,20 @@ ln -s ../../outside $W1/pack/badlink/out
 print -r -- "abslink" > $W1/pack/abslink/SKILL.md
 ln -s /etc/hosts $W1/pack/abslink/abs
 print -r -- "tamper" > $W1/pack/tamper/SKILL.md
+# Symlink chains (attempt 2): containment after following the other links.
+mkdir -p $W1/pack/chain/a/b $W1/pack/loop $W1/pack/inchain/sub $W1/pack/dangle
+print -r -- "chain" > $W1/pack/chain/SKILL.md
+ln -s ../.. $W1/pack/chain/a/b/x
+ln -s a/b/x/../../outside $W1/pack/chain/y
+print -r -- "loop" > $W1/pack/loop/SKILL.md
+ln -s l2 $W1/pack/loop/l1
+ln -s l1 $W1/pack/loop/l2
+print -r -- "inchain" > $W1/pack/inchain/SKILL.md
+print -r -- "real" > $W1/pack/inchain/real
+ln -s ../real $W1/pack/inchain/sub/l1
+ln -s l1 $W1/pack/inchain/sub/l2
+print -r -- "dangle" > $W1/pack/dangle/SKILL.md
+ln -s nothere/file $W1/pack/dangle/dang
 commit_all $W1 "fixture one"
 C1=$(fgit -C $W1 rev-parse HEAD)
 H_ALPHA=$(fgit -C $W1 rev-parse HEAD:pack/alpha)
@@ -571,6 +585,43 @@ check "21 cross-device: refused" hasline '^alpha +refused: staging and --dest ar
 check "21 cross-device: nothing written" eq "$(dirsum $T/c21x)" $S21
 check "21 cross-device: exit 1" rc_is 1
 check "21 cross-device: git never called" no_git
+
+# =============================================================================
+print "# 22. full-match validation (attempt 2)"
+# JSON escapes: the lock text carries a backslash-n, the parsed value a newline.
+lockfile $T/c22a.lock "$(entry 'evil\n' $BB pack/alpha/SKILL.md $H_ALPHA $C1)"
+run apply --lock $T/c22a.lock --dest $T/c22a/skills
+check "22a key with a trailing newline refused" has "refused: bad name"
+check "22a key with a trailing newline: nothing created" eq "$(dirsum $T/c22a)" absent
+check "22a key with a trailing newline: exit 1" rc_is 1
+check "22a key with a trailing newline: git never called" no_git
+lockfile $T/c22b.lock "$(entry nlhash $BB pack/alpha/SKILL.md "$H_ALPHA\\n" $C1)" \
+  "$(entry nlcommit $BB pack/alpha/SKILL.md $H_ALPHA "$C1\\n")"
+run apply --lock $T/c22b.lock --dest $T/c22b/skills
+check "22b hash with a trailing newline refused by validation" \
+  hasline '^nlhash +refused: skillFolderHash (is not 40 lowercase hex|contains a newline or NUL)$'
+check "22b commit with a trailing newline refused by validation" \
+  hasline '^nlcommit +refused: commit (is not 40 lowercase hex|contains a newline or NUL)$'
+check "22b both refused before git is called" no_git
+check "22b nothing created" eq "$(dirsum $T/c22b)" absent
+
+# =============================================================================
+print "# 23. symlinks resolved after following the other links (attempt 2)"
+D23=$T/c23/skills
+lockfile $T/c23.lock \
+  "$(entry chain $BB pack/chain/SKILL.md $(fgit -C $W1 rev-parse $C1:pack/chain) $C1)" \
+  "$(entry loop $BB pack/loop/SKILL.md $(fgit -C $W1 rev-parse $C1:pack/loop) $C1)" \
+  "$(entry inchain $BB pack/inchain/SKILL.md $(fgit -C $W1 rev-parse $C1:pack/inchain) $C1)" \
+  "$(entry dangle $BB pack/dangle/SKILL.md $(fgit -C $W1 rev-parse $C1:pack/dangle) $C1)"
+run apply --lock $T/c23.lock --dest $D23
+check "23c chain escaping through another link refused" hasline '^chain +refused: symlink'
+check "23d symlink loop refused" hasline '^loop +refused: symlink'
+check "23c/d refused ones not installed" eval '[[ ! -e $D23/chain && ! -L $D23/chain && ! -e $D23/loop ]]'
+check "23e in-folder chain installed" hasline '^inchain +installed$'
+check "23e in-folder chain hashes to the lock" eq "$(tid $D23/inchain)" "$(fgit -C $W1 rev-parse $C1:pack/inchain)"
+check "23e in-folder chain links kept" eval '[[ $(readlink $D23/inchain/sub/l2) == l1 && $(readlink $D23/inchain/sub/l1) == ../real ]]'
+check "23f dangling in-folder link installed" hasline '^dangle +installed$'
+check "23f dangling link kept" eq "$(readlink $D23/dangle/dang 2>&1)" nothere/file
 
 # =============================================================================
 print "# 17. no live state touched"

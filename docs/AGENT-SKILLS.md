@@ -99,7 +99,11 @@ never a warning):
 - `sourceType` other than `github`, a `source` not in `ALLOWED_SOURCES`, or a
   `sourceUrl` that is not exactly `https://github.com/<source>.git`. The URL
   actually fetched is rebuilt from the constant, never taken from the lock.
-- A key that is not `^[a-z0-9][a-z0-9._-]{0,63}$`, or one of the names
+- A key, `source`, `sourceUrl`, `sourceType`, `skillPath`, `skillFolderHash` or
+  `commit` containing a newline, carriage return or NUL. Every pattern below is
+  matched against the whole value (`re.fullmatch`): in Python `$` also matches
+  before a trailing newline, so `evil<newline>` would otherwise pass as a key.
+- A key that is not `[a-z0-9][a-z0-9._-]{0,63}` (the whole key), or one of the names
   `bin/skill-audit` skips (`synced`, `agent-templates`, ...): a skill there would
   never be audited.
 - A `skillPath` that is absolute, contains `..`, `.`, an empty component, a
@@ -118,8 +122,15 @@ Then, against the fetched objects:
   checked from the listing before anything is written.
 - Two paths that are equal after case-folding or Unicode NFC normalisation
   (they would land on one file on macOS).
-- A symlink that is absolute or, resolved against its own directory, leaves the
-  skill's folder.
+- A symlink that is absolute, or that leaves the skill's folder when its target
+  is resolved **after following the other symlinks in the folder**, not only
+  lexically. Before anything is written, each target is walked component by
+  component over a virtual tree of the folder; a symlink met on the way is
+  expanded where it stands (`a/b/x -> ../..` makes `y -> a/b/x/../../outside`
+  two levels outside, so `y` is refused), `..` at the folder root is an escape,
+  and more than 40 expansions is a loop and refused. A link through components
+  that do not exist is walked lexically, so a dangling link that stays inside
+  is kept.
 - Staging and `--dest` on different filesystems (the final rename must be
   atomic).
 

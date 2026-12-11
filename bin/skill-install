@@ -59,13 +59,15 @@ AUDIT_SKIPPED_NAMES = frozenset({
     "synced", ".trash", ".backups", ".system", "agent-templates",
     "skills-cursor", ".DS_Store"})
 
-KEY_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
-HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
+# Always used with fullmatch: `$` also matches before a trailing newline.
+KEY_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+HEX40_RE = re.compile(r"[0-9a-f]{40}")
 
 MAX_FILES = 2000
 MAX_TOTAL_BYTES = 20 * 1024 * 1024
 MAX_COMPONENT_BYTES = 255
 MAX_HISTORY = 500
+MAX_LINK_HOPS = 40
 
 MODE_FILE, MODE_EXEC, MODE_LINK, MODE_TREE = "100644", "100755", "120000", "40000"
 
@@ -196,12 +198,15 @@ def validate(key, entry):
     """Check one lock entry.  Returns (source, folder, folder_hash, commit or
     None); raises Refused.  The returned source is the ALLOWED_SOURCES
     constant itself, so the fetch URL is built from it, not from the lock."""
-    if not isinstance(key, str) or not KEY_RE.match(key):
+    if not isinstance(key, str) or _has_newline_or_nul(key) or not KEY_RE.fullmatch(key):
         raise Refused("bad name (want %s)" % KEY_RE.pattern)
     if key in AUDIT_SKIPPED_NAMES:
         raise Refused("name is skipped by bin/skill-audit")
     if not isinstance(entry, dict):
         raise Refused("entry is not an object")
+    for field in ("source", "sourceUrl", "sourceType", "skillPath", "skillFolderHash", "commit"):
+        if _has_newline_or_nul(entry.get(field)):
+            raise Refused("%s contains a newline or NUL" % field)
     if entry.get("sourceType") != "github":
         raise Refused("sourceType is not github")
     source = entry.get("source")
@@ -230,12 +235,16 @@ def validate(key, entry):
             raise Refused("skillPath has a component starting with -")
     folder = "/".join(parts[:-1])
     folder_hash = entry.get("skillFolderHash")
-    if not isinstance(folder_hash, str) or not HEX40_RE.match(folder_hash):
+    if not isinstance(folder_hash, str) or not HEX40_RE.fullmatch(folder_hash):
         raise Refused("skillFolderHash is not 40 lowercase hex")
     commit = entry.get("commit")
-    if commit is not None and (not isinstance(commit, str) or not HEX40_RE.match(commit)):
+    if commit is not None and (not isinstance(commit, str) or not HEX40_RE.fullmatch(commit)):
         raise Refused("commit is not 40 lowercase hex")
     return source, folder, folder_hash, commit
+
+
+def _has_newline_or_nul(value):
+    return isinstance(value, str) and any(ch in value for ch in "\n\r\0")
 
 
 def classify(dest_dir, key, folder_hash):
@@ -421,6 +430,7 @@ def read_folder(git, repo, commit, folder, folder_hash):
         if mode == MODE_LINK:
             check_link(rel, content)
         files[rel] = (mode, content)
+    check_link_resolution(files)
     if tree_id_from_files(files) != folder_hash:
         raise Refused("hash mismatch")
     return files
@@ -455,6 +465,57 @@ def check_link(rel, target):
     resolved = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target))
     if resolved == b".." or resolved.startswith(b"../") or resolved.startswith(b"/"):
         raise Refused("symlink points outside the folder: %s" % _show(rel))
+
+
+def check_link_resolution(files):
+    """Every symlink must resolve inside the folder AFTER following the other
+    symlinks in it, not only lexically.  Runs over a virtual tree built from
+    the listing, before anything is written: each target is walked component
+    by component; a symlink met on the way is expanded in place (at most
+    MAX_LINK_HOPS expansions per link, so a loop is refused); `..` at the
+    folder root is an escape.  A component that does not exist leaves the
+    rest to be walked lexically (a dangling link that stays inside is fine)."""
+    links = {}
+    kinds = {(): "dir"}
+    for rel, (mode, content) in files.items():
+        parts = tuple(rel.split(b"/"))
+        for depth in range(1, len(parts)):
+            kinds[parts[:depth]] = "dir"
+        if mode == MODE_LINK:
+            kinds[parts] = "link"
+            links[parts] = content
+        else:
+            kinds[parts] = "file"
+    for parts, target in sorted(links.items()):
+        _resolve_inside(parts, target, kinds, links)
+
+
+def _resolve_inside(link, target, kinds, links):
+    where = "/".join(p.decode("utf-8", "replace") for p in link)
+    current = list(link[:-1])          # the real directory we stand in
+    pending = list(target.split(b"/"))
+    hops = 0
+    while pending:
+        part = pending.pop(0)
+        if part in (b"", b"."):
+            continue
+        if part == b"..":
+            if not current:
+                raise Refused("symlink resolves outside the folder: %s" % where)
+            current.pop()
+            continue
+        candidate = tuple(current) + (part,)
+        kind = kinds.get(candidate)
+        if kind == "link":
+            hops += 1
+            if hops > MAX_LINK_HOPS:
+                raise Refused("symlink loop (over %d hops): %s" % (MAX_LINK_HOPS, where))
+            inner = links[candidate]
+            if inner.startswith(b"/"):
+                raise Refused("symlink resolves outside the folder: %s" % where)
+            pending = list(inner.split(b"/")) + pending
+            continue                    # relative to the directory we stand in
+        current.append(part)            # a directory, a file, or nothing
 
 
 def write_folder(root, files):
@@ -620,7 +681,8 @@ def select(skills, only, replace):
 
 
 def line(name, status):
-    print("%-28s %s" % (name, status))
+    shown = name if name.isprintable() else ascii(name)
+    print("%-28s %s" % (shown, status))
 
 
 def cmd_sources(_args):

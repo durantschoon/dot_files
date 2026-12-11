@@ -198,3 +198,77 @@ Things only a real GitHub fetch can settle:
 - Whether old upstream objects pass `transfer.fsckObjects` in a full blobless clone, or turn into refusals.
 - GitHub's by-SHA depth-1 behaviour for a commit not at a branch tip, under protocol v2.
 - Whether Codex or the `skills` CLI load dot-prefixed folders under `~/.agents/skills`. (Staging is outside that directory, so the installer itself never leaves one there.)
+
+## Attempt 2
+
+Status: DONE
+
+Added as a second commit on top of `6045554` (not amended). The text above this section is attempt 1 and has not been changed.
+
+### The defects (found by the fresh reviewer of attempt 1)
+
+1. **Key and hash validation bypass.** `KEY_RE` and `HEX40_RE` were used with `re.match` and a pattern that ended in `$`. In Python, `$` also matches before a trailing newline. The reviewer measured that a lock key `evil<newline>` passed `validate()` and installed a folder whose name ended in a newline, and that a `skillFolderHash` or `commit` with a trailing newline also passed `validate()`. Those two then failed later, at the mismatch stage or the fetch, instead of in validation.
+2. **Symlink containment was only lexical.** Each symlink was checked on its own text. The reviewer's fixture, `chain/a/b/x -> ../..` plus `chain/y -> a/b/x/../../outside`, installed. `y` is lexically `outside`, inside the folder, but after following `x` its `realpath` was two levels outside the skill folder. The coordinator ruled that "resolves inside the folder" means after following every other symlink in the folder.
+
+### The fix (`bin/skill-install`)
+
+- The patterns no longer carry `^`/`$`, and every validation match is `re.fullmatch` (`KEY_RE`, `HEX40_RE`; there are no other `re.` uses in the file, checked by `grep -n 're\.\|_RE\.'`). `validate()` also rejects a newline, carriage return or NUL in the key (reported as `bad name`) and in `source`, `sourceUrl`, `sourceType`, `skillPath`, `skillFolderHash` and `commit` (`<field> contains a newline or NUL`). The field check runs before the hex checks, so a hash with a trailing newline is now refused as `skillFolderHash contains a newline or NUL`.
+- New `check_link_resolution(files)`. It runs in `read_folder` after all blobs are read, before the Python tree-id check and before anything is written. It builds a virtual tree from the listing (directories from the path prefixes, files, and symlinks with their targets) and walks each symlink's target one component at a time. Any symlink met on the way is expanded where it stands, relative to the directory being walked. `..` at the folder root is `refused: symlink resolves outside the folder`, and so is an absolute target met during expansion. More than 40 expansions per link is `refused: symlink loop (over 40 hops)`. A component that does not exist leaves the rest to be walked lexically, so a dangling link that stays inside is allowed. The earlier lexical rules (`check_link`: relative only, lexical containment) are kept and still run first.
+- Output: a skill name that is not printable (for example one with a newline) is printed with `ascii()`, so a lock key cannot forge extra output lines.
+
+### New assertions (`tests/agent-skills/install-smoke.zsh`, tests 22 and 23)
+
+New fixtures in the first fixture repository: `pack/chain` (the reviewer's chain), `pack/loop` (`l1 -> l2`, `l2 -> l1`), `pack/inchain` (`real`, `sub/l1 -> ../real`, `sub/l2 -> l1`) and `pack/dangle` (`dang -> nothere/file`).
+
+Run against the `6045554` installer (copied aside, then restored and compared with `cmp`): `install-smoke: 141 passed, 11 failed`. The 136 attempt-1 assertions stayed green with the new fixtures in place.
+
+Red at the old installer (11):
+
+    22a key with a trailing newline refused
+    22a key with a trailing newline: nothing created
+    22a key with a trailing newline: exit 1
+    22a key with a trailing newline: git never called
+    22b hash with a trailing newline refused by validation
+    22b commit with a trailing newline refused by validation
+    22b both refused before git is called
+    22b nothing created
+    23c chain escaping through another link refused
+    23d symlink loop refused
+    23c/d refused ones not installed
+
+Green at the old installer (5), as expected, because the old installer already allowed these and the fix must keep allowing them: `23e in-folder chain installed`, `23e in-folder chain hashes to the lock`, `23e in-folder chain links kept`, `23f dangling in-folder link installed`, `23f dangling link kept`. The coordinator asked for every new assertion to be seen red at the old installer; (e) and (f) cannot be, because they are regression guards for behaviour that was already correct.
+
+After the fix: `install-smoke: 152 passed, 0 failed`.
+
+### Gates (attempt 2)
+
+| Gate | Result |
+|---|---|
+| `make check` | exit 0; `==> check-shell: 64 sh/bash/dash scripts in bin/ checked, 34 other files skipped`; `==> check-shell: 0 error-level findings (22 warning(s) reported, not fatal)`; `==> all checks passed` |
+| `python3 -m py_compile bin/skill-install` | exit 0 (3.12.0) |
+| `/usr/bin/python3 -I -m py_compile bin/skill-install` | exit 0 (3.9.6) |
+| `make check-agent-skills-tests`, three runs | `install-smoke: 152 passed, 0 failed` each, exit 0 |
+| `zsh tests/tasks/no-job-word.zsh` | exit 0, `no-job-word: ok (115 allowlist lines)`. No allowlist line is needed, so the attempt-1 statement stands |
+| `make -n apply 2>/dev/null \| shasum` | `47b4a957b2b7927495e240c651e83b89f54cd1da`, equal to before the first edit (text not printed) |
+
+`git diff 6045554 --stat` before adding this section:
+
+     bin/skill-install                    | 74 +++++++++++++++++++++++++++++++++---
+     docs/AGENT-SKILLS.md                 | 17 +++++++--
+     tests/agent-skills/install-smoke.zsh | 51 +++++++++++++++++++++++++
+     3 files changed, 133 insertions(+), 9 deletions(-)
+
+plus this section of `docs/stages/stage-47-REPORT.md`.
+
+### Deviations (attempt 2)
+
+1. The test 22b assertions accept either refusal reason for the trailing-newline hash and commit: `is not 40 lowercase hex` or `contains a newline or NUL`. The explicit newline/NUL check runs first and is the reason actually printed. Either reason proves the refusal happened in validation: git is never called (`22b both refused before git is called`).
+2. The newline/NUL check also covers carriage return (`\r`), which the coordinator did not ask for.
+3. Non-printable skill names are printed with `ascii()` (an addition, not requested).
+4. In the virtual-tree walk, a path that continues through a regular file, or through a component that does not exist, is walked lexically from there rather than stopped. This is stricter than the kernel (which would fail with ENOTDIR/ENOENT), so it can only refuse more, never less.
+5. As in attempt 1, the new fixtures were added to the existing first fixture commit, so `C1` and the hashes derived from it change between runs of the test. All of them are computed at run time.
+
+### Open questions (attempt 2)
+
+1. The resolver models POSIX semantics on a case-sensitive tree. On a case-insensitive destination, case-colliding names are already refused (attempt 1), so no symlink can rely on a case-folded match. I added no separate test for that.
+2. `local_tree_id` and `plan` do not re-run the resolution check on an already installed folder. Only an install verifies it. A local copy that was altered to escape would show as `differs` through its hash.
