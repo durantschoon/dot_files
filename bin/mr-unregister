@@ -26,8 +26,11 @@ WHICH FILE
 WHAT IS REMOVED
 
   The `[path]' line, the lines under it up to the next section, and a comment
-  block directly above it (no blank line between).  A `# -----' banner line
-  is never taken, nor the comments that belong to the next section.
+  block directly above it (no blank line between) when a blank line, a
+  banner or the top of the file is above that block.  A comment block that
+  runs straight on from the previous section's body is kept, since it may end
+  that section, and the report names its lines.  A `# -----' banner line is
+  never taken, nor the comments that belong to the next section.
 
 SAFETY
 
@@ -125,14 +128,46 @@ def attached_comments_start(lines, header):
     return start
 
 
+def owned_comments_start(lines, header):
+    """(start, kept): where the section's own comment block above header begins,
+    and the [from, to) of a block left in place, or None.
+
+    A comment block directly above a header is the section's only when a blank
+    line, a banner or the top of the file is above the block. A block that runs
+    straight on from the previous section's body might end that section rather
+    than introduce this one, so it is kept, and named in the report."""
+    block = attached_comments_start(lines, header)
+    if block == header:
+        return header, None
+    above = lines[block - 1] if block > 0 else ""
+    if block == 0 or is_blank(above) or BANNER.match(above.lstrip()):
+        return block, None
+    return header, (block, header)
+
+
 def section_range(lines, header):
     """[start, end) of the lines that belong to the section whose header is at index header."""
-    start = attached_comments_start(lines, header)
+    start, _ = owned_comments_start(lines, header)
     following = [i for i, _ in sections(lines) if i > header]
+    # Any comment block directly above the next header stays, owned by it or
+    # not: an ambiguous one is never taken from either side.
     end = attached_comments_start(lines, following[0]) if following else len(lines)
-    # Banners and blank lines before the next section stay where they are.
-    while end > header + 1 and (not lines[end - 1].strip() or BANNER.match(lines[end - 1].lstrip())):
-        end -= 1
+    # A banner ends the section, with whatever it heads (its text lines too).
+    end = next((i for i in range(header + 1, end) if BANNER.match(lines[i].lstrip())), end)
+
+    def trim_blanks(end):
+        while end > header + 1 and is_blank(lines[end - 1]):
+            end -= 1
+        return end
+
+    end = trim_blanks(end)
+    # A comment standing apart after a blank line is not clearly this
+    # section's: it stays.
+    tail = end
+    while tail > header + 1 and is_comment(lines[tail - 1]):
+        tail -= 1
+    if tail < end and is_blank(lines[tail - 1]):
+        end = trim_blanks(tail)
     return start, end
 
 
@@ -327,6 +362,12 @@ def main(argv):
         print(f"  in {path} ({label}), lines {start + 1}-{end}:")
         for line in lines[start:end]:
             print(f"    - {line.rstrip()}")
+        _, kept = owned_comments_start(lines, header)
+        if kept:
+            print(f"  kept lines {kept[0] + 1}-{kept[1]}, a comment that runs on from the section above;"
+                  " remove it by hand if it is about this one:")
+            for line in lines[kept[0]:kept[1]]:
+                print(f"    = {line.rstrip()}")
 
     print(f"folder {folder}: {info['kind']}" + {
         "worktree": f" of {info.get('main')}" + (" (locked)" if info.get("locked") else ""),

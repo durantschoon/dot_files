@@ -199,6 +199,45 @@ class Unregister(unittest.TestCase):
         self.assert_status(result, 0)
         self.assertEqual(self.public.read_text(), PUBLIC_WITHOUT_OLD_THING)
 
+    def test_comment_running_on_from_the_section_above_is_kept_and_named(self):
+        # "# About after" follows old-thing's body with no blank line: it may
+        # end old-thing as well as introduce after, so removing after keeps it.
+        self.public.write_text(PUBLIC)
+        result = self.run_script("after", "--yes", "--no-fetch")
+        self.assert_status(result, 0)
+        self.assertIn("kept lines 17-17", result.stdout)
+        self.assertIn("= # About after: belongs to the next section.", result.stdout)
+        text = self.public.read_text()
+        self.assertIn("update = git pull\n# About after: belongs to the next section.\n\n", text)
+        self.assertNotIn("[Repos/after]", text)
+        self.assertNotIn("checkout = git clone x after", text)
+        self.assertIn("# Another banner", text)
+        self.assertEqual(text.count("# ------------------------------------------------------------"), 4)
+
+    def test_banner_and_free_comment_below_a_section_stay(self):
+        self.public.write_text("""\
+[Repos/gone]
+checkout = git clone x gone
+
+# A note standing on its own.
+
+# ----------
+# Group
+# ----------
+[Repos/next]
+checkout = git clone x next
+""")
+        self.assert_status(self.run_script("gone", "--yes", "--no-fetch"), 0)
+        self.assertEqual(self.public.read_text(), """\
+# A note standing on its own.
+
+# ----------
+# Group
+# ----------
+[Repos/next]
+checkout = git clone x next
+""")
+
     def test_section_under_a_banner_keeps_the_banner(self):
         self.public.write_text(PUBLIC)
         result = self.run_script("last", "--yes")
