@@ -83,6 +83,7 @@ The user is migrating to a declarative Guix setup with distinct "home" and "syst
 **Agent Instruction:** If asked to modify Guix package manifests, home configurations, or system configurations, stick to these files.
 
 ## 3. Claude & AI Agent Tooling (`agent-*`, `claude-*`, `agy-*`, `codex-*`)
+For the current session naming, identity and discovery reference, see [`docs/AGENT-SESSION-NAMING.md`](docs/AGENT-SESSION-NAMING.md).
 There are dedicated tools for running interactive AI sessions as background jobs.
 *   **Core Implementation:** `.agent-jobs.zsh` (built on `.jobs.zsh`; defines `agent-run ENGINE TASK`, `agent-status`, `agent-relaunch`, `agent-rm`, `agent-help`, plus the `claude-*`, `agy-*` and `codex-*` wrappers that supply ENGINE)
 *   **Claude Configs/Docs:** `claude/CLAUDE.md`, `claude/README.md`, `claude/agent-roles.conf` (`claude/` is a git submodule; empty until `git submodule update --init claude`). `~/.claude/CLAUDE.md` comes from `claude/CLAUDE.md`: Guix Home copies it at activation and follows the repo until it is edited locally (`home/common.scm`, because `/memory` writes the file); native hosts get a symlink from `setup-native-links` (`0e7bb54`)
