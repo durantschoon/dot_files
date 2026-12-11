@@ -4,6 +4,27 @@ Measured facts that changed a decision, kept so the decision does not get
 re-litigated from memory. Newest first. Each entry records the question, the
 measurement (command and result), and what was decided because of it.
 
+## 2026-12-10 — a `Host *` IdentityAgent silently bypasses gpg-agent, and GPG Suite's pinentry ignores the Keychain
+
+Two measurements from chasing repeated ssh/gpg passphrase prompts.
+
+- **immurok's ssh feature** adds a managed `Host *` / `IdentityAgent
+  ~/.immurok/agent.sock` block to the end of `~/.ssh/config`. ssh takes the
+  first `IdentityAgent` it finds, so every host without its own went to an
+  agent holding no keys: `ssh -v` said "agent contains no identities", fell
+  back to the key file, and failed in `ssh_askpass`. `ssh-add -l` still listed
+  the keys, because it follows `SSH_AUTH_SOCK`, not the config. The test is
+  `ssh -G git@github.com-ds | rg identityagent`; it must name
+  `~/.gnupg/S.gpg-agent.ssh`. Decision: immurok's ssh agent stays off (its
+  login/PAM part is separate and unaffected).
+- **Which pinentry reads the Keychain.** With a Keychain-saved key (service
+  `GnuPG`, account = keygrip) and an empty agent cache, a scripted Assuan
+  `SETKEYINFO n/<keygrip>` + `GETPIN` returned a passphrase at once from
+  Homebrew's `pinentry-mac` 1.3.1.1 and opened a window from GPG Suite's
+  bundled `pinentry-mac` 1.1.1. A change that made `bin/pinentry-auto` prefer
+  GPG Suite's was therefore wrong and reverted (`ae75603`).
+- Still open: prompts after an agent restart for keys that are in the Keychain.
+
 ## 2026-11-19 — `argv[0]` cannot cross a shebang, so a wrapper kills multi-call dispatch
 
 `grep` and `find` fail in Claude Code's Bash tool here with
