@@ -369,6 +369,7 @@ help-text:
 	@echo "  make check-ssh-github - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@github.com' with triage hints"
 	@echo "                       (needs the network, may prompt; SSH_TEST_HOST=git@other.host to test elsewhere)"
 	@echo "  make check-ssh-bitbucket - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@ssh.bitbucket.org' with triage hints"
+	@echo "  make check-ssh-gitlab - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@gitlab.com' with triage hints"
 	@echo "                       (needs the network; BITBUCKET_SSH_TEST_HOST=git@... to test elsewhere)"
 	@echo "  make setup-guix-github-key - Create a container-only GitHub SSH key and show its public key"
 	@echo "  make setup-guix-bitbucket-key - The same for Bitbucket"
@@ -1649,6 +1650,23 @@ check-ssh-bitbucket: check-ssh-with-gpg-for-egress
 	  echo "         the local agent chain is fine, so look at what ssh offered:"; \
 	  echo "              ssh -vvvT $(BITBUCKET_SSH_TEST_HOST) 2>&1 | grep -E 'identity file|Offering|Server accepts|denied'"; \
 	  echo "         then compare with Bitbucket -> Personal settings -> SSH keys"; \
+	  exit 1; \
+	fi
+
+# GitLab greets a successful key with "Welcome to GitLab, @user!" and exits 0.
+GITLAB_SSH_TEST_HOST ?= git@gitlab.com
+.PHONY: check-ssh-gitlab
+check-ssh-gitlab: check-ssh-with-gpg-for-egress
+	@echo "==> ssh to $(GITLAB_SSH_TEST_HOST)"
+	@out=$$(ssh -o ConnectTimeout=10 -T $(GITLAB_SSH_TEST_HOST) 2>&1); \
+	if echo "$$out" | grep -q 'Welcome to GitLab'; then \
+	  echo "    [ok] remote   : $$(echo "$$out" | grep 'Welcome to GitLab' | sed 's/!.*//')"; \
+	  echo "==> ssh to $(GITLAB_SSH_TEST_HOST) OK"; \
+	else \
+	  echo "    [--] remote   : $$(echo "$$out" | tail -1)"; \
+	  echo "         the local agent chain is fine, so look at what ssh offered:"; \
+	  echo "              ssh -vvvT $(GITLAB_SSH_TEST_HOST) 2>&1 | grep -E 'identity file|Offering|Server accepts|denied'"; \
+	  echo "         then compare 'ssh-add -l -E sha256' with GitLab -> Preferences -> SSH Keys"; \
 	  exit 1; \
 	fi
 
