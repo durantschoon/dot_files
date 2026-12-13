@@ -286,6 +286,7 @@ help-text:
 	@echo "  make install-bazel  - Install bazel as bazelisk (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
 	@echo "  make install-glow   - Install glow Markdown reader on non-Guix hosts (idempotent; Homebrew/pkg/~/.local/bin)"
 	@echo "  make install-ghostty - Install Ghostty terminal emulator (Homebrew cask on macOS)"
+	@echo "  make install-1password - Install 1Password desktop app via Flatpak on Linux (idempotent)"
 	@echo "  make install-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
 	@echo "  make brew-summary   - macOS, in an account that does not own Homebrew: what is still missing, and the command for its owner"
 	@echo "  make setup-identity - Not the repo owner? Five questions put your name, email, keys and SSH access in place of the owner's (docs/NEW_PERSON.md)"
@@ -492,7 +493,7 @@ endif
 
 all: setup-native
 
-setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok install-herdr install-julia install-bazel install-glow install-radicle setup-sshd-for-ingress
+setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok install-herdr install-julia install-bazel install-glow install-1password install-radicle setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory check-cloud-dirs
 	@$(MAKE) --no-print-directory brew-summary
 
@@ -707,6 +708,17 @@ ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: Ghostty is not currently supported natively on Windows"
 else
 	@bash bin/install-ghostty.sh
+endif
+
+# 1Password desktop app via Flatpak on Linux (matches `1p` / `1pv` aliases in .wayland.zshenv)
+.PHONY: install-1password
+install-1password:
+ifeq ($(os),$(OS_WINDOWS))
+	@echo "Native Windows: install 1Password via winget ('winget install AgileBits.1Password')"
+else ifeq ($(flavor),$(FLAVOR_TERMUX))
+	@echo "  Termux: Flatpak is not supported on Android; skipping 1Password"
+else
+	@bash bin/install-1password.sh
 endif
 
 # Yazi and its media-handling stack (Homebrew on macOS)
@@ -1896,6 +1908,8 @@ apply: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory install-julia || echo "warning: install-julia failed; re-run 'make install-julia' later"
 	@echo "==> ensuring bazel (bazelisk) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-bazel || echo "warning: install-bazel failed; re-run 'make install-bazel' later"
+	@echo "==> ensuring 1Password is installed via Flatpak (idempotent)"
+	@$(MAKE) --no-print-directory install-1password || echo "warning: install-1password failed; re-run 'make install-1password' later"
 	@echo "==> done (Guix Home applied)"
 	@echo ""
 	@echo "--- NOTE: PATH ---"
@@ -1978,6 +1992,8 @@ apply-wayland: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory install-julia || echo "warning: install-julia failed; re-run 'make install-julia' later"
 	@echo "==> ensuring bazel (bazelisk) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-bazel || echo "warning: install-bazel failed; re-run 'make install-bazel' later"
+	@echo "==> ensuring 1Password is installed via Flatpak (idempotent)"
+	@$(MAKE) --no-print-directory install-1password || echo "warning: install-1password failed; re-run 'make install-1password' later"
 	@echo "==> done (Guix Home Wayland applied)"
 	@echo ""
 	@echo "--- NOTE: PATH ---"
@@ -3412,6 +3428,8 @@ update: warn-dotfiles-home
 	@$(MAKE) --no-print-directory install-julia || echo "warning: install-julia failed; re-run 'make install-julia' later"
 	@echo "==> ensuring bazel (bazelisk) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-bazel || echo "warning: install-bazel failed; re-run 'make install-bazel' later"
+	@echo "==> ensuring 1Password is installed via Flatpak (idempotent)"
+	@$(MAKE) --no-print-directory install-1password || echo "warning: install-1password failed; re-run 'make install-1password' later"
 
 install-manifest:
 	@echo "==> guix package -m manifests/base.scm"
