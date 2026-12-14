@@ -4,7 +4,7 @@
 # Bazel is installed as bazelisk, Bazel's official launcher: `bazel` runs the
 # Bazel version a workspace pins in .bazelversion (or the latest release),
 # downloading it into ~/.cache/bazelisk on first use.  Guix does not package
-# Bazel, so this runs from apply/apply-guix-wayland/setup-native like install-herdr.
+# Bazel, so this runs from apply-guix-packages/apply-guix-desktop/setup-non-guix like install-herdr.
 #
 # Per platform:
 #
@@ -37,7 +37,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 warn_missing_bazelrc() {
     [ -e "$HOME/.bazelrc" ] \
-        || log "warning: no ~/.bazelrc, so Bazel runs without memory limits; run 'make apply' (Guix) or 'make setup-native-links' (native)"
+        || log "warning: no ~/.bazelrc, so Bazel runs without memory limits; run 'make apply-guix-packages' (Guix) or 'make setup-non-guix-links' (native)"
 }
 trap warn_missing_bazelrc EXIT
 

@@ -72,7 +72,7 @@ case "$(uname -s)" in
 esac
 
 command -v rclone >/dev/null 2>&1 \
-    || die "rclone is not installed (make add-pkg PKG=rclone, then make apply)"
+    || die "rclone is not installed (make add-pkg PKG=rclone, then make apply-guix-packages)"
 rclone listremotes 2>/dev/null | grep -qx "$CLOUD_RCLONE_REMOTE:" \
     || die "no \"$CLOUD_RCLONE_REMOTE\" remote -- run: rclone config   (see bin/cloud-dirs.sh)"
 

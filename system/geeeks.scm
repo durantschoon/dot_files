@@ -435,7 +435,7 @@ leftcontrol = capslock
  ;; Putting them here also keeps them available to root and in a rescue shell.
  ;;
  ;; gnu-make is the third omission: %base-packages has no make, and the very
- ;; first thing the dotfiles workflow runs on a fresh system is `make apply'.
+ ;; first thing the dotfiles workflow runs on a fresh system is `make apply-guix-packages'.
  ;; (zsh is NOT needed here -- the login shell's file-append above already
  ;; pulls it into the system closure.)
  ;;

@@ -62,15 +62,15 @@ git, never touches the network and writes nothing; for a `--dest` that does not
 exist it reports everything `missing` and does not create it. It exits 1 if
 anything is `differs` or `refused`.
 
-`apply` installs each `missing` entry and prints `ok`, `installed`, `differs`,
+`apply-guix-packages` installs each `missing` entry and prints `ok`, `installed`, `differs`,
 `refused: ...` or `failed: ...` per entry, then a summary. One entry's failure
 does not stop the others; the exit status is 1 if any entry was refused, failed
 or differs. An `ok` entry costs nothing: no git, no network.
 
-`make apply` runs `install-agent-skills` near its end, before
+`make apply-guix-packages` runs `install-agent-skills` near its end, before
 `check-cloud-dirs`, **only when `INSTALL_AGENT_SKILLS=1`** is given on the
 command line or in the environment. A failed install there prints a WARNING and
-does not fail `apply` (the deploy has already happened). `apply-guix-wayland` and
+does not fail `apply-guix-packages` (the deploy has already happened). `apply-guix-desktop` and
 `apply-ewm` have no such hook; run `make install-agent-skills` yourself there.
 
 The installer creates no agent links: the lock does not say which agents link
@@ -164,7 +164,7 @@ lock. Inside `<dest>` a half-extracted folder could be loaded by an agent, and
 `bin/skill-audit` would report it as NEW.
 
 A failure at any step removes that entry's staging directory and leaves
-`<dest>` as it was. A second `apply` while one is running exits 75; a lock left
+`<dest>` as it was. A second `apply-guix-packages` while one is running exits 75; a lock left
 by a process that is gone is removed with a note.
 
 `--replace NAME` verifies and stages the new folder first, then moves the old

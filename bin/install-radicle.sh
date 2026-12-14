@@ -3,7 +3,7 @@
 #
 # Per platform:
 #   * macOS: Homebrew formula (`brew install radicle`)
-#   * Guix (System or foreign distro): Guix Home layer 'radicle' (`make apply`)
+#   * Guix (System or foreign distro): Guix Home layer 'radicle' (`make apply-guix-packages`)
 #   * Native Linux: official installer https://radicle.xyz/install into ~/.local/bin
 #
 # Safe to re-run at any time: exits when all three Radicle tools are present.
@@ -34,7 +34,7 @@ if radicle_already_works; then
 fi
 
 if command -v guix >/dev/null 2>&1 && [ -d "$HOME/.guix-home" ]; then
-    log "radicle comes from Guix Home on this machine -- run 'make apply' (layer 'radicle')"
+    log "radicle comes from Guix Home on this machine -- run 'make apply-guix-packages' (layer 'radicle')"
     exit 0
 fi
 

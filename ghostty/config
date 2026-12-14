@@ -1,4 +1,4 @@
-# Ghostty config, linked to ~/.config/ghostty/config by `make setup-native-links`.
+# Ghostty config, linked to ~/.config/ghostty/config by `make setup-non-guix-links`.
 #
 # ssh-env: when ssh starts from a Ghostty shell, send TERM=xterm-256color
 # instead of xterm-ghostty.  Most remote hosts (geeeks, the Guix machines) have

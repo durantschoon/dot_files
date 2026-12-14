@@ -3,7 +3,7 @@
 #
 # Per platform:
 #   * Guix (System or foreign distro): glow is in home/common.scm (and
-#     manifests/base.scm), so `make apply' installs it.
+#     manifests/base.scm), so `make apply-guix-packages' installs it.
 #   * macOS: Homebrew formula (`brew install glow`).
 #   * Termux: `pkg install glow`.
 #   * Other Linux (Pop!_OS, Ubuntu, WSL, etc.): the pinned upstream static Go
@@ -45,7 +45,7 @@ if [ "$force" = 0 ] && glow_already_works; then
 fi
 
 if command -v guix >/dev/null 2>&1 && [ -d "$HOME/.guix-home" ]; then
-    log "glow comes from Guix Home on this machine -- run 'make apply'"
+    log "glow comes from Guix Home on this machine -- run 'make apply-guix-packages'"
     exit 0
 fi
 

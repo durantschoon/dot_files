@@ -8,9 +8,9 @@ fi
 if [[ ${1:-} == --help ]]; then
     echo 'Usage: bash seed-linux [--help]'
     echo 'Asks for a role, then installs prerequisites.'
-    echo 'native: clone ~/dot_files and stop before Guix. Run make setup-native.'
-    echo 'foreign: install Guix, clone ~/dot_files, then run make apply.'
-    echo 'guix-system: refuse. Guix System is a separate installer; then make apply-guix-wayland.'
+    echo 'native: clone ~/dot_files and stop before Guix. Run make setup-non-guix.'
+    echo 'foreign: install Guix, clone ~/dot_files, then run make apply-guix-packages.'
+    echo 'guix-system: refuse. Guix System is a separate installer; then make apply-guix-desktop.'
     exit 0
 fi
 [[ $# == 0 ]] || { echo 'Unknown argument; use --help.' >&2; exit 1; }
@@ -20,8 +20,8 @@ fi
 seed_role=${SEED_ROLE:-}
 if [[ -z $seed_role ]]; then
     echo 'Choose a role before Guix is installed.'
-    echo '  native       no Guix store; after clone run make setup-native'
-    echo '  foreign      install Guix on this distro, then make apply'
+    echo '  native       no Guix store; after clone run make setup-non-guix'
+    echo '  foreign      install Guix on this distro, then make apply-guix-packages'
     echo '  guix-system  this script does not install Guix System'
     read -r -p 'Role [native/foreign/guix-system]: ' seed_role
 fi
@@ -31,7 +31,7 @@ case $seed_role in
 esac
 if [[ $seed_role == guix-system ]]; then
     echo 'Guix System is installed from the Guix system installer, not seed-linux.' >&2
-    echo 'On that boot, clone ~/dot_files and run make apply-guix-wayland.' >&2
+    echo 'On that boot, clone ~/dot_files and run make apply-guix-desktop.' >&2
     exit 1
 fi
 confirm() {
@@ -192,16 +192,16 @@ fi
 }
 cd "$seed_repo"
 if [[ $seed_role == native ]]; then
-    echo 'Checkout is ready. Run: make setup-native'
-    echo 'Do not run make apply here. A small partition cannot hold a Guix home.'
+    echo 'Checkout is ready. Run: make setup-non-guix'
+    echo 'Do not run make apply-guix-packages here. A small partition cannot hold a Guix home.'
     echo 'Once bin/check-disk-floor is on this checkout, apply refuses below 20 GiB free.'
     echo 'See docs/REGISTER_MACHINE.md.'
     exit 0
 fi
 seed_apply=yes
 if [[ -e "$HOME/.guix-home/profile" ]]; then
-    read -r -p 'Guix Home already exists. Run make apply again? [y/N] ' seed_answer
+    read -r -p 'Guix Home already exists. Run make apply-guix-packages again? [y/N] ' seed_answer
     case $seed_answer in y|Y|yes) ;; *) seed_apply=no ;; esac
 fi
-if [[ $seed_apply == yes ]]; then make apply; else echo 'Skipping existing Guix Home setup.'; fi
+if [[ $seed_apply == yes ]]; then make apply-guix-packages; else echo 'Skipping existing Guix Home setup.'; fi
 echo 'Bootstrap complete. Log out and back in to load Guix Home and start user services.'

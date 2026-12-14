@@ -50,7 +50,7 @@ echo "==> gpg commit signing"
 rc=0
 if ! command -v gpg >/dev/null 2>&1; then
   echo "    [--] gpg      : not on PATH"
-  echo "         fix: brew install gnupg   (mac)  /  make apply  (guix: gnupg is in the profile)"
+  echo "         fix: brew install gnupg   (mac)  /  make apply-guix-packages  (guix: gnupg is in the profile)"
   exit 1
 fi
 echo "    [ok] gpg      : $(command -v gpg) ($(gpg --version | head -1 | awk '{print $3}'))"
@@ -62,7 +62,7 @@ fi
 key=$(git config --get user.signingkey)
 if [ -z "$key" ]; then
   echo "    [--] key      : user.signingkey is not set"
-  echo "         fix: make install-gnupg   (mac: adds the include of .gitconfig)  /  make apply  (linux)"
+  echo "         fix: make install-gnupg   (mac: adds the include of .gitconfig)  /  make apply-guix-packages  (linux)"
   exit 1
 fi
 echo "    [ok] key      : user.signingkey = $key"
@@ -86,7 +86,7 @@ fi
 pin=$(sed -n 's/^pinentry-program[[:space:]]*//p' "$HOME/.gnupg/gpg-agent.conf" 2>/dev/null)
 if [ -n "$pin" ] && [ ! -x "$pin" ]; then
   rc=1; echo "    [--] pinentry : $pin is missing"
-  echo "         fix: make install-gnupg   (mac)  /  make apply  (linux, after a guix gc)"
+  echo "         fix: make install-gnupg   (mac)  /  make apply-guix-packages  (linux, after a guix gc)"
 elif [ -z "$pin" ] && [ "$OS" = "$OS_MAC" ]; then
   rc=1; echo "    [--] pinentry : none configured; gpg falls back to curses, which Emacs and background jobs cannot drive"
   echo "         fix: make install-gnupg"
@@ -125,7 +125,7 @@ if [ "$sign" = true ]; then
   echo "    [ok] git      : commit.gpgsign = true"
 else
   rc=1; echo "    [--] git      : commit.gpgsign = ${sign:-<unset>}"
-  echo "         fix: make install-gnupg   (mac)  /  make apply  (linux)"
+  echo "         fix: make install-gnupg   (mac)  /  make apply-guix-packages  (linux)"
 fi
 stale=$(find "$HOME/.gnupg" -maxdepth 1 -name '.#lk*' 2>/dev/null | wc -l | tr -d ' ')
 if [ "$stale" -gt 0 ]; then

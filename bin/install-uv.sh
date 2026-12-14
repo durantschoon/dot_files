@@ -6,7 +6,7 @@
 # Per platform:
 #
 #   * Guix (System or foreign distro): uv is in %base-packages in
-#     home/common.scm, so `make apply' installs it.  This script does NOT
+#     home/common.scm, so `make apply-guix-packages' installs it.  This script does NOT
 #     fall back to Astral's installer there: its Linux build expects the FHS
 #     glibc loader, which Guix System does not have (the same problem
 #     bin/install-claude.sh works around for Claude Code).
@@ -34,7 +34,7 @@ if command -v uv >/dev/null 2>&1 && uv --version >/dev/null 2>&1; then
 fi
 
 if command -v guix >/dev/null 2>&1; then
-    log "uv comes from Guix Home on this machine -- run 'make apply'"
+    log "uv comes from Guix Home on this machine -- run 'make apply-guix-packages'"
     exit 0
 fi
 

@@ -3,7 +3,7 @@
 #
 # Per platform:
 #   * Guix (System or foreign distro): starship is in home/common.scm or profile,
-#     so `make apply' installs it.
+#     so `make apply-guix-packages' installs it.
 #   * macOS: Homebrew formula (`brew install starship`).
 #   * Termux: `pkg install starship`.
 #   * Other Linux (apt/yum/pacman, Pop!_OS, Ubuntu, WSL):
@@ -36,7 +36,7 @@ if starship_already_works; then
 fi
 
 if command -v guix >/dev/null 2>&1 && [ -d "$HOME/.guix-home" ]; then
-    log "starship comes from Guix Home on this machine -- run 'make apply'"
+    log "starship comes from Guix Home on this machine -- run 'make apply-guix-packages'"
     exit 0
 fi
 

@@ -1,5 +1,5 @@
 # bazel/bazelrc -- user-wide Bazel limits, deployed as ~/.bazelrc
-# (Guix Home: home/common.scm; native: make setup-native-links).
+# (Guix Home: home/common.scm; native: make setup-non-guix-links).
 #
 # Why: a Bazel build in orb-guix (7 GiB RAM, 10 CPUs) used up all of the
 # container's memory.  Bazel's defaults assume the whole machine is its own:

@@ -169,17 +169,17 @@ function dotfiles_apply_hint() {
     local short_host="${(L)HOST%%.*}"
     local hint
     if grep -qi orbstack /proc/version 2>/dev/null; then
-        hint="you're in orb-guix, you run: make apply\ngpg broken here? on the Mac: make check-gpg-bridge"
+        hint="you're in orb-guix, you run: make apply-guix-packages\ngpg broken here? on the Mac: make check-gpg-bridge"
     elif [[ -n "$TERMUX_VERSION" || -d /data/data/com.termux ]]; then
         hint="you're on your android phone, just pull and source your z dots: git pull && source ~/.zshrc"
     else
         case "$short_host" in
             android_termux) hint="you're on your android phone, just pull and source your z dots: git pull && source ~/.zshrc" ;;
-            barnowl) hint="you're on barnowl (WSL), you run: make apply (Guix the package manager + guix home; no Guix System here, so not apply-guix-wayland)" ;;
-            minius)  hint="you're on minius, you just pull and source your z dots: git pull && source ~/.zshrc (but see if you can do everything in orb-guix, where you run: make apply)\n%B%F{red}▶ REMINDER: You want to run Herdr in Guix (orb-guix)!%b" ;;
-            geeeks)  hint="you're on geeeks, you run: make apply-guix-wayland (feeling adventurous? make apply-ewm for the EWM trial; back out with: guix home roll-back)" ;;
-            popowl)  hint="you're on popowl (Pop!_OS), you run: make apply (Guix the package manager + guix home; no Guix System here, so not apply-guix-wayland)" ;;
-            framepop) hint="you're on framepop (Pop!_OS), you run: make setup-native (Guix home stays on the geeeks boot: make apply-guix-wayland)" ;;
+            barnowl) hint="you're on barnowl (WSL), you run: make apply-guix-packages (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop)" ;;
+            minius)  hint="you're on minius, you just pull and source your z dots: git pull && source ~/.zshrc (but see if you can do everything in orb-guix, where you run: make apply-guix-packages)\n%B%F{red}▶ REMINDER: You want to run Herdr in Guix (orb-guix)!%b" ;;
+            geeeks)  hint="you're on geeeks, you run: make apply-guix-desktop (feeling adventurous? make apply-ewm for the EWM trial; back out with: guix home roll-back)" ;;
+            popowl)  hint="you're on popowl (Pop!_OS), you run: make apply-guix-packages (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop)" ;;
+            framepop) hint="you're on framepop (Pop!_OS), you run: make setup-non-guix (Guix home stays on the geeeks boot: make apply-guix-desktop)" ;;
             *)       return ;;
         esac
     fi

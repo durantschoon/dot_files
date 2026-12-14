@@ -248,14 +248,14 @@ identity "$H4" --yes --name "Drew Poe" --email drew@example.org >/dev/null 2>&1
 OUT="$(guard "$H4" 2>&1)"; RC=$?
 assert "after setup-identity the account is let through"  test $RC -eq 0
 assert "… named as that person"                           has "Drew Poe <drew@example.org>" "$OUT"
-# The wiring: setup-native-links runs the guard before its first link.
+# The wiring: setup-non-guix-links runs the guard before its first link.
 if command -v make >/dev/null 2>&1; then
-    PLAN="$(make -C "$REPO" -n setup-native-links FORCE_NATIVE=1 2>/dev/null)"
+    PLAN="$(make -C "$REPO" -n setup-non-guix-links FORCE_NATIVE=1 2>/dev/null)"
     GUARD_AT="$(grep -n 'bin/check-identity' <<<"$PLAN" | head -n 1 | cut -d: -f1)"
     LINK_AT="$(grep -n 'bin/link-dotfile' <<<"$PLAN" | head -n 1 | cut -d: -f1)"
-    assert "setup-native-links runs the guard"            test -n "$GUARD_AT"
+    assert "setup-non-guix-links runs the guard"            test -n "$GUARD_AT"
     assert "… before it links anything"                   test "${GUARD_AT:-999999}" -lt "${LINK_AT:-0}"
-    refute "… and make apply does not run it"             grep -q 'bin/check-identity' <<<"$(make -C "$REPO" -n apply 2>/dev/null)"
+    refute "… and make apply-guix-packages does not run it"             grep -q 'bin/check-identity' <<<"$(make -C "$REPO" -n apply-guix-packages 2>/dev/null)"
 else
     skip "the Makefile wiring (no make on PATH)"
 fi

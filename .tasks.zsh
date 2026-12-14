@@ -244,7 +244,7 @@ task-init() {
 # through ~/bin -> ~/dot_files/bin). Never bin/job-tee: that is the old name,
 # kept as an `exec' of this file for plists written before 2026-12-06. When
 # PATH has none -- a machine whose ~/bin still holds only the copies the last
-# `make apply' installed, from before the rename -- the bin/task-tee beside
+# `make apply-guix-packages' installed, from before the rename -- the bin/task-tee beside
 # this file, then ~/dot_files/bin/task-tee.
 _task_tee() {
   local p; p=$(command -v task-tee) || p=${_TASK_ZSH_FILE:h}/bin/task-tee

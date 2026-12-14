@@ -44,7 +44,7 @@
 # dangling ~/Org/home is worse than none, because org-agenda then fails on
 # every file in it.  It does not delete or move anything that is not a symlink
 # it is replacing: a real directory in a link's place is reported for the human
-# to resolve, in the spirit of setup-native-links' "NOTE: ~/bin is a directory".
+# to resolve, in the spirit of setup-non-guix-links' "NOTE: ~/bin is a directory".
 # And it never touches the contents of an Obsidian vault.
 #
 # Overrides: PROTON_DRIVE_DIR (the Proton root, as in bin/ensure-proton-and-espanso.sh),
@@ -183,7 +183,7 @@ rclone_report() {
     local prefix=$1   # "    " in check mode, "" in setup's pending list
     if ! command -v rclone >/dev/null 2>&1; then
         printf '%srclone is not installed -- it is packaged in Guix: add it with\n' "$prefix"
-        printf '%s  make add-pkg PKG=rclone   then: make apply\n' "$prefix"
+        printf '%s  make add-pkg PKG=rclone   then: make apply-guix-packages\n' "$prefix"
         return 1
     fi
     if ! rclone listremotes 2>/dev/null | grep -qx "$CLOUD_RCLONE_REMOTE:"; then
@@ -370,7 +370,7 @@ setup_mode() {
     loc=$(detect_location)
     if [[ -z "$loc" ]]; then
         if [[ -t 0 && -x "$REPO_ROOT/unix_work_or_home.sh" ]]; then
-            # The same prompt setup-native-links uses, so a machine ends up with one
+            # The same prompt setup-non-guix-links uses, so a machine ends up with one
             # location answer rather than two that can disagree.
             log "==> this machine has no location yet (~/.HOME or ~/.WORK)"
             (cd "$REPO_ROOT" && ./unix_work_or_home.sh) || true

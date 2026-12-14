@@ -71,7 +71,7 @@ cfg_has() { [[ -n "$(cfg_value "$1")" ]]; }
 
 require_rclone() {
     command -v rclone >/dev/null 2>&1 \
-        || die "rclone is not installed (make add-pkg PKG=rclone, then make apply)"
+        || die "rclone is not installed (make add-pkg PKG=rclone, then make apply-guix-packages)"
     rclone listremotes 2>/dev/null | grep -qx "$CLOUD_RCLONE_REMOTE:" \
         || die "no \"$CLOUD_RCLONE_REMOTE\" remote -- run: rclone config   (see bin/cloud-dirs.sh)"
 }
@@ -254,7 +254,7 @@ would only make the cause harder to find."
 # why no separate "now check it worked" step is needed -- or possible to skip.
 login_mode() {
     command -v rclone >/dev/null 2>&1 \
-        || die "rclone is not installed (make add-pkg PKG=rclone, then make apply)"
+        || die "rclone is not installed (make add-pkg PKG=rclone, then make apply-guix-packages)"
 
     log "rclone config is about to open. In its menu:"
     log ""

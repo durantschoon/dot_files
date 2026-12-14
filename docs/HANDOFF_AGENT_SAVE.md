@@ -12,7 +12,7 @@ Written 2026-11-30 by a Claude Code session that started in
 | `~/Repos/AGENTS/SAVED/sankeyfin-workpapers-2026-11-24/` | Copied sankeyfin's private, local-only `workpapers/` repo (HEAD `e711716`, verified with `diff -rq` + `git fsck`), with `SAVED-FROM.md` naming the repo URL and commits. The original is still in the checkout. | not in any repo, never push it |
 | `~/Repos/llm` -> `~/Repos/AGENTS`, `SAVE/` -> `SAVED/` | Renamed by the user. References updated in `claude/CLAUDE.md`, `~/Repos/AGENTS.md`, `~/Repos/CLAUDE.md` (byte-identical copies, not in git) and sankeyfin's Claude memory | `461886f` (submodule bump); see `docs/language.md` |
 | `~/.claude/CLAUDE.md` | Now a symlink to `~/dot_files/claude/CLAUDE.md` on minius (before, it was a stale copy without the Home Directory rules). Backup of the old file was in that session's scratchpad. | by hand |
-| `Makefile` | `setup-native-links` now links `~/.claude/CLAUDE.md` (Guix Home already copied it, see `home/common.scm`) | `0e7bb54` |
+| `Makefile` | `setup-non-guix-links` now links `~/.claude/CLAUDE.md` (Guix Home already copied it, see `home/common.scm`) | `0e7bb54` |
 | `.shared.zshenv` | Use gpg-agent's SSH socket when macOS launchd has preset its own; fixed `ssh_askpass ... Permission denied (publickey)` on push from tmux/launchd sessions | `d3d3e2a`; `docs/GPG.md` Troubleshooting |
 
 ## Next work

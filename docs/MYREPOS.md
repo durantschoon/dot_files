@@ -8,11 +8,11 @@ installed on every platform this repo sets up:
 | host      | how                                                     |
 |-----------|---------------------------------------------------------|
 | Guix Home | `"myrepos"` in `%base-packages`, `home/common.scm`      |
-| apt       | the `apt-get install ... myrepos` line in `setup-native-links` |
-| macOS     | `brew install mr` in `setup-native-links`                     |
+| apt       | the `apt-get install ... myrepos` line in `setup-non-guix-links` |
+| macOS     | `brew install mr` in `setup-non-guix-links`                     |
 
 The config, `~/.mrconfig`, is the committed `.mrconfig` at the repo root,
-deployed by Guix Home (`home/common.scm`) or symlinked by `make setup-native-links`.
+deployed by Guix Home (`home/common.scm`) or symlinked by `make setup-non-guix-links`.
 
 ## Daily use
 
@@ -109,7 +109,7 @@ only some hosts carry. Without it, `mr update` would clone every absent
 repo and `mr status` would count each one as a failure.
 
 To bring a new host up: clone `dot_files` by hand (that is where the config
-comes from), run `make setup-native-links` or `make apply`, initialize the
+comes from), run `make setup-non-guix-links` or `make apply-guix-packages`, initialize the
 private submodule so its repo list is included, then run `mr` with an explicit
 scope:
 
@@ -361,7 +361,7 @@ For a protected identity key, `make setup-radicle` offers an interactive
 choice: save the passphrase in `~/.radicle/keys/radicle.passphrase` (mode 600)
 for unattended startup, remove the key passphrase, or stop. The service reads
 the file at startup. On Guix Home, the first saved passphrase triggers
-`make apply` so Shepherd receives the new wrapper. Run it in a terminal so it
+`make apply-guix-packages` so Shepherd receives the new wrapper. Run it in a terminal so it
 can prompt; without a terminal it stops with that instruction instead of
 hanging.
 

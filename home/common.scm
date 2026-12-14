@@ -3,7 +3,7 @@
 ;;; This file replaced the divergent-copy pair base.scm/wayland.scm on
 ;;; 2026-08-13.  Those two files shared ~90% of their text, differed in six
 ;;; deliberate ways (emacs flavor, firefox and the default browser, espanso,
-;;; the gsettings gate, the `make apply' hint strings, and the %session record
+;;; the gsettings gate, the `make apply-guix-packages' hint strings, and the %session record
 ;;; itself), and drifted everywhere else: aspell, cmake, openjdk,
 ;;; clojure-tools, just, the IPython startup files and the claude-code-ide
 ;;; clone were each added to one file and silently never reached the machine
@@ -22,7 +22,7 @@
 ;;;             them, and a future machine wanting a subset passes its own
 ;;;             list to dotfiles-home #:layers.
 ;;;
-;;; The entry files are what `make apply' / `make apply-guix-wayland' deploy, and
+;;; The entry files are what `make apply-guix-packages' / `make apply-guix-desktop' deploy, and
 ;;; they are three lines each: load this file, call (dotfiles-home <session>).
 ;;; The compositor-coupling rules apply here unchanged -- `make
 ;;; check-session-coupling' walks home/*.scm, and any code line naming a
@@ -102,7 +102,7 @@
 ;;     fallback -- made absolute, and handed over as assume-valid-file-name,
 ;;     which is the documented way to say "already resolved, do not warn".
 ;;   - An uninitialized claude/ submodule yields an empty list here rather
-;;     than an error.  That is fine: `make apply' initializes the submodule
+;;     than an error.  That is fine: `make apply-guix-packages' initializes the submodule
 ;;     first and the literal claude/ local-files in the service below still
 ;;     fail loudly if it is missing.
 (define (skill-directory-names source-dir)
@@ -602,7 +602,7 @@ field below follows this file's convention of not importing
 (define (session-apply-command session)
   "The make target that deploys SESSION -- so every best-effort message names
 the command that actually redeploys the config it appears in."
-  (if (session-ref session 'wayland?) "make apply-guix-wayland" "make apply"))
+  (if (session-ref session 'wayland?) "make apply-guix-desktop" "make apply-guix-packages"))
 
 (define (session-emacs-package session)
   "emacs-pgtk on Wayland: the pgtk build talks Wayland natively instead of
@@ -815,7 +815,7 @@ socket alone, which any Linux X session has."
     ;; bug #59864).
     "emacs-guix"
     ;; wl-copy/wl-paste: the Wayland clipboard CLI.  Needed on foreign
-    ;; Wayland distros (e.g. Pop!_OS 24.04) deployed with `make apply`,
+    ;; Wayland distros (e.g. Pop!_OS 24.04) deployed with `make apply-guix-packages`,
     ;; useful on its own for piping between a terminal and GUI apps, and
     ;; required by EWM for clipboard integration.  Harmless on non-Wayland
     ;; or headless hosts.

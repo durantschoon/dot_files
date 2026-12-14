@@ -4,7 +4,7 @@
 
 Keep one root `Makefile` as the command interface, and gradually move related
 rules into included `mk/*.mk` files. Do not create separately invoked Makefiles
-for individual tasks. A user should still run `make apply`, `make check`, or
+for individual tasks. A user should still run `make apply-guix-packages`, `make check`, or
 `make setup-radicle` from the repository root.
 
 This is a structural recommendation, not authorization to move every rule at
@@ -16,7 +16,7 @@ once. Each extraction should be a mechanical change with its own verification.
   `.PHONY` (measured at commit `169c317`). It has no includes today.
 - The first roughly 140 lines detect the OS, architecture, environment, package
   manager, and login shell. Targets throughout the file use these values.
-- `help-text` is a central catalog. `apply`, `setup-native`, `update`, and
+- `help-text` is a central catalog. `apply-guix-packages`, `setup-non-guix`, `update`, and
   `check` combine targets from several domains. Keeping one make invocation
   preserves those dependencies and the existing user-facing commands.
 - `SUBMODULE_PUBLISH` derives the root path from the first entry in
@@ -31,7 +31,7 @@ once. Each extraction should be a mechanical change with its own verification.
 ## Layout to work toward
 
 Keep `.DEFAULT_GOAL := apply`, common host detection, the include list, and
-the aggregate `help`, `apply`, `update`, and `check` targets in the root file.
+the aggregate `help`, `apply-guix-packages`, `update`, and `check` targets in the root file.
 Keep the help catalog in one place so commands remain discoverable. Put
 substantial, cohesive groups in `mk/` (for example Guix Home, native setup,
 security, containers/network, and system checks). A small target that merely
@@ -61,7 +61,7 @@ fragment fails visibly. Keep the root file first in `MAKEFILE_LIST`.
    a separate issue and must not be attributed to extraction.
 3. Run the group's smoke tests and the scratch-repository submodule smoke test
    when path handling or `MAKEFILE_LIST` changes. Run `make check` once the
-   grouped moves are complete. `make apply` deploys from `~/dot_files` and
+   grouped moves are complete. `make apply-guix-packages` deploys from `~/dot_files` and
    cannot validate a worktree copy before merge.
 
 The result should reduce the size of the root file while leaving the same

@@ -17,7 +17,7 @@
 #     fatal: Needed a single revision
 #     Unable to find current revision in submodule path 'claude'
 #
-# out of `git submodule update --init claude', which `make apply' deliberately
+# out of `git submodule update --init claude', which `make apply-guix-packages' deliberately
 # does not soften with `|| true' (see the comment at the `apply' target): the
 # home configuration reads ../claude/* through local-file, so a missing
 # submodule has to stop the reconfigure rather than silently deploy without it.
@@ -218,7 +218,7 @@ resolve: every other clone's
 
     git submodule update --init -- $path
 
-would fail, and with it \`make apply'.
+would fail, and with it \`make apply-guix-packages'.
 
 Land the commit on $def first, then re-run this command.
 EOF
