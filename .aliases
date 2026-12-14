@@ -212,7 +212,17 @@ mr-brief() {
 # it. Without it `hg' greps only the last 16 lines and quietly reports nothing
 # for a command you definitely ran, which is indistinguishable from having no
 # history at all.
-alias h='history 1'
+#
+# h pages it through bat with bash highlighting.  The program is `bat' from
+# Guix and Homebrew but `batcat' from Debian/Ubuntu apt (a name clash there),
+# so take whichever is installed, and plain history without either.
+if (( $+commands[batcat] )); then
+    alias h='history 1 | batcat -l bash --style=plain'
+elif (( $+commands[bat] )); then
+    alias h='history 1 | bat -l bash --style=plain'
+else
+    alias h='history 1'
+fi
 alias hg='history 1 | grep'
 alias ipy='python -m IPython'
 alias ipn='ipython notebook'
