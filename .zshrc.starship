@@ -18,7 +18,14 @@ if [[ -r /mnt/wsl/docker-desktop/cli-tools/usr/share/zsh/vendor-completions/_doc
 fi
 EOF
 fi
-fpath=(~/.zsh ~/.zfunc $fpath)
+# Guix's zsh only searches /run/current-system/profile for site-functions, so
+# completions from packages in Guix Home or the user profile (_just, _rg, _fd,
+# _eza ...) are missing on a foreign distro (popowl, orb-guix) and on Guix
+# System alike.  (N) drops a directory that does not exist.
+fpath=(~/.zsh ~/.zfunc
+       ~/.guix-home/profile/share/zsh/site-functions(N)
+       ~/.guix-profile/share/zsh/site-functions(N)
+       $fpath)
 
 # Enable completion system.
 #
