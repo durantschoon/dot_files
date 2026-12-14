@@ -48,7 +48,7 @@ the primary secret key; spokes request certification there over SSH.
 
 Deploy this version of dot_files on both sides before enrolling. Run
 `make install-gnupg` on native macOS/Termux; on Guix run the usual home apply
-command (`make apply-wayland` on geeeks, `make apply` elsewhere). This deploys
+command (`make apply-guix-wayland` on geeeks, `make apply` elsewhere). This deploys
 the Git include for `~/.config/git/gpg-machine.conf`; enrollment writes that
 local file without replacing Guix's managed `~/.gitconfig`.
 
@@ -320,7 +320,7 @@ messages behind the usual failures:
   prompt while that desktop is locked or idle, and it only falls back to
   curses when there is no prompter at all. Fixed by the `pinentry-auto`
   chooser, which runs pinentry-curses when `PINENTRY_USER_DATA=USE_TTY=1`:
-  `git pull`, then the host's apply target (`make apply-wayland` on geeeks,
+  `git pull`, then the host's apply target (`make apply-guix-wayland` on geeeks,
   which restarts gpg-agent), then a new ssh shell.
 - **`Inappropriate ioctl for device`** or **`Permission denied`** from
   `make check-gpg` over **Tailscale SSH** into geeeks (2026-09-30).

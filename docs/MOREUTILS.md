@@ -23,9 +23,9 @@ slow command.
 # Watch espanso's daemon log with a timestamp on every line
 tail -f ~/.cache/espanso/daemon.log | ts
 
-# Profile a slow `make apply-wayland` -- ts -i gives the *incremental*
+# Profile a slow `make apply-guix-wayland` -- ts -i gives the *incremental*
 # gap since the previous line, so the slow step jumps out visually
-make apply-wayland 2>&1 | ts -i
+make apply-guix-wayland 2>&1 | ts -i
 ```
 
 `ts -i` is the one worth remembering: plain `ts` gives you wall-clock

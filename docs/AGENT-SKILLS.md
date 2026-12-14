@@ -70,7 +70,7 @@ or differs. An `ok` entry costs nothing: no git, no network.
 `make apply` runs `install-agent-skills` near its end, before
 `check-cloud-dirs`, **only when `INSTALL_AGENT_SKILLS=1`** is given on the
 command line or in the environment. A failed install there prints a WARNING and
-does not fail `apply` (the deploy has already happened). `apply-wayland` and
+does not fail `apply` (the deploy has already happened). `apply-guix-wayland` and
 `apply-ewm` have no such hook; run `make install-agent-skills` yourself there.
 
 The installer creates no agent links: the lock does not say which agents link

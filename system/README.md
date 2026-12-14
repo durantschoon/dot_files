@@ -20,7 +20,7 @@ does not care.
 
 ## Incoming SSH on every install
 
-`make apply`, `make apply-wayland`, `make apply-ewm` and `make setup-native`
+`make apply`, `make apply-guix-wayland`, `make apply-ewm` and `make setup-native`
 run `make setup-sshd-for-ingress` automatically.
 `make check-sshd-for-ingress` checks the server.
 `make check-ssh-with-gpg-for-egress` checks the client-side GPG/SSH agent.

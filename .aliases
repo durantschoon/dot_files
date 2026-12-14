@@ -953,7 +953,7 @@ if [ -n "$ZSH_VERSION" ]; then
     alias da=dot-apply
 
     dot-apply-wayland() {
-        dfmake apply-wayland || return 1
+        dfmake apply-guix-wayland || return 1
         _source_shell_files
     }
     alias daw=dot-apply-wayland

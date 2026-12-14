@@ -22,7 +22,7 @@
 ;;;             them, and a future machine wanting a subset passes its own
 ;;;             list to dotfiles-home #:layers.
 ;;;
-;;; The entry files are what `make apply' / `make apply-wayland' deploy, and
+;;; The entry files are what `make apply' / `make apply-guix-wayland' deploy, and
 ;;; they are three lines each: load this file, call (dotfiles-home <session>).
 ;;; The compositor-coupling rules apply here unchanged -- `make
 ;;; check-session-coupling' walks home/*.scm, and any code line naming a
@@ -602,7 +602,7 @@ field below follows this file's convention of not importing
 (define (session-apply-command session)
   "The make target that deploys SESSION -- so every best-effort message names
 the command that actually redeploys the config it appears in."
-  (if (session-ref session 'wayland?) "make apply-wayland" "make apply"))
+  (if (session-ref session 'wayland?) "make apply-guix-wayland" "make apply"))
 
 (define (session-emacs-package session)
   "emacs-pgtk on Wayland: the pgtk build talks Wayland natively instead of
