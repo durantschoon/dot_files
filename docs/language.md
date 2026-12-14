@@ -5,6 +5,8 @@ The term in **Use** is the one to write now. A later row may replace it again.
 
 | Since | Commit | Use | Instead of | Why |
 | --- | --- | --- | --- | --- |
+| 2026-12-14 | `3ae3c2846ec539dffebfec12da71931e86d0822b` | `apply-guix-desktop-gnome` | `apply-guix-desktop` | EWM is becoming the default Guix desktop (`home/ewm.scm`), so the GNOME desktop (`home/wayland.scm`) takes the `-gnome` suffix; `dot-apply-guix-desktop-gnome` (`daw`, `dagdg`) matches it. |
+| 2026-12-14 | `3ae3c2846ec539dffebfec12da71931e86d0822b` | `apply-guix-desktop` | `apply-ewm` | `apply-guix-desktop` now deploys the EWM desktop (`home/ewm.scm`) as the intended default desktop target; `apply-ewm` is removed, not aliased, and `dot-apply-guix-desktop` (`dae`, `dagd`) matches it. |
 | 2026-12-14 | `5570d33047443c87422c848107a3578c1d105110` | `apply-guix-packages` | `apply` | Guix is now the primary environment, and the bare name `apply` did not distinguish deploying Guix Home packages/dotfiles on a foreign distro from deploying the Guix System desktop; `apply` is removed, not aliased. |
 | 2026-12-14 | `5570d33047443c87422c848107a3578c1d105110` | `apply-guix-desktop` | `apply-guix-wayland` | The real distinction is Guix-managed desktop services (`%gnome-wayland-session`) rather than Wayland itself (foreign hosts like Pop!_OS also run Wayland); `apply-guix-wayland` is removed, not aliased. |
 | 2026-12-14 | `5570d33047443c87422c848107a3578c1d105110` | `setup-non-guix` | `setup-native` | Guix is now treated as the native environment so "foreign" means foreign to Guix, making `non-guix` the accurate name for hosts without Guix; `setup-native` is removed, not aliased. |
