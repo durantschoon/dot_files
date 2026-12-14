@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # install-1password.sh -- ensure 1Password desktop app is installed via Flatpak
-# on Linux, matching the `1p` / `1pv` aliases in .wayland.zshenv.
+# on Linux, as the `1p` / `1pv` aliases in .wayland.zshenv run it.
 #
 # Per platform:
 #   * Linux with flatpak: installs `com.onepassword.OnePassword` from Flathub
@@ -10,7 +10,14 @@
 #     `make apply-guix-packages` and `make setup-non-guix` stay non-fatal.
 #
 # Safe to re-run at any time: if `com.onepassword.OnePassword` is already
-# installed, exits cleanly (pass --force to update it anyway).
+# installed, it is not reinstalled (pass --force to update it anyway).
+#
+# Every run also sets the user Flatpak override that keeps 1Password on
+# XWayland (no Wayland socket, X11 socket, Electron ozone hint x11).  Under
+# native Wayland, text copied in 1Password does not paste into other apps
+# (seen on popowl: COSMIC, cosmic-term).  Putting it in the override instead
+# of a shell alias means the app launcher, autostart and `flatpak run` all get
+# it, not only the `1p` alias.  On an X11 session it changes nothing.
 
 set -euo pipefail
 
@@ -18,6 +25,14 @@ APP_ID="com.onepassword.OnePassword"
 FLATHUB_URL="https://dl.flathub.org/repo/flathub.flatpakrepo"
 
 log() { printf '==> %s\n' "$*" >&2; }
+
+# Keep 1Password on XWayland for every launch path (see header).  Idempotent:
+# `flatpak override` rewrites the same keys each time.
+apply_xwayland_override() {
+    flatpak override --user --nosocket=wayland --socket=x11 \
+        --env=ELECTRON_OZONE_PLATFORM_HINT=x11 "$APP_ID"
+    log "1Password Flatpak override: XWayland only (restart 1Password to apply)"
+}
 
 main() {
     if [[ "$(uname -s)" != Linux ]]; then
@@ -37,6 +52,7 @@ main() {
 
     if [ "${1:-}" != --force ] && flatpak info "$APP_ID" >/dev/null 2>&1; then
         log "1Password ($APP_ID) already installed via Flatpak"
+        apply_xwayland_override
         return 0
     fi
 
@@ -58,6 +74,7 @@ main() {
         log "installing 1Password ($APP_ID) from Flathub"
         flatpak install -y "$scope_flag" flathub "$APP_ID"
     fi
+    apply_xwayland_override
 }
 
 main "$@"
