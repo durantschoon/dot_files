@@ -1336,12 +1336,35 @@ call, so extensions never collide; only genuine double ownership does."
                               (system* git "-c" (string-append "http.sslCAInfo=" certs)
                                        "clone" "-b" "develop"
                                        "https://github.com/syl20bnr/spacemacs" emacs-d))
-                            ;; Clone User Config
-                            (unless (file-exists? spacemacs-d)
+                            ;; Clone User Config.  Test for .git, not the
+                            ;; directory: the claude-code-ide clone below (or
+                            ;; `make emacs-env') can create ~/.spacemacs.d
+                            ;; first, and a bare existence test then skipped
+                            ;; this clone forever, leaving Spacemacs to write
+                            ;; a default ~/.spacemacs (seen on popowl).  When
+                            ;; the directory exists without .git, clone with
+                            ;; --no-checkout beside it and move .git in, so
+                            ;; local/ and .spacemacs.env (gitignored) stay.
+                            (unless (file-exists? (string-append spacemacs-d "/.git"))
                               (format #t "Cloning local Spacemacs config to ~a...~%" spacemacs-d)
-                              (system* git "-c" (string-append "http.sslCAInfo=" certs)
-                                       "clone" "https://github.com/durantschoon/.spacemacs.d"
-                                       spacemacs-d))
+                              (if (file-exists? spacemacs-d)
+                                  (let ((tmp (string-append spacemacs-d ".clone-tmp")))
+                                    (when (zero? (system* git "-c" (string-append "http.sslCAInfo=" certs)
+                                                          "clone" "--no-checkout"
+                                                          "https://github.com/durantschoon/.spacemacs.d"
+                                                          tmp))
+                                      (rename-file (string-append tmp "/.git")
+                                                   (string-append spacemacs-d "/.git"))
+                                      (rmdir tmp)
+                                      (system* git "-C" spacemacs-d "checkout" "-f" "HEAD" "--" ".")
+                                      (system* git "-C" spacemacs-d "reset" "-q")))
+                                  (system* git "-c" (string-append "http.sslCAInfo=" certs)
+                                           "clone" "https://github.com/durantschoon/.spacemacs.d"
+                                           spacemacs-d)))
+                            ;; A ~/.spacemacs wins over $SPACEMACSDIR/init.el.
+                            (when (file-exists? (string-append (getenv "HOME") "/.spacemacs"))
+                              (format #t "WARNING: ~~/.spacemacs shadows ~a/init.el; move it aside.~%"
+                                      spacemacs-d))
                             ;; Vendored GitHub-only packages: local/ is
                             ;; gitignored in .spacemacs.d (Spacemacs would prune
                             ;; them from elpa, and in-config install recurses --
