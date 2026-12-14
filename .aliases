@@ -624,6 +624,10 @@ if [ -e ~/.aliases.private ]; then
     alias s.a='source ~/.aliases; source ~/.aliases.private'
     source ~/.aliases.private
 fi
+# The private submodule's aliases: ones whose paths name private repos.
+if [ -e ~/dot_files/private/aliases.zsh ]; then
+    source ~/dot_files/private/aliases.zsh
+fi
 
 # -----------------------------------------------------------------------------
 # Aliases at home
