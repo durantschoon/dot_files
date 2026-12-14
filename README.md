@@ -3,7 +3,7 @@
 > **New machine? Run one command: `make register-machine`.** It works on any
 > system type (mac, foreign-distro Guix, Guix System, WSL) — it checks what the
 > host needs and prints the next command to run (`make setup-native`,
-> `make apply`, or `make apply-wayland`). See
+> `make apply`, or `make apply-guix-wayland`). See
 > [Register a machine](docs/REGISTER_MACHINE.md).
 
 My dotfiles repository, currently migrating to a declarative [Guix Home](https://guix.gnu.org/manual/devel/en/html_node/Home-Configuration.html) setup. The Makefile automatically detects your system and installs the appropriate packages and configuration.
@@ -19,7 +19,7 @@ ln -s /path/to/your/clone "$HOME/dot_files"
 cd ~/dot_files
 ```
 
-Running `make apply`, `make apply-wayland`, or `make setup-native-links` from another location prints a reminder.
+Running `make apply`, `make apply-guix-wayland`, or `make setup-native-links` from another location prints a reminder.
 
 ### Two layers: `home/` and `system/`
 
@@ -33,7 +33,7 @@ The split is by *what decides the contents*, not by which command deploys them:
   Within it, features are organized as *layers* (in the Spacemacs sense —
   espanso, the emacs setup, the gpg ssh-agent…), each bundling its packages,
   services and activation logic, activated per session via declared
-  requirements. This is what `make apply` / `make apply-wayland` deploy.
+  requirements. This is what `make apply` / `make apply-guix-wayland` deploy.
   Before asking why this isn't just rde: see the next section.
 - **`system/`** — host classes, decided by a hardware combination plus the needs
   *any* user has on it (it boots, it reaches a network, it is secure) and
@@ -123,7 +123,7 @@ Since this repo is managed using **Guix Home**, files like `.aliases`, `.zshrc`,
 
 ```sh
 make apply           # Update base configuration
-make apply-wayland   # Update wayland/espanso configuration
+make apply-guix-wayland   # Update wayland/espanso configuration
 ```
 
 The shared tmux and Herdr configs live at [`.tmux.conf`](./.tmux.conf) and
@@ -132,7 +132,7 @@ The shared tmux and Herdr configs live at [`.tmux.conf`](./.tmux.conf) and
 `~/.config/herdr/config.toml` with `make setup-native-links`, which on macOS also
 links `~/Library/Application Support/herdr/config.toml`, the path Herdr
 actually reads there. Herdr itself is ensured automatically by `make apply`,
-`make apply-wayland`, `make update`, and `make setup-native` (or manually
+`make apply-guix-wayland`, `make update`, and `make setup-native` (or manually
 via `make install-herdr`).
 
 ## Installation

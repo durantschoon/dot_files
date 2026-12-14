@@ -4,7 +4,7 @@
 # Bazel is installed as bazelisk, Bazel's official launcher: `bazel` runs the
 # Bazel version a workspace pins in .bazelversion (or the latest release),
 # downloading it into ~/.cache/bazelisk on first use.  Guix does not package
-# Bazel, so this runs from apply/apply-wayland/setup-native like install-herdr.
+# Bazel, so this runs from apply/apply-guix-wayland/setup-native like install-herdr.
 #
 # Per platform:
 #
