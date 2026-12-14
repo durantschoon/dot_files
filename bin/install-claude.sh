@@ -91,7 +91,7 @@ guix_locate_lib_dir() {
 guix_ensure_glibc() {
     if ! guix_locate_lib_dir "$(loader_glob)" >/dev/null; then
         log "no glibc loader in any profile; installing glibc into ~/.guix-profile"
-        log "(declarative alternative: it is in home/*.scm; 'make apply-guix-desktop')"
+        log "(declarative alternative: it is in home/*.scm; 'make apply-guix-desktop-gnome')"
         guix install glibc
     fi
 }
@@ -186,7 +186,7 @@ to a new binary that cannot exec on Guix. Either disable auto-updates:
 
 and re-run `install-claude.sh --force` when you want a newer version, or
 leave updates on and re-run `make install-claude` whenever `claude` stops
-starting (make apply-guix-packages / apply-guix-desktop / update do this automatically).
+starting (make apply-guix-packages / apply-guix-desktop-gnome / update do this automatically).
 EOF
 }
 
@@ -217,7 +217,7 @@ main() {
     # note: `which guix` also succeeds on Pop!_OS, so it is not a valid test).
     if [ -e /run/current-system ]; then
         log "Guix System detected"
-        command -v curl >/dev/null 2>&1 || die "curl is required (it is in home/*.scm; make apply-guix-desktop)"
+        command -v curl >/dev/null 2>&1 || die "curl is required (it is in home/*.scm; make apply-guix-desktop-gnome)"
         guix_ensure_glibc
         local bin_path
         bin_path="$(guix_download_claude)"

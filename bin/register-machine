@@ -12,7 +12,7 @@ usage() {
     echo 'Usage: bash bin/register-machine [--role native|foreign|guix-system]'
     echo 'native: make setup-non-guix, no Guix store.'
     echo 'foreign: Guix on this distro, then make apply-guix-packages.'
-    echo 'guix-system: make apply-guix-desktop on the Guix System boot.'
+    echo 'guix-system: make apply-guix-desktop-gnome on the Guix System boot.'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -28,7 +28,7 @@ if [[ -z $role ]]; then
         echo 'Choose a role before any Guix or native setup command.'
         echo '  native       make setup-non-guix (no Guix store)'
         echo '  foreign      Guix package manager, then make apply-guix-packages'
-        echo '  guix-system  make apply-guix-desktop on the Guix System boot'
+        echo '  guix-system  make apply-guix-desktop-gnome on the Guix System boot'
         read -r -p 'Role [native/foreign/guix-system]: ' role
     else
         echo 'Set REGISTER_ROLE or pass --role.' >&2
@@ -137,5 +137,5 @@ echo
 case $role in
     native) echo 'Next: make setup-non-guix' ;;
     foreign) echo 'Next: make apply-guix-packages' ;;
-    guix-system) echo 'Next: make apply-guix-desktop' ;;
+    guix-system) echo 'Next: make apply-guix-desktop-gnome' ;;
 esac

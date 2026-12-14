@@ -20,7 +20,7 @@ does not care.
 
 ## Incoming SSH on every install
 
-`make apply-guix-packages`, `make apply-guix-desktop`, `make apply-ewm` and `make setup-non-guix`
+`make apply-guix-packages`, `make apply-guix-desktop-gnome`, `make apply-guix-desktop` and `make setup-non-guix`
 run `make setup-sshd-for-ingress` automatically.
 `make check-sshd-for-ingress` checks the server.
 `make check-ssh-with-gpg-for-egress` checks the client-side GPG/SSH agent.

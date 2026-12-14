@@ -22,7 +22,7 @@
 ;;;             them, and a future machine wanting a subset passes its own
 ;;;             list to dotfiles-home #:layers.
 ;;;
-;;; The entry files are what `make apply-guix-packages' / `make apply-guix-desktop' deploy, and
+;;; The entry files are what `make apply-guix-packages' / `make apply-guix-desktop-gnome' deploy, and
 ;;; they are three lines each: load this file, call (dotfiles-home <session>).
 ;;; The compositor-coupling rules apply here unchanged -- `make
 ;;; check-session-coupling' walks home/*.scm, and any code line naming a
@@ -442,7 +442,7 @@ field below follows this file's convention of not importing
 ;;                        when shepherd's environment lacks WAYLAND_DISPLAY.
 ;;
 ;; The EWM session record is real (below, after %foreign-session), deployed
-;; by home/ewm.scm via `make apply-ewm' -- see docs/EWM_TRIAL_PLAN.md for the
+;; by home/ewm.scm via `make apply-guix-desktop' -- see docs/EWM_TRIAL_PLAN.md for the
 ;; trial this serves.
 (define %gnome-wayland-session                                      ;[session]
   '((name                 . gnome-wayland)                          ;[session]
@@ -602,7 +602,7 @@ field below follows this file's convention of not importing
 (define (session-apply-command session)
   "The make target that deploys SESSION -- so every best-effort message names
 the command that actually redeploys the config it appears in."
-  (if (session-ref session 'wayland?) "make apply-guix-desktop" "make apply-guix-packages"))
+  (if (session-ref session 'wayland?) "make apply-guix-desktop-gnome" "make apply-guix-packages"))
 
 (define (session-emacs-package session)
   "emacs-pgtk on Wayland: the pgtk build talks Wayland natively instead of

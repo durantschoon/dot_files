@@ -8,13 +8,13 @@ Choose a role before any setup command:
 - `native` uses `make setup-non-guix`. There is no Guix store. This is the
   Pop!_OS boot `framepop`, whose partition cannot hold a home profile.
 - `foreign` installs Guix on the distro and then runs `make apply-guix-packages`.
-- `guix-system` runs `make apply-guix-desktop` on the Guix System boot (`geeeks`).
+- `guix-system` runs `make apply-guix-desktop-gnome` on the Guix System boot (`geeeks`).
 
 The hostname, the Tailscale node, and the `[machines.<name>]` entry are the
 same word. `geeeks` and `framepop` are two hosts on one laptop.
 
 `make register-machine` reports free space on `/` against a 20 GiB floor.
-`make apply-guix-packages`, `make apply-guix-desktop`, and `make apply-ewm` refuse below that
+`make apply-guix-packages`, `make apply-guix-desktop-gnome`, and `make apply-guix-desktop` refuse below that
 floor once `bin/check-disk-floor` is on this checkout. Override only when you
 mean to fill the disk: `make apply-guix-packages FORCE_APPLY=1`.
 
