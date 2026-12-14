@@ -1150,6 +1150,11 @@ call, so extensions never collide; only genuine double ownership does."
                      `(".bazelrc" ,(local-file "../bazel/bazelrc" "bazelrc"))
                      `(".config/herdr/config.toml"
                        ,(local-file "../herdr/config.toml" "herdr-config.toml"))
+                     ;; Ghostty: Linux gets it from here, macOS from
+                     ;; setup-non-guix-links.  install-ghostty installs the
+                     ;; program (apt or snap) on a Linux desktop.
+                     `(".config/ghostty/config"
+                       ,(local-file "../ghostty/config" "ghostty-config"))
                      `(".config/yazi/keymap.toml"
                        ,(local-file "../yazi/keymap.toml" "yazi-keymap.toml"))
                      ;; mg's startup file: backup-to-home-directory, so mg's
