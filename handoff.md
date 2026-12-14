@@ -124,7 +124,7 @@ Feed the one-line summary ("9 worktrees ready to clean, 1 needs a look") into
 - **Radicle on every machine, with an alert when it is not running.** Done on
   branch `radicle-and-agent-perms`: the `radicle` Guix Home layer (package +
   `radicle-node` Shepherd service gated on the `rad auth` key),
-  `make install-radicle` in `setup-native` on the Mac, `check-radicle` now
+  `make install-radicle` in `setup-non-guix` on the Mac, `check-radicle` now
   checks `git-remote-rad` and the Shepherd service and is part of
   `make check`, and `.shared.zshrc` warns in every new shell while the node
   or `git-remote-rad` is missing. The report should still carry a
@@ -149,6 +149,6 @@ Feed the one-line summary ("9 worktrees ready to clean, 1 needs a look") into
     `--dangerously-skip-permissions`), so not provisioned.
 
   Applied by `bin/agent-permissions` (idempotent; merges into the JSON
-  configs, writes the Codex rules file whole). `make setup-native-links` and the
+  configs, writes the Codex rules file whole). `make setup-non-guix-links` and the
   Guix Home dotfiles-layer activation run it. `make check-agent-permissions`
   is part of `make check` and only reads.

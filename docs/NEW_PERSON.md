@@ -101,7 +101,7 @@ home directory and installs the tools it does not find.
 
 Open a new terminal when it finishes.
 
-On Linux the main path is Guix Home (`make apply`); see the README's
+On Linux the main path is Guix Home (`make apply-guix-packages`); see the README's
 "Installation" and `docs/LINUX_SEED.md`. Step 3 works the same there: git
 reads `~/.config/git/identity.conf` on every platform.
 

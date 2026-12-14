@@ -41,7 +41,7 @@ export skip_global_compinit=1
 # they get sshd's bare default PATH and none of the Guix profiles' search
 # paths.  Login shells get the same file from .zprofile.  This line previously
 # existed ONLY in the deployed guix-home snapshot -- an uncommitted edit that
-# `local-file' captured at some earlier `make apply' -- so a fresh checkout
+# `local-file' captured at some earlier `make apply-guix-packages' -- so a fresh checkout
 # silently lost it; committing it here ends that drift.
 #
 # `emulate sh -c', NOT a bare `source' and NOT `setopt no_nomatch':

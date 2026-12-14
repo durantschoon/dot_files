@@ -7,7 +7,7 @@
 #     (adding the `flathub` user remote if no `flathub` remote exists yet).
 #   * Linux without flatpak (containers, WSL, headless servers, Guix System
 #     without flatpak) or Termux / non-Linux: logs and exits cleanly so
-#     `make apply` and `make setup-native` stay non-fatal.
+#     `make apply-guix-packages` and `make setup-non-guix` stay non-fatal.
 #
 # Safe to re-run at any time: if `com.onepassword.OnePassword` is already
 # installed, exits cleanly (pass --force to update it anyway).

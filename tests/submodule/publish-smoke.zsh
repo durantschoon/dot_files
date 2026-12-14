@@ -18,10 +18,10 @@
 #   <world>/origin-*.git  a BARE clone of it, standing in for github.com
 #   <world>/super         a superproject that carries the submodule(s)
 #   <world>/fresh         a clone of the superproject, initialized the way
-#                         `make apply' does it -- i.e. on a detached HEAD
+#                         `make apply-guix-packages' does it -- i.e. on a detached HEAD
 #
 # This repo's own `claude' and `espanso/private' are never read, pushed or
-# committed, and `make apply' is never run.
+# committed, and `make apply-guix-packages' is never run.
 #
 # WHY `protocol.file.allow': a submodule whose URL is a local path is exactly
 # what makes the scratch world possible, and git 2.38.1 and later refuse the
@@ -372,7 +372,7 @@ nonzero "W5 make submodule-publish with no SUBMODULE is refused" "$RC" "$OUT"
 has "W5 ... with a usage line" "$OUT" "usage: make submodule-publish SUBMODULE=<path>"
 
 # ==========================================================================
-# 8/9. submodule-pull from the state `make apply' leaves behind
+# 8/9. submodule-pull from the state `make apply-guix-packages' leaves behind
 # ==========================================================================
 # Three submodules; a fresh clone of the superproject initializes two of them
 # (so the third exercises the uninitialized path), and `git submodule update
@@ -415,7 +415,7 @@ eq "8pre ... though 'git -C <path> rev-parse --git-dir' wrongly says it is" \
    "walks up to the superproject"
 
 # Verification item 9: the OLD behaviour, measured in the scratch area, on the
-# very state `make apply' produces. Nothing is changed by a failed pull.
+# very state `make apply-guix-packages' produces. Nothing is changed by a failed pull.
 run_in "$FRESH" git submodule foreach git pull; RC=$?
 nonzero "9  the old 'git submodule foreach git pull' fails on a detached submodule" "$RC" "$OUT"
 has "9  ... because there is no branch to merge with" "$OUT" "not currently on a branch"

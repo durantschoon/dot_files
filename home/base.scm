@@ -1,7 +1,7 @@
 ;; home/base.scm -- entry point: foreign-distro hosts (guix home as a
 ;; package manager on Pop!_OS, Docker, WSL).
 ;;
-;; The file keeps its historical name because `make apply' and years of docs
+;; The file keeps its historical name because `make apply-guix-packages' and years of docs
 ;; point here, but it is three lines now: all content lives in
 ;; home/common.scm, parameterized by a session record, and this file only
 ;; picks one.  %foreign-session means: no espanso (needs a compositor this

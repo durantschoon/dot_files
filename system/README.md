@@ -20,7 +20,7 @@ does not care.
 
 ## Incoming SSH on every install
 
-`make apply`, `make apply-guix-wayland`, `make apply-ewm` and `make setup-native`
+`make apply-guix-packages`, `make apply-guix-desktop`, `make apply-ewm` and `make setup-non-guix`
 run `make setup-sshd-for-ingress` automatically.
 `make check-sshd-for-ingress` checks the server.
 `make check-ssh-with-gpg-for-egress` checks the client-side GPG/SSH agent.
@@ -202,7 +202,7 @@ check is a loop over the directory instead of a pattern edited per machine.
 ## Deploying
 
 ```sh
-make reconfigure           # from the repo root; the system half of `make apply'
+make reconfigure           # from the repo root; the system half of `make apply-guix-packages'
 sudo herd restart keyd     # /etc/keyd/default.conf changes need a reload
 ```
 

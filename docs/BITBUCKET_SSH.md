@@ -8,10 +8,10 @@ describes the change. HTTPS web, API and Git URLs continue using `bitbucket.org`
 
 After this branch is merged and pulled on each machine:
 
-* Guix machines: use the usual `make apply`, `make apply-guix-wayland` or
+* Guix machines: use the usual `make apply-guix-packages`, `make apply-guix-desktop` or
   `make apply-ewm`. All three share the SSH activation and Git configuration.
-* Native macOS, Linux/WSL and Termux: use the usual `make setup-native-links`
-  (also called by `make setup-native` and `bin/termux-setup`).
+* Native macOS, Linux/WSL and Termux: use the usual `make setup-non-guix-links`
+  (also called by `make setup-non-guix` and `bin/termux-setup`).
 * To run only the SSH migration, use `make setup-bitbucket-ssh`.
   This does not install the shared Git configuration by itself.
 * The orb-guix container has its own SSH directory: rerun

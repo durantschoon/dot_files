@@ -146,7 +146,7 @@ PLIST
   elif command -v herd >/dev/null 2>&1 && herd status homebase-tick >/dev/null 2>&1; then
     herd start homebase-tick >/dev/null 2>&1 || true
   else
-    say "WARNING: no homebase-tick timer in shepherd here -- run \`make apply' (Guix Home layer 'homebase'), or the marker alone does nothing"
+    say "WARNING: no homebase-tick timer in shepherd here -- run \`make apply-guix-packages' (Guix Home layer 'homebase'), or the marker alone does nothing"
   fi
 }
 
@@ -181,7 +181,7 @@ scheduler_status() {
       && echo "timer:     shepherd homebase-tick active (every 10 min)" \
       || echo "timer:     shepherd homebase-tick declared but NOT running (herd start homebase-tick)"
   else
-    echo "timer:     none (no shepherd homebase-tick; run make apply)"
+    echo "timer:     none (no shepherd homebase-tick; run make apply-guix-packages)"
   fi
   return 0
 }
@@ -251,7 +251,7 @@ run_push_private() {
   # A deployed .mrconfig from before the unattended mode ignores the variable
   # and would run the full push: public repos, rebases and all.  Never call it.
   grep -q 'MR_PUSHAHEAD_UNATTENDED' "$HOME/.mrconfig" 2>/dev/null \
-    || { log "push-private: ~/.mrconfig has no unattended pushahead (run make apply); skipped"; return 0; }
+    || { log "push-private: ~/.mrconfig has no unattended pushahead (run make apply-guix-packages); skipped"; return 0; }
   output=$(cd "$HOME" && MR_PUSHAHEAD_UNATTENDED=1 mr -d / -m pushahead 2>&1) || true
   [ "$output" = "$(cat "$last" 2>/dev/null)" ] && return 0
   printf '%s\n' "$output" >"$last"

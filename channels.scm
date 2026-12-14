@@ -1,4 +1,4 @@
-;; channels.scm -- the pin `make apply' / `make apply-guix-wayland' pull before
+;; channels.scm -- the pin `make apply-guix-packages' / `make apply-guix-desktop' pull before
 ;; reconfiguring guix home.  The HOME side; the system side pins separately in
 ;; system/channels-<class>.scm, and the two are deliberately not required to
 ;; match (this file is pulled by the user, that one by root at install time).
@@ -46,7 +46,7 @@
 ;; one guix commit, which they previously did not.
 ;;
 ;; The cost is that this is a DOWNGRADE for an existing user guix pulled from
-;; codeberg -- `make apply' already passes --allow-downgrades, so it proceeds.
+;; codeberg -- `make apply-guix-packages' already passes --allow-downgrades, so it proceeds.
 ;;
 ;; If you bump either commit, bump them together and actually build:
 ;;   guix time-machine -C channels.scm -- show firefox

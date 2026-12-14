@@ -48,7 +48,7 @@ tests/tasks/smoke.zsh:abc-jobs|guix-platform-install[- ]jobs|"jobs"$  # fixtures
 # ---------------------------------------------------------------------------
 # This stage's compatibility code (old names read, live state found, stubs)
 # ---------------------------------------------------------------------------
-.jobs.zsh:.*  # the one-line stub: the old file name sources .tasks.zsh (machines that have not re-run make apply)
+.jobs.zsh:.*  # the one-line stub: the old file name sources .tasks.zsh (machines that have not re-run make apply-guix-packages)
 .agent-jobs.zsh:.*  # the one-line stub: the old file name sources .agent-tasks.zsh
 bin/job-tee:.*  # the old name, an exec of bin/task-tee, run by every launchd plist written before the rename
 bin/job-ids:.*  # the old name, an exec of bin/session-ids

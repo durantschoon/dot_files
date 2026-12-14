@@ -2,8 +2,8 @@
 
 > **New machine? Run one command: `make register-machine`.** It works on any
 > system type (mac, foreign-distro Guix, Guix System, WSL) — it checks what the
-> host needs and prints the next command to run (`make setup-native`,
-> `make apply`, or `make apply-guix-wayland`). See
+> host needs and prints the next command to run (`make setup-non-guix`,
+> `make apply-guix-packages`, or `make apply-guix-desktop`). See
 > [Register a machine](docs/REGISTER_MACHINE.md).
 
 My dotfiles repository, currently migrating to a declarative [Guix Home](https://guix.gnu.org/manual/devel/en/html_node/Home-Configuration.html) setup. The Makefile automatically detects your system and installs the appropriate packages and configuration.
@@ -12,14 +12,14 @@ I use [Zsh](http://www.zsh.org/) with [starship prompt](https://starship.rs/) fo
 
 ### Where to put this repo
 
-**Use `~/dot_files`** (a symlink to another path is fine). The Makefile, `guix home reconfigure`, and `setup-native-links` assume you run commands from that directory so `home/*.scm` `local-file` paths and symlink targets line up. If you clone elsewhere first:
+**Use `~/dot_files`** (a symlink to another path is fine). The Makefile, `guix home reconfigure`, and `setup-non-guix-links` assume you run commands from that directory so `home/*.scm` `local-file` paths and symlink targets line up. If you clone elsewhere first:
 
 ```sh
 ln -s /path/to/your/clone "$HOME/dot_files"
 cd ~/dot_files
 ```
 
-Running `make apply`, `make apply-guix-wayland`, or `make setup-native-links` from another location prints a reminder.
+Running `make apply-guix-packages`, `make apply-guix-desktop`, or `make setup-non-guix-links` from another location prints a reminder.
 
 ### Two layers: `home/` and `system/`
 
@@ -33,7 +33,7 @@ The split is by *what decides the contents*, not by which command deploys them:
   Within it, features are organized as *layers* (in the Spacemacs sense —
   espanso, the emacs setup, the gpg ssh-agent…), each bundling its packages,
   services and activation logic, activated per session via declared
-  requirements. This is what `make apply` / `make apply-guix-wayland` deploy.
+  requirements. This is what `make apply-guix-packages` / `make apply-guix-desktop` deploy.
   Before asking why this isn't just rde: see the next section.
 - **`system/`** — host classes, decided by a hardware combination plus the needs
   *any* user has on it (it boots, it reaches a network, it is secure) and
@@ -122,17 +122,17 @@ Since this repo is managed using **Guix Home**, files like `.aliases`, `.zshrc`,
 **If you edit a dotfile in this directory, the changes will NOT be active until you reconfigure:**
 
 ```sh
-make apply           # Update base configuration
-make apply-guix-wayland   # Update wayland/espanso configuration
+make apply-guix-packages           # Update base configuration
+make apply-guix-desktop   # Update wayland/espanso configuration
 ```
 
 The shared tmux and Herdr configs live at [`.tmux.conf`](./.tmux.conf) and
 [`herdr/config.toml`](./herdr/config.toml). Guix Home deploys them from
 `home/common.scm`; native setups link them into `~/.tmux.conf` and
-`~/.config/herdr/config.toml` with `make setup-native-links`, which on macOS also
+`~/.config/herdr/config.toml` with `make setup-non-guix-links`, which on macOS also
 links `~/Library/Application Support/herdr/config.toml`, the path Herdr
-actually reads there. Herdr itself is ensured automatically by `make apply`,
-`make apply-guix-wayland`, `make update`, and `make setup-native` (or manually
+actually reads there. Herdr itself is ensured automatically by `make apply-guix-packages`,
+`make apply-guix-desktop`, `make update`, and `make setup-non-guix` (or manually
 via `make install-herdr`).
 
 ## Installation
@@ -167,13 +167,13 @@ Once Guix is installed:
 guix pull
 
 # 2. Apply Home Configuration
-make apply
+make apply-guix-packages
 ```
 
-Bare `make` also runs `apply`. Use `make setup-native` for the traditional
+Bare `make` also runs `apply-guix-packages`. Use `make setup-non-guix` for the traditional
 symlink setup (it also installs Claude Code, uv, agy, grok and herdr if missing, plus
 Ghostty and Yazi with its media stack on macOS, then runs `check-cloud-dirs`);
-`make all` remains a compatibility alias for `setup-native`.
+`make all` remains a compatibility alias for `setup-non-guix`.
 
 ### 2. MacOS
 
@@ -229,13 +229,13 @@ data is installed in the persistent profile and exposed through
 `GUIX_LOCPATH`; the base image's locale data alone is insufficient for
 Guix-linked programs.
 
-On OrbStack, `make apply` passes `--no-grafts` automatically. The container's
+On OrbStack, `make apply-guix-packages` passes `--no-grafts` automatically. The container's
 Guix daemon runs with `--disable-chroot`, and graft rewriting can otherwise
 leave read-only, registered outputs after an interrupted build. Native Guix
 System sessions continue to use Guix's normal graft behavior.
 
 `make setup-guix-container` prepares the CLI environment. Applying the full
-Guix Home configuration is a separate step inside the container (`make apply`)
+Guix Home configuration is a separate step inside the container (`make apply-guix-packages`)
 and requires access to the private Claude submodule.
 
 The container does not mount the host's `~/.ssh` and does not inherit host
@@ -294,7 +294,7 @@ If you want to use these dotfiles natively on macOS without Guix:
    ```sh
    git clone https://github.com/durantschoon/dot_files.git ~/dot_files
    cd ~/dot_files
-   make setup-native
+   make setup-non-guix
    ```
 
    On macOS, this also installs the Cascadia Code Nerd Font cask, Ghostty cask,
@@ -312,7 +312,7 @@ If you want to use these dotfiles natively on macOS without Guix:
 See the **Guix (Linux / WSL)** section above.
 
 - **Tip**: Do not rely on `setxkbmap` in WSL; use PowerToys on Windows for key remapping.
-- **Tip**: Ensure you define `HOME` correctly if using `sudo make` manually, but `make apply` (via Guix) handles this automatically for the current user.
+- **Tip**: Ensure you define `HOME` correctly if using `sudo make` manually, but `make apply-guix-packages` (via Guix) handles this automatically for the current user.
 
 ## Long-running local jobs (tmux / launchd / Docker)
 

@@ -1,5 +1,5 @@
 # Guix Home is the primary workflow; native symlink setup is opt-in.
-.DEFAULT_GOAL := apply
+.DEFAULT_GOAL := apply-guix-packages
 
 # Detect OS (modified from example https://stackoverflow.com/a/12099167)
 
@@ -60,7 +60,7 @@ else
 endif
 
 # Homebrew on PATH, for every recipe.  A fresh macOS account has none of it:
-# .mac.zshenv adds /opt/homebrew/bin, but that file is linked BY setup-native-links,
+# .mac.zshenv adds /opt/homebrew/bin, but that file is linked BY setup-non-guix-links,
 # so the first `make all' in a new account ran without brew -- or, on a Mac
 # that also has the Intel Homebrew, with /usr/local/bin/brew, the wrong one.
 # Apple Silicon first, as COLIMA_BIN below.  HOMEBREW_BIN_CANDIDATES is a
@@ -105,7 +105,7 @@ endif
 # CAN_PROMPT -- true only when a recipe may safely read from the terminal.
 #
 # `[ -t 0 ]' alone is NOT enough, and getting that wrong cost a whole
-# `make apply-guix-wayland' run.  A BACKGROUND job can have a tty on stdin; reading
+# `make apply-guix-desktop' run.  A BACKGROUND job can have a tty on stdin; reading
 # from it then earns SIGTTIN from the kernel, so the recipe does not receive
 # the input, it gets SUSPENDED -- after having already printed its prompt:
 #
@@ -173,9 +173,9 @@ ifeq ($(LOGIN_SHELL),)
 	LOGIN_SHELL := /bin/zsh
 endif
 
-.PHONY: all setup-native setup-native-links wsl help help-text guix-root-install warn-dotfiles-home guard-native-over-guix
+.PHONY: all setup-non-guix setup-non-guix-links wsl help help-text guix-root-install warn-dotfiles-home guard-non-guix-over-guix
 
-# Makefile and setup-native-links assume the repo is at $(HOME)/dot_files (symlink is fine).
+# Makefile and setup-non-guix-links assume the repo is at $(HOME)/dot_files (symlink is fine).
 DOTFILES_HOME := $(HOME)/dot_files
 
 warn-dotfiles-home:
@@ -266,18 +266,18 @@ help:
 
 help-text:
 	@echo "Bootstrap and Native Setup:"
-	@echo "  make setup-native  - Set up native dotfiles (symlinks ~/bin -> ~/dot_files/bin,"
+	@echo "  make setup-non-guix  - Set up native dotfiles (symlinks ~/bin -> ~/dot_files/bin,"
 	@echo "                       then installs Claude Code, uv, agy and herdr if missing)"
 	@echo "  make register-machine - Print the new-host checklist (role, disk, ssh, gpg, repos)"
-	@echo "  make all           - Compatibility alias for setup-native"
-	@echo "  make setup-native-links - Create NATIVE dotfile symlinks (macOS, Termux)."
-	@echo "                       On a Guix machine guix home owns these: use make apply."
+	@echo "  make all           - Compatibility alias for setup-non-guix"
+	@echo "  make setup-non-guix-links - Create NATIVE dotfile symlinks (macOS, Termux)."
+	@echo "                       On a Guix machine guix home owns these: use make apply-guix-packages."
 	@echo "  make install-starship - Install Starship prompt (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
 	@echo "  make install-shellcheck - Install ShellCheck on native macOS, Linux or Termux"
 	@echo "  make check-shellcheck - Verify ShellCheck is available on this host"
 	@echo "  make install-claude - Install Claude Code (idempotent; patches the binary on Guix System)"
 	@echo "  make update-codex   - Install or update Codex in ~/.local (works with Guix npm)"
-	@echo "  make install-uv     - Install uv on non-Guix hosts (idempotent; Guix gets it from make apply)"
+	@echo "  make install-uv     - Install uv on non-Guix hosts (idempotent; Guix gets it from make apply-guix-packages)"
 	@echo "  make install-mise   - Install mise (per-directory node versions; skipped on Guix System)"
 	@echo "  make install-agy    - Install agy, Google's Antigravity CLI (idempotent; loader wrapper on Guix System)"
 	@echo "  make install-grok   - Install grok, xAI's Grok Build CLI (idempotent; native build under Rosetta; no shell-profile edits)"
@@ -290,27 +290,27 @@ help-text:
 	@echo "  make install-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
 	@echo "  make brew-summary   - macOS, in an account that does not own Homebrew: what is still missing, and the command for its owner"
 	@echo "  make setup-identity - Not the repo owner? Five questions put your name, email, keys and SSH access in place of the owner's (docs/NEW_PERSON.md)"
-	@echo "  make guard-identity - Stop unless this account is the owner's or has run setup-identity (first step of setup-native-links)"
+	@echo "  make guard-identity - Stop unless this account is the owner's or has run setup-identity (first step of setup-non-guix-links)"
 	@echo "  make check-setup-identity-tests - Run the bin/setup-identity and bin/check-identity smoke test (scratch HOME)"
 	@echo "  make check-brew-ensure-tests - Run the bin/brew-ensure smoke test (fake brew; installs nothing)"
 	@echo "  make install-agent-skills - Install the skills agents/skill-lock.json names that are missing"
 	@echo "                       from ~/.agents/skills: three allowed GitHub sources, each verified by"
-	@echo "                       folder hash, nothing overwritten (docs/AGENT-SKILLS.md). make apply"
+	@echo "                       folder hash, nothing overwritten (docs/AGENT-SKILLS.md). make apply-guix-packages"
 	@echo "                       runs it only with INSTALL_AGENT_SKILLS=1"
 	@echo "  make plan-agent-skills - What install-agent-skills would do (local, read-only, no network)"
 	@echo "  make check-agent-skills-tests - Run the bin/skill-install smoke test (scratch HOME, local"
 	@echo "                       fixture repos, no network; not part of 'make check')"
 	@echo ""
 	@echo "Guix System and Home:"
-	@echo "  make apply         - Apply Guix Home configuration (default; bare make runs this;"
+	@echo "  make apply-guix-packages         - Apply Guix Home configuration (default; bare make runs this;"
 	@echo "                       refuses when / has under 20 GiB free; FORCE_APPLY=1 overrides)"
-	@echo "  make apply-guix-wayland - Apply Guix Home Wayland config (espanso-wayland, etc.)"
+	@echo "  make apply-guix-desktop - Apply Guix Home Wayland config (espanso-wayland, etc.)"
 	@echo "  make reconfigure   - Apply the SYSTEM config for this machine (Guix System only;"
 	@echo "                       picks system/\$$(uname -n).scm, runs check-system first,"
 	@echo "                       then sudo -i guix system reconfigure)"
 	@echo "  make emacs-env     - Regenerate ~/.spacemacs.d/.spacemacs.env from a clean"
 	@echo "                       login shell and push it into a running Emacs."
-	@echo "                       Runs automatically after apply/apply-guix-wayland/update."
+	@echo "                       Runs automatically after apply-guix-packages/apply-guix-desktop/update."
 	@echo "  make guix-config   - Create Guix Home configuration structure in ~/guix-config"
 	@echo "  make guix-root-install - Install Guix packages as root (run this first if needed)"
 	@echo "  make guix-clean-1m - Delete >1m generations (package, home, pull, system), run guix gc,"
@@ -333,7 +333,7 @@ help-text:
 	@echo "  make submodule-update - Init and update submodules (espanso/private, private, remindme/private)"
 	@echo "  make submodule-pull  - Fast-forward each initialized submodule to the tip of its"
 	@echo "                       remote default branch, detached HEAD included (the state"
-	@echo "                       'make apply' leaves behind). Never forces, never merges a"
+	@echo "                       'make apply-guix-packages' leaves behind). Never forces, never merges a"
 	@echo "                       divergence; a submodule that moved leaves the superproject's"
 	@echo "                       gitlink MODIFIED -- record it with make claude-publish."
 	@echo "  make submodule-push  - Push changes from each submodule"
@@ -357,7 +357,7 @@ help-text:
 	@echo "                       (not part of 'make check': may prompt for the passphrase)"
 	@echo "  make check-gpg-tests - Run the bin/check-gpg smoke test (stub gpg, fake HOME; never signs)"
 	@echo "  make check-gpg-enrollment-tests - Run the gpg-hub enrollment, bin/gpg-key-owner and tests/gpg/pinentry-label.sh tests (no real keyring)"
-	@echo "  make setup-sshd-for-ingress - Install/enable the incoming SSH server (automatic during apply/setup-native)"
+	@echo "  make setup-sshd-for-ingress - Install/enable the incoming SSH server (automatic during apply/setup-non-guix)"
 	@echo "  make check-sshd-for-ingress - Check the incoming SSH server (distinct from check-ssh-with-gpg-for-egress)"
 	@echo "                       (not part of 'make check': may prompt for sudo)"
 	@echo "  make check-sshd-for-ingress-tests - Run the ingress SSH unit tests without changing the host"
@@ -390,7 +390,7 @@ help-text:
 	@echo "                       ~/MindMaps and ~/.freeplane (links into Proton Drive), plus"
 	@echo "                       ~/Obsidian (Obsidian Sync). Creates what is safe, prints the rest"
 	@echo "  make check-cloud-dirs - Report those dirs without changing anything (advisory; runs"
-	@echo "                       automatically at the end of apply/apply-guix-wayland/setup-native)"
+	@echo "                       automatically at the end of apply-guix-packages/apply-guix-desktop/setup-non-guix)"
 	@echo "  make cloud-sync    - Linux only: two-way rclone bisync of those dirs with Proton"
 	@echo "                       Drive (RESYNC=1 for the first run, DRY_RUN=1 to preview)"
 	@echo "  make check-cloud-creds - Report what the rclone remote stores: password, stale 2FA"
@@ -421,7 +421,7 @@ help-text:
 	@echo "  make setup-locale - Generate LOCALE (default en_US.UTF-8) for the distro glibc"
 	@echo "                       (foreign distros such as orb-guix and WSL; apt; needs root)"
 	@echo "  make check-locale - Verify LOCALE is installed (fixes setlocale warnings)"
-	@echo "  make install-radicle - brew install radicle (mac; part of setup-native; Guix: layer 'radicle')"
+	@echo "  make install-radicle - brew install radicle (mac; part of setup-non-guix; Guix: layer 'radicle')"
 	@echo "  make setup-radicle - Install missing tools, create the identity (rad auth) and handle a"
 	@echo "                       protected key if needed, then run radicle-node so it survives"
 	@echo "                       reboots: a LaunchAgent on mac, the Shepherd service elsewhere"
@@ -460,25 +460,25 @@ help-text:
 	@echo "  make help          - Show this help message"
 	@echo ""
 	@echo "  This Makefile assumes the repo lives at ~/dot_files (symlink ok)."
-	@echo "  Targets apply, apply-guix-wayland, and setup-native-links warn if that is not the case."
+	@echo "  Targets apply-guix-packages, apply-guix-desktop, and setup-non-guix-links warn if that is not the case."
 	@echo ""
 	@echo "Platform-specific notes:"
 	@echo "  - Detected OS: $(os) $(arch)"
 	@echo "  - Package manager: $(PACKAGE_MANAGER)"
-	@echo "  - For native WSL setup: Run as 'HOME=/home/durant sudo make setup-native'"
+	@echo "  - For native WSL setup: Run as 'HOME=/home/durant sudo make setup-non-guix'"
 	@echo ""
 
 wsl: 
 	@echo Need a reminder?
 	@echo You should run this command like this:
-	@echo HOME=$(wsl_home) sudo make setup-native
+	@echo HOME=$(wsl_home) sudo make setup-non-guix
 	@echo exiting...
 	@exit 0
 
 guix-root-install:
 	@echo "Installing Guix packages as root..."
 	@echo "This target installs packages that may require root privileges"
-	@echo "Run this first, then run 'make setup-native' as your regular user"
+	@echo "Run this first, then run 'make setup-non-guix' as your regular user"
 ifeq ($(PACKAGE_MANAGER),guix)
 	@echo "Checking what packages are already available..."
 	@which zsh && echo "zsh: available" || echo "zsh: not found"
@@ -491,9 +491,9 @@ else
 	@echo "This target is only for Guix systems"
 endif
 
-all: setup-native
+all: setup-non-guix
 
-setup-native: setup-native-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok install-herdr install-julia install-bazel install-glow install-1password install-radicle setup-sshd-for-ingress
+setup-non-guix: setup-non-guix-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok install-herdr install-julia install-bazel install-glow install-1password install-radicle setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory check-cloud-dirs
 	@$(MAKE) --no-print-directory brew-summary
 
@@ -532,7 +532,7 @@ install-shellcheck:
 	fi
 
 check-shellcheck:
-	@command -v shellcheck >/dev/null 2>&1 || { echo "ShellCheck missing; run make install-shellcheck or make apply" >&2; exit 1; }
+	@command -v shellcheck >/dev/null 2>&1 || { echo "ShellCheck missing; run make install-shellcheck or make apply-guix-packages" >&2; exit 1; }
 	@shellcheck --version | grep '^version:'
 
 .PHONY: register-machine check-register-machine
@@ -606,7 +606,7 @@ endif
 # work: brew on macOS, pkg on Termux, the official installer on other Linux
 # (Guix on a foreign distro included).  Skipped on Guix System, where its
 # downloaded node builds cannot run -- see bin/install-mise.sh.  Idempotent;
-# also runs from apply/apply-guix-wayland, like install-agy.
+# also runs from apply-guix-packages/apply-guix-desktop, like install-agy.
 .PHONY: install-mise
 install-mise:
 ifeq ($(os),$(OS_WINDOWS))
@@ -618,7 +618,7 @@ else
 endif
 
 # agy (Google's Antigravity CLI) everywhere: it is not packaged in Guix, so
-# this also runs from apply/apply-guix-wayland/update, like install-claude.
+# this also runs from apply-guix-packages/apply-guix-desktop/update, like install-claude.
 # Idempotent; bin/install-agy.sh skips the official installer's shell-profile
 # edits and wraps the binary with the glibc loader on Guix System.
 .PHONY: install-agy
@@ -635,7 +635,7 @@ else
 endif
 
 # grok (xAI's Grok Build CLI) everywhere: it is not packaged in Guix, so this
-# also runs from apply/apply-guix-wayland/update, like install-agy.  Idempotent;
+# also runs from apply-guix-packages/apply-guix-desktop/update, like install-agy.  Idempotent;
 # bin/install-grok.sh keeps the official ~/.grok layout but skips the
 # official installer's shell-profile edits, asks the kernel (not uname) for
 # the architecture, and checks the download against the release bucket's MD5.
@@ -653,7 +653,7 @@ else
 endif
 
 # herdr (AI agent multiplexer) everywhere: it is not packaged in Guix, so
-# this also runs from apply/apply-guix-wayland/update, like install-claude and install-agy.
+# this also runs from apply-guix-packages/apply-guix-desktop/update, like install-claude and install-agy.
 # Idempotent; bin/install-herdr.sh installs via Homebrew on macOS or the official
 # installer into ~/.local/bin.
 .PHONY: install-herdr
@@ -670,7 +670,7 @@ else
 endif
 
 # Julia (via juliaup) everywhere: Guix's packaged `julia` is stuck on 1.8.5, so
-# this also runs from apply/apply-guix-wayland/update alongside setup-native.
+# this also runs from apply-guix-packages/apply-guix-desktop/update alongside setup-non-guix.
 # Idempotent; bin/install-julia.sh installs via Homebrew on macOS or the official
 # juliaup installer into ~/.juliaup/bin (linked into ~/.local/bin).
 .PHONY: install-julia
@@ -687,7 +687,7 @@ else
 endif
 
 # bazel everywhere, as bazelisk: Guix does not package Bazel, so this also
-# runs from apply/apply-guix-wayland/update, like install-herdr.  Idempotent;
+# runs from apply-guix-packages/apply-guix-desktop/update, like install-herdr.  Idempotent;
 # bin/install-bazel.sh uses Homebrew on macOS and the checksummed release
 # binary in ~/.local/bin on Linux.
 .PHONY: install-bazel
@@ -750,7 +750,7 @@ current_dir := $(shell $(PWD_CMD))
 # Going guix -> native is therefore not a visible break; it is a silent revert
 # to whatever the store snapshot predates, and the failure shows up later as
 # "my edit did nothing" with no obvious cause.  A warning printed among the
-# dozens of lines setup-native-links emits would not be read in time to matter.
+# dozens of lines setup-non-guix-links emits would not be read in time to matter.
 #
 # ~/.guix-home is the right probe: `guix home reconfigure' creates it as the
 # symlink to the activated generation, so it exists if and only if a home
@@ -758,20 +758,20 @@ current_dir := $(shell $(PWD_CMD))
 # BINARY installed (as on a box where guix is being trialled) does not create
 # it, which is exactly the distinction we want -- trialling guix should not
 # lock you out of the native path.
-guard-native-over-guix:
+guard-non-guix-over-guix:
 	@if [ -e "$$HOME/.guix-home" ] && [ -z "$(FORCE_NATIVE)" ]; then \
 	  echo ""; \
-	  echo "  *** refusing to run setup-native-links: Guix Home owns this account ***"; \
+	  echo "  *** refusing to run setup-non-guix-links: Guix Home owns this account ***"; \
 	  echo "  $$HOME/.guix-home exists, so a home generation is active and already"; \
 	  echo "  owns .zshenv (and through ZDOTDIR, ~/.config/zsh), .aliases, .mg,"; \
 	  echo "  .mrconfig, .wayland.zshenv and bin."; \
 	  echo "  Overwriting them with native symlinks would revert your shell to"; \
 	  echo "  whatever the store snapshot holds, silently."; \
 	  echo ""; \
-	  echo "  To change dotfiles, edit the repo and run:  make apply"; \
+	  echo "  To change dotfiles, edit the repo and run:  make apply-guix-packages"; \
 	  echo "  To see who owns what right now:             make check-home-ownership"; \
 	  echo "  To go native anyway (you will want to remove the guix home first):"; \
-	  echo "                                              make setup-native-links FORCE_NATIVE=1"; \
+	  echo "                                              make setup-non-guix-links FORCE_NATIVE=1"; \
 	  echo ""; \
 	  exit 1; \
 	fi
@@ -780,12 +780,12 @@ guard-native-over-guix:
 # bin/setup-identity, anyone but the owner would end up committing under the
 # owner's name and with the owner's SSH key authorized to log in.  The owner
 # is recognized without being asked; bin/check-identity says how, and what
-# the stop prints.  After guard-native-over-guix, before anything is linked.
+# the stop prints.  After guard-non-guix-over-guix, before anything is linked.
 .PHONY: guard-identity
 guard-identity:
 	@$(CURDIR)/bin/check-identity "$(CURDIR)"
 
-setup-native-links: warn-dotfiles-home guard-native-over-guix guard-identity
+setup-non-guix-links: warn-dotfiles-home guard-non-guix-over-guix guard-identity
 	@echo OS detected as $(os) $(arch)
 	@echo ------------------------------
 ifneq ("","$(unix_family)")
@@ -830,7 +830,7 @@ ifeq ($(PACKAGE_MANAGER),apt)
 	@# mg rides along on this line rather than getting its own: unlike fastfetch
 	@# below it has been in Debian/Ubuntu for years, so there is no fallback to
 	@# arrange and no reason to let it fail separately.  It belongs on the apt
-	@# path at all because setup-native-links installs ~/.mg on EVERY platform, and a
+	@# path at all because setup-non-guix-links installs ~/.mg on EVERY platform, and a
 	@# startup file for an editor that is not there is just a dangling symlink.
 	@# The guix side gets mg from manifests/base.scm and home/common.scm.
 	@# myrepos (mr) rides along for the same reason: ~/.mrconfig is linked on
@@ -886,7 +886,7 @@ ifeq ("$(os)","$(OS_MAC)")
 	@# installed, installs the rest when this account owns Homebrew, and in any
 	@# other account (a second user on the same Mac) records what is missing
 	@# and carries on, so the links below are still made.  `make brew-summary'
-	@# (the end of setup-native) prints the record.
+	@# (the end of setup-non-guix) prints the record.
 	@$(CURDIR)/bin/brew-ensure --cask $(NERD_FONT_CASK)
 	@# Ghostty terminal emulator (macOS cask)
 	@[ -d /Applications/Ghostty.app ] || $(CURDIR)/bin/brew-ensure --cask ghostty
@@ -924,7 +924,7 @@ ifeq ("$(os)","$(OS_MAC)")
 endif
 	@echo "Skipping oh-my-zsh installation - using starship instead"
 # 2>/dev/null matters more than it looks: ifneq is evaluated at Makefile PARSE
-# time, so this `which zsh` runs for EVERY target -- including `make apply` on a
+# time, so this `which zsh` runs for EVERY target -- including `make apply-guix-packages` on a
 # fresh Guix system where zsh does not exist yet (guix home is about to install
 # it). Without the redirect, "which: no zsh in (...)" prints before any recipe
 # runs and reads as an error in whatever target the user actually invoked.
@@ -1002,7 +1002,7 @@ endif
 	@if [ ! -f "$(CURDIR)/.$(os).zshenv" ]; then \
 	  echo "NOTE: no .$(os).zshenv in this repo; leaving ~/.zshenv alone"; \
 	elif [ -e ~/.zshenv ] && [ ! -L ~/.zshenv ]; then \
-	  echo "NOTE: ~/.zshenv is a real file, not a symlink. Move it aside, then run make setup-native-links again."; \
+	  echo "NOTE: ~/.zshenv is a real file, not a symlink. Move it aside, then run make setup-non-guix-links again."; \
 	else \
 	  $(CURDIR)/bin/link-dotfile "$(CURDIR)/.$(os).zshenv" ~/.zshenv; \
 	fi
@@ -1029,13 +1029,13 @@ endif
 	@sh bin/setup-bitbucket-ssh
 	@sh bin/setup-github-ssh
 	@if [ -d "$$HOME/bin" ] && [ ! -L "$$HOME/bin" ]; then \
-		echo "NOTE: ~/bin is a directory, not a symlink. Move or merge scripts into ~/dot_files/bin/, remove ~/bin, then run make setup-native-links again."; \
+		echo "NOTE: ~/bin is a directory, not a symlink. Move or merge scripts into ~/dot_files/bin/, remove ~/bin, then run make setup-non-guix-links again."; \
 	else \
 		$(CURDIR)/bin/link-dotfile ~/dot_files/bin ~/bin || true; \
 	fi
 
 	@if [ -d "$$HOME/.ipython" ] && [ ! -L "$$HOME/.ipython" ]; then \
-		echo "NOTE: ~/.ipython is a directory, not a symlink. Move config to ~/dot_files/.ipython/, remove ~/.ipython, then run make setup-native-links again."; \
+		echo "NOTE: ~/.ipython is a directory, not a symlink. Move config to ~/dot_files/.ipython/, remove ~/.ipython, then run make setup-non-guix-links again."; \
 	else \
 		$(CURDIR)/bin/link-dotfile ~/dot_files/.ipython ~/.ipython || true; \
 	fi
@@ -1139,13 +1139,13 @@ endif
 	else \
 		echo "⚠️  zsh not available - skipping Emacs installation"; \
 		echo "   The install_emacs.zsh script requires zsh."; \
-		echo "   Install zsh first (e.g., via Guix: guix install zsh), then run: make setup-native"; \
+		echo "   Install zsh first (e.g., via Guix: guix install zsh), then run: make setup-non-guix"; \
 		echo "   Or install Emacs manually if needed."; \
 	fi
 endif
 	@git submodule update --init remindme/private 2>/dev/null || true
 
-.PHONY: guix-config apply-guix-wayland submodule-update submodule-pull submodule-push
+.PHONY: guix-config apply-guix-packages-guix-desktop submodule-update submodule-pull submodule-push
 .PHONY: submodule-publish claude-publish remindme-publish
 guix-config:
 	@echo "====================================================================="
@@ -1229,7 +1229,7 @@ guix-config:
 	@echo "use guix ghc ghc-cabal-install" >> ~/guix-config/templates/haskell.envrc
 	@echo ""
 	@echo "Creating Makefile in ~/guix-config..."
-	@echo ".PHONY: apply update rollback clean" > ~/guix-config/Makefile
+	@echo ".PHONY: apply-guix-packages update rollback clean" > ~/guix-config/Makefile
 	@echo "" >> ~/guix-config/Makefile
 	@echo "apply:" >> ~/guix-config/Makefile
 	@echo "	guix pull --channels=channels.scm" >> ~/guix-config/Makefile
@@ -1264,7 +1264,7 @@ guix-config:
 	@echo "" >> ~/guix-config/README.md
 	@echo "\`\`\`bash" >> ~/guix-config/README.md
 	@echo "# Initial apply" >> ~/guix-config/README.md
-	@echo "make apply" >> ~/guix-config/README.md
+	@echo "make apply-guix-packages" >> ~/guix-config/README.md
 	@echo "" >> ~/guix-config/README.md
 	@echo "# Update channels and lock" >> ~/guix-config/README.md
 	@echo "make update" >> ~/guix-config/README.md
@@ -1296,7 +1296,7 @@ guix-config:
 	@echo ""
 
 # Guix Home bootstrap targets (non-invasive)
-.PHONY: apply apply-guix-wayland update install-manifest home-check emacs-env
+.PHONY: apply apply-guix-packages-guix-desktop update install-manifest home-check emacs-env
 
 # Regenerate ~/.spacemacs.d/.spacemacs.env after a home reconfigure.
 #
@@ -1475,7 +1475,7 @@ else ifeq ($(PACKAGE_MANAGER),pkg)
 	  echo "    prepended [include] path = ~/dot_files/.gitconfig to ~/.gitconfig (backup: .bak-$$(date +%Y%m%d))"; \
 	fi
 else
-	@echo "    gpg-agent.conf and ~/.gitconfig are managed by guix home here: make apply"
+	@echo "    gpg-agent.conf and ~/.gitconfig are managed by guix home here: make apply-guix-packages"
 endif
 	@echo "==> gnupg config done; now: make check-gpg"
 
@@ -1581,12 +1581,12 @@ check-ssh-with-gpg-for-egress:
 	if [ -n "$$pin" ] && [ ! -x "$$pin" ]; then \
 	  rc=1; \
 	  echo "    [--] pinentry : $$pin is gone (guix gc'd it)"; \
-	  echo "         fix: make apply   (or at least: make restart-gpg-agent)"; \
+	  echo "         fix: make apply-guix-packages   (or at least: make restart-gpg-agent)"; \
 	elif [ -n "$$pin" ] && echo BYE | "$$pin" 2>&1 | grep -q 'falling back to curses'; then \
 	  echo "    [!!] pinentry : $$pin has no graphical prompter here (no gcr system prompter on the bus)"; \
 	  echo "         it can only ask in the terminal last registered with updatestartuptty, so a push from"; \
 	  echo "         anywhere else (Emacs, a background job, a closed terminal) gets \"agent refused operation\""; \
-	  echo "         fix: make apply   (WSL: deploys a pinentry that opens a WSLg window)"; \
+	  echo "         fix: make apply-guix-packages   (WSL: deploys a pinentry that opens a WSLg window)"; \
 	  echo "         now: make unlock-ssh-keys   (from a plain terminal; lasts one cache-TTL)"; \
 	else \
 	  echo "    [ok] pinentry : $${pin:-gpg default}"; \
@@ -1831,7 +1831,7 @@ gpg-export-github:
 # not exist until the `guix pull' a few lines earlier has finished -- a make
 # variable expanded at parse time would miss it.  Falls back to PATH's guix
 # where there is no per-user pull at all (Guix System before the first pull).
-# Prefix for the guix commands in apply / apply-guix-wayland: bin/expected-warnings
+# Prefix for the guix commands in apply / apply-guix-desktop: bin/expected-warnings
 # hides the warnings those are known to print (oniguruma, dconf -- the list
 # and why each is harmless live in the script) and counts them, and
 # EXPECTED_WARNINGS_SUMMARY prints the tally at the end.  Empty when perl is
@@ -1843,10 +1843,10 @@ EXPECTED_WARNINGS_SUMMARY = @command -v perl >/dev/null 2>&1 && $(CURDIR)/bin/ex
 
 PULLED_GUIX = $$( g="$$HOME/.config/guix/current/bin/guix"; [ -x "$$g" ] && echo "$$g" || echo guix )
 
-apply: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
+apply-guix-packages: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@if [ -d /run/current-system ]; then \
-	  echo "==> note: on Guix System Wayland, use 'make apply-guix-wayland' (or 'make apply-ewm');"; \
-	  echo "    'make apply' deploys home/base.scm (foreign/headless profile)"; \
+	  echo "==> note: on Guix System Wayland, use 'make apply-guix-desktop' (or 'make apply-ewm');"; \
+	  echo "    'make apply-guix-packages' deploys home/base.scm (foreign/headless profile)"; \
 	fi
 	$(EXPECTED_WARNINGS_RESET)
 	@echo "==> git submodule update --init claude"
@@ -1932,7 +1932,7 @@ apply: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@# failure here must not skip anything above it.
 	@$(MAKE) --no-print-directory check-cloud-dirs
 
-apply-guix-wayland: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
+apply-guix-desktop: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	$(EXPECTED_WARNINGS_RESET)
 	@$(MAKE) --no-print-directory check-home-ownership PREFLIGHT=1
 	@echo "==> guix pull (pinned if channels.scm exists)"
@@ -2017,7 +2017,7 @@ apply-guix-wayland: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 
 EWM_DIR := $(firstword $(wildcard $(HOME)/src/ewm $(HOME)/ewm) $(HOME)/src/ewm)
 
-.PHONY: apply-ewm ewm-pull ewm-launch ewm-escape-notes
+.PHONY: apply-guix-packages-ewm ewm-pull ewm-launch ewm-escape-notes
 
 # ewm-pull -- safely pull (git pull --rebase --autostash) in EWM_DIR and ~/.spacemacs.d.
 # In EWM_DIR (upstream clone), any local unstaged/staged additions to .gitignore
@@ -2072,7 +2072,7 @@ ewm-pull:
 
 
 # apply-ewm -- deploy the EWM TRIAL home generation (docs/EWM_TRIAL_PLAN.md,
-# home/ewm.scm).  Deliberately leaner than apply/apply-guix-wayland: no guix pull,
+# home/ewm.scm).  Deliberately leaner than apply-guix-packages/apply-guix-desktop: no guix pull,
 # no .spacemacs.env refresh, no claude-install pass -- this is a generation
 # you try and roll back from, not a daily driver, and every skipped step is
 # one less difference to un-do.  Return with:
@@ -2210,7 +2210,7 @@ submodule-update:
 	@git submodule update --init --recursive
 
 # submodule-pull used to be `git submodule foreach git pull', which fails in
-# exactly the state `make apply' leaves behind.  Measured on 2026-09-18 in a
+# exactly the state `make apply-guix-packages' leaves behind.  Measured on 2026-09-18 in a
 # scratch superproject, on a submodule initialized the way apply does it:
 #
 #     $ git submodule foreach git pull
@@ -2588,7 +2588,7 @@ endif
 # so that `make' stays the one interface.
 #
 # check- is advisory on purpose: it prints what is missing and exits 0, which is
-# why apply/apply-guix-wayland/apply-ewm/setup-native can all call it without a fresh
+# why apply-guix-packages/apply-guix-desktop/apply-ewm/setup-non-guix can all call it without a fresh
 # machine losing its reconfigure over an unmounted cloud folder.  --strict is
 # for the test suite.
 setup-cloud-dirs:
@@ -2873,7 +2873,7 @@ setup-radicle:
 	  $(MAKE) --no-print-directory install-radicle || exit; \
 	fi
 	@command -v rad >/dev/null 2>&1 && command -v git-remote-rad >/dev/null 2>&1 || { \
-	  echo "  *** Radicle tools are still unavailable; on Guix, run 'make apply' to deploy the radicle layer ***"; exit 1; }
+	  echo "  *** Radicle tools are still unavailable; on Guix, run 'make apply-guix-packages' to deploy the radicle layer ***"; exit 1; }
 	@if [ ! -f "$(RADICLE_HOME)/keys/radicle" ] || ! rad self --did >/dev/null 2>&1; then \
 	  echo "==> creating the Radicle identity (rad auth)"; \
 	  rad auth || exit; \
@@ -2899,7 +2899,7 @@ else ifneq (,$(shell command -v herd 2>/dev/null))
 	@herd status >/dev/null 2>&1 || { \
 	  echo "  *** user Shepherd is not running; the Radicle service cannot start here ***"; exit 1; }
 	@herd status radicle-node >/dev/null 2>&1 || { \
-	  echo "  *** no radicle-node Shepherd service here: run 'make apply' (Guix Home layer 'radicle') ***"; exit 1; }
+	  echo "  *** no radicle-node Shepherd service here: run 'make apply-guix-packages' (Guix Home layer 'radicle') ***"; exit 1; }
 	@test -f "$(RADICLE_HOME)/keys/radicle" || { echo "  *** no Radicle identity: run 'rad auth' first ***"; exit 1; }
 	@if ! herd status radicle-node 2>/dev/null | grep -q 'It is running\|running since' && pgrep -x radicle-node >/dev/null; then \
 	  echo "==> stopping the hand-started node (pid $$(pgrep -x radicle-node | tr '\n' ' '))"; \
@@ -2963,7 +2963,7 @@ check-radicle:
 	  if ! herd status >/dev/null 2>&1; then \
 	    rc=1; echo "    [--] Shepherd    : user Shepherd not running"; \
 	  elif ! herd status radicle-node >/dev/null 2>&1; then \
-	    rc=1; echo "    [--] Shepherd    : no radicle-node service; fix: make apply (layer 'radicle')"; \
+	    rc=1; echo "    [--] Shepherd    : no radicle-node service; fix: make apply-guix-packages (layer 'radicle')"; \
 	  elif ! herd status radicle-node 2>/dev/null | grep -q 'It is running\|running since'; then \
 	    rc=1; echo "    [--] Shepherd    : radicle-node service stopped; fix: make setup-radicle"; \
 	  else \
@@ -3012,7 +3012,7 @@ snapshot-agents-skill-lock:
 
 # Reinstall missing skills from the lock (bin/skill-install, docs/AGENT-SKILLS.md).
 # /usr/bin/python3 where it exists (macOS: not the pyenv shim), else python3
-# (Guix has no /usr/bin/python3).  `make apply' runs install-agent-skills only
+# (Guix has no /usr/bin/python3).  `make apply-guix-packages' runs install-agent-skills only
 # with INSTALL_AGENT_SKILLS=1, and a failure there only warns.
 SKILL_PYTHON ?= $(or $(wildcard /usr/bin/python3),python3)
 
@@ -3036,14 +3036,14 @@ check-codex-skills:
 	@sh tests/codex/skills-smoke.sh
 
 .PHONY: setup-gemini-links check-gemini-links
-setup-gemini-links: warn-dotfiles-home guard-native-over-guix
+setup-gemini-links: warn-dotfiles-home guard-non-guix-over-guix
 	@$(CURDIR)/bin/setup-gemini-links "$(CURDIR)"
 
 check-gemini-links:
 	@sh tests/gemini/links-smoke.sh
 
 .PHONY: setup-claude-skill-links check-claude-skill-links
-setup-claude-skill-links: warn-dotfiles-home guard-native-over-guix
+setup-claude-skill-links: warn-dotfiles-home guard-non-guix-over-guix
 	@$(CURDIR)/bin/setup-claude-skill-links "$(CURDIR)"
 
 check-claude-skill-links:
@@ -3483,7 +3483,7 @@ home-check:
 # package that must not reach foreign-distro daemons needs that treatment,
 # not a list entry.  See the firefox conditional in common.scm.
 #
-# The spec is resolved against channels.scm -- the pin `make apply' pulls --
+# The spec is resolved against channels.scm -- the pin `make apply-guix-packages' pulls --
 # rather than against whatever guix happens to be on PATH. Those differ, and the
 # difference is not academic: on this box the ambient root guix has nonguix and
 # resolves "firefox" happily, while channels.scm may not, so an ambient check
@@ -3539,10 +3539,10 @@ add-pkg:
 	@if ! { $(CAN_PROMPT); }; then \
 	  echo "==> not the foreground job; not offering to apply"; \
 	elif [ -d /run/current-system ]; then \
-	  printf '==> run `make apply-guix-wayland` now? [y/N] '; read r; \
-	  case "$$r" in [Yy]*) $(MAKE) apply-guix-wayland ;; *) echo "    skipped" ;; esac; \
+	  printf '==> run `make apply-guix-desktop` now? [y/N] '; read r; \
+	  case "$$r" in [Yy]*) $(MAKE) apply-guix-desktop ;; *) echo "    skipped" ;; esac; \
 	else \
-	  printf '==> run `make apply` now? [y/N] '; read r; \
+	  printf '==> run `make apply-guix-packages` now? [y/N] '; read r; \
 	  case "$$r" in [Yy]*) $(MAKE) apply ;; *) echo "    skipped" ;; esac; \
 	fi
 
@@ -3679,7 +3679,7 @@ endif
 #                        exists, with some paths already switched over.
 #
 # And, once a generation is active, one kind of LEFTOVER: a $HOME symlink into
-# this repo that Guix Home does not claim.  setup-native-links made it; guix neither
+# this repo that Guix Home does not claim.  setup-non-guix-links made it; guix neither
 # owns it nor replaces it, so it outlives the migration.  At best it is dead
 # weight (~/.zshrc -- zsh reads $ZDOTDIR instead).  At worst something still
 # reads it, and reads the LIVE repo alongside the deployed snapshot: a leftover
@@ -3687,7 +3687,7 @@ endif
 # second time, so its edits took effect without an apply while nothing else's
 # did.  The loop over claimed paths cannot see these -- by definition they are
 # not claimed -- so this is a separate scan of $HOME's top level, which is the
-# only place setup-native-links links into.  Links that ARE ancestors of a claimed
+# only place setup-non-guix-links links into.  Links that ARE ancestors of a claimed
 # path are skipped here; the hazard check above already reports them.
 #
 # An ABSENT path gets one more distinction once a generation is active: if
@@ -4066,7 +4066,7 @@ check-session-coupling:
 
 # reconfigure -- deploy this machine's host class config.
 #
-# The `guix home' counterpart is `make apply'. This is the system half, and it
+# The `guix home' counterpart is `make apply-guix-packages'. This is the system half, and it
 # stayed prose in system/README.md for a while because three of its details are
 # easy to get wrong in a way that either fails loudly at the worst moment or,
 # worse, succeeds against the wrong config:
@@ -4106,7 +4106,7 @@ reconfigure: check-system
 	  echo ""; \
 	  echo "  /run/current-system does not exist here, so there is no"; \
 	  echo "  operating-system generation to replace. Guix as a PACKAGE"; \
-	  echo "  MANAGER on Pop!_OS or Ubuntu still gets you 'make apply'"; \
+	  echo "  MANAGER on Pop!_OS or Ubuntu still gets you 'make apply-guix-packages'"; \
 	  echo "  (guix home); it does not get you this."; \
 	  echo ""; \
 	  exit 1; \

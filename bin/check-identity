@@ -1,6 +1,6 @@
 #!/bin/sh
 # check-identity -- stop a native setup in an account that has not said who is
-# using it.  The body of `make guard-identity', which setup-native-links (and
+# using it.  The body of `make guard-identity', which setup-non-guix-links (and
 # so `make all') runs before it links or installs anything.
 #
 # The tracked files carry the repo owner's identity.  In anyone else's account
@@ -8,7 +8,7 @@
 # with the owner's signing key turned on, and would authorize the owner's SSH
 # key to log in there (docs/NEW_PERSON.md).  bin/setup-identity prevents all
 # of that, but only if it runs first, and a warning among the dozens of lines
-# setup-native-links prints would be read too late.  So this is a stop.
+# setup-non-guix-links prints would be read too late.  So this is a stop.
 #
 # make cannot know a person by name, so it goes by what only one kind of
 # account has.  The account passes when any of these holds:

@@ -4,7 +4,7 @@
 #
 # Deployed by guix home from dot_files/direnv/direnvrc. The copy at
 # ~/.config/direnv/direnvrc is a READ-ONLY STORE SYMLINK, so edit the repo file
-# and re-run `make apply-guix-wayland'.
+# and re-run `make apply-guix-desktop'.
 #
 #
 # WHAT THIS IS FOR

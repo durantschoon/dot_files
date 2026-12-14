@@ -946,17 +946,26 @@ if [ -n "$ZSH_VERSION" ]; then
 
     # Guix Home: reconfigure dotfiles, then re-source so the new generation's
     # dotfiles are live in this shell rather than only in the next one.
-    dot-apply() {
-        dfmake apply || return 1
+    dot-apply-guix-packages() {
+        dfmake apply-guix-packages || return 1
         _source_shell_files
     }
-    alias da=dot-apply
+    alias da=dot-apply-guix-packages
+    alias dagp=dot-apply-guix-packages
 
-    dot-apply-wayland() {
-        dfmake apply-guix-wayland || return 1
+    dot-apply-guix-desktop() {
+        dfmake apply-guix-desktop || return 1
         _source_shell_files
     }
-    alias daw=dot-apply-wayland
+    alias daw=dot-apply-guix-desktop
+    alias dagd=dot-apply-guix-desktop
+
+    # Non-Guix hosts: relink dotfiles (without Guix) and re-source zsh files.
+    dot-apply-zsh() {
+        dfmake setup-non-guix-links || return 1
+        _source_shell_files
+    }
+    alias daz=dot-apply-zsh
 
     # The EWM trial generation (home/ewm.scm); back out with: guix home roll-back
     dot-apply-ewm() {

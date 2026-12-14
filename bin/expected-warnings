@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# expected-warnings -- hide the warnings `make apply' is known to print, and
+# expected-warnings -- hide the warnings `make apply-guix-packages' is known to print, and
 # count them instead.
 #
 # Usage:  expected-warnings reset             start a new tally

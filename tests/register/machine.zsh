@@ -19,15 +19,15 @@ run() {
     REPLY=$out
     print "ok $name"
 }
-run 'native names setup-native' 0 --role native
-[[ $REPLY == *'Next: make setup-native'* && $REPLY == *'.zshrc.starship names framepop'* && $REPLY == *'mr-clone NAME'* ]] || {
+run 'native names setup-non-guix' 0 --role native
+[[ $REPLY == *'Next: make setup-non-guix'* && $REPLY == *'.zshrc.starship names framepop'* && $REPLY == *'mr-clone NAME'* ]] || {
     print -u2 'FAIL native body'
     print -u2 "$REPLY"
     fail=1
 }
 print 'ok native body'
 small=$("${base[@]}" REGISTER_DF_AVAIL_K=1024 "$script" --role foreign 2>&1) || true
-[[ $small == *'make setup-native'* && $small == *'Next: make apply'* ]] || {
+[[ $small == *'make setup-non-guix'* && $small == *'Next: make apply-guix-packages'* ]] || {
     print -u2 'FAIL small-disk foreign still shows both facts'
     print -u2 "$small"
     fail=1

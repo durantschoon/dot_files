@@ -21,7 +21,7 @@
 #     ~/.local/share/antigravity-cli/versions/<version>/agy and
 #     ~/.local/bin/agy is a wrapper that execs it through the Guix glibc
 #     loader.  agy's self-update may not survive the wrapper; if `agy' ever
-#     stops starting, `make install-agy' rebuilds it (make apply does too).
+#     stops starting, `make install-agy' rebuilds it (make apply-guix-packages does too).
 #   * Native Windows: not handled here -- see the install-agy Makefile
 #     target for the PowerShell one-liner.
 #

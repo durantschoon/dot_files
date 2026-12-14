@@ -12,10 +12,10 @@ story: what is tracked, how a new machine gets the key, and what to do when
 | keyserver                    | `gnupg/dirmngr.conf`           | `~/.gnupg/dirmngr.conf`        | `make install-gnupg` (symlink, both OSes)        |
 | agent: pinentry + cache TTLs | `gnupg/gpg-agent.mac.conf`     | `~/.gnupg/gpg-agent.conf`      | mac: `make install-gnupg` renders `@DOTFILES@`   |
 | mac pinentry chooser         | `bin/pinentry-auto`            | called by gpg-agent            | pinentry-mac window, or curses over ssh          |
-|                              | `%gpg-ssh-agent-layer`, `home/common.scm` | same                | linux: `make apply` (guix home)                   |
+|                              | `%gpg-ssh-agent-layer`, `home/common.scm` | same                | linux: `make apply-guix-packages` (guix home)                   |
 | linux pinentry chooser       | `session-pinentry`, `home/common.scm` | called by gpg-agent      | pinentry-curses over ssh (`USE_TTY=1`); a WSLg window under WSL; pinentry-gnome3 otherwise |
 | git signing settings         | `.gitconfig`                   | `~/.gitconfig`                 | linux: store symlink via guix home; mac: `[include]` added by `make install-gnupg` |
-| `GPG_TTY`                    | `.zshrc.starship`, `.zshrc`    | every interactive shell        | already sourced by `make setup-native-links`           |
+| `GPG_TTY`                    | `.zshrc.starship`, `.zshrc`    | every interactive shell        | already sourced by `make setup-non-guix-links`           |
 | the key itself               | **never tracked**              | `~/.gnupg/private-keys-v1.d/`  | moved by hand once per machine, below            |
 
 The key: `0x6A2DAE7008D4F938`, fingerprint
@@ -48,7 +48,7 @@ the primary secret key; spokes request certification there over SSH.
 
 Deploy this version of dot_files on both sides before enrolling. Run
 `make install-gnupg` on native macOS/Termux; on Guix run the usual home apply
-command (`make apply-guix-wayland` on geeeks, `make apply` elsewhere). This deploys
+command (`make apply-guix-desktop` on geeeks, `make apply-guix-packages` elsewhere). This deploys
 the Git include for `~/.config/git/gpg-machine.conf`; enrollment writes that
 local file without replacing Guix's managed `~/.gitconfig`.
 
@@ -310,7 +310,7 @@ messages behind the usual failures:
 - **`gpg: signing failed: No pinentry`** or **`Timeout`**. gpg-agent has no
   usable prompter. mac: `make install-gnupg` installs pinentry-mac and names
   `bin/pinentry-auto` (which runs it) in gpg-agent.conf. linux: the store path in gpg-agent.conf was garbage
-  collected, `make apply` (or `make restart-gpg-agent`) fixes it. Inside a
+  collected, `make apply-guix-packages` (or `make restart-gpg-agent`) fixes it. Inside a
   background job with no terminal the same message means the passphrase
   cache had expired; unlock from a shell (`make check-gpg`) and retry.
 - **`gpg: signing failed: pinentry error`** on Linux, ssh'ed in (measured on
@@ -320,7 +320,7 @@ messages behind the usual failures:
   prompt while that desktop is locked or idle, and it only falls back to
   curses when there is no prompter at all. Fixed by the `pinentry-auto`
   chooser, which runs pinentry-curses when `PINENTRY_USER_DATA=USE_TTY=1`:
-  `git pull`, then the host's apply target (`make apply-guix-wayland` on geeeks,
+  `git pull`, then the host's apply target (`make apply-guix-desktop` on geeeks,
   which restarts gpg-agent), then a new ssh shell.
 - **`Inappropriate ioctl for device`** or **`Permission denied`** from
   `make check-gpg` over **Tailscale SSH** into geeeks (2026-09-30).
@@ -344,7 +344,7 @@ messages behind the usual failures:
   and the agent could not ask for its passphrase. `make check-ssh-with-gpg-for-egress` says why:
   a `[!!] pinentry` line means pinentry-gnome3 found no gcr prompter and can
   only ask in the last registered terminal. That was WSL before the
-  `pinentry-auto` chooser (measured on barnowl, 2026-09-30); `make apply`
+  `pinentry-auto` chooser (measured on barnowl, 2026-09-30); `make apply-guix-packages`
   deploys it. Until then, or on a headless box: `make unlock-ssh-keys` from
   a plain terminal, good for one cache-TTL (16 h idle, 24 h cap).
 - **`gpg failed to sign the data`** from git with nothing else. Run
