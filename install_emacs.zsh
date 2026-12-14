@@ -4,7 +4,7 @@
 # ---------------------------------------------
 # 1) some version of emacs is installed
 # 2) https://github.com/syl20bnr/spacemacs is cloned into ~/.emacs.d (previous one is backed up first)
-# 3) https://github.com/durantschoon/.spacemacs.d is cloned into ~/.spacemacs.d
+# 3) git@github.com:durantschoon/.spacemacs.d (over SSH) is cloned into ~/.spacemacs.d
 # 4) .shared.zshrc already should set `export SPACEMACSDIR=$HOME/.spacemacs.d`
 #    which is a variable recognized by the spacemacs code
 
@@ -30,7 +30,7 @@ fi
 echo "Preparing to install spacemacs..."
 
 EMACS_WITH_VERSION=""
-MY_DOT_SPACEMACS_REPO="https://github.com/durantschoon/.spacemacs.d.git"
+MY_DOT_SPACEMACS_REPO="git@github.com:durantschoon/.spacemacs.d.git"
 
 # could either do this or source .shared.zshrc. Sourcing might be safer to set it one place only
 # [ -z ${SPACEMACSDIR+x} ] && export SPACEMACSDIR=$HOME/.spacemacs.d
