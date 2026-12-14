@@ -930,7 +930,7 @@ ifeq ("$(os)","$(OS_MAC)")
 	@# Install Yazi and its media-handling stack
 	@$(CURDIR)/bin/brew-ensure yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick
 	@# Core CLI parity with Linux/Guix (%base-packages)
-	@$(CURDIR)/bin/brew-ensure tmux autojump direnv moreutils eza
+	@$(CURDIR)/bin/brew-ensure tmux autojump direnv moreutils eza bat
 	@# zsh completions: compinit refuses a group-writable dir in fpath or any
 	@# of its parents ("insecure directories, run compaudit") and stops to ask
 	@# on every new shell.  /opt/homebrew/share, the parent of Homebrew's

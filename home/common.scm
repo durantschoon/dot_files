@@ -772,6 +772,10 @@ socket alone, which any Linux X session has."
     "aspell" "aspell-dict-en"
     ;; SankeyFin dev toolchain (see sankeyfin/scripts/guix-manifest.scm)
     "openjdk" "clojure-tools" "just"
+    ;; bat: `h' in .aliases pages shell history through it with bash syntax
+    ;; colouring.  Guix and Homebrew install it as `bat', Debian/Ubuntu apt as
+    ;; `batcat'; the alias takes whichever is there.
+    "bat"
     ;; uv: the Python package/venv manager the mkvirtualenv-style wrappers in
     ;; .aliases call.  Packaged in Guix proper (rust-apps) with substitutes,
     ;; so no Rust build.  Non-Guix hosts get it from `make install-uv'.
