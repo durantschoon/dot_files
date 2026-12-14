@@ -813,7 +813,13 @@ socket alone, which any Linux X session has."
     ;; sources from the compiled .go files, and Guix builds this against its
     ;; own guix so the two stay in ABI lockstep (the failure mode of Guix
     ;; bug #59864).
-    "emacs-guix"))
+    "emacs-guix"
+    ;; wl-copy/wl-paste: the Wayland clipboard CLI.  Needed on foreign
+    ;; Wayland distros (e.g. Pop!_OS 24.04) deployed with `make apply`,
+    ;; useful on its own for piping between a terminal and GUI apps, and
+    ;; required by EWM for clipboard integration.  Harmless on non-Wayland
+    ;; or headless hosts.
+    "wl-clipboard"))
 
 ;; Wayland-session-only packages (make add-pkg PKG=<spec> WAYLAND_ONLY=1).
 (define %wayland-packages
@@ -821,10 +827,6 @@ socket alone, which any Linux X session has."
     ;; Nonguix desktop application. Foreign hosts do not guarantee Nonguix;
     ;; on macOS, Obsidian runs as a native app outside the Guix container.
     "obsidian"
-    ;; wl-copy/wl-paste: the Wayland clipboard CLI.  Useful on its own for
-    ;; piping between a terminal and GUI apps, and required by EWM, which
-    ;; shells out to it for clipboard integration.
-    "wl-clipboard"
     ;; Permit explicitly authorized rootless containers to display GUI apps
     ;; through the GNOME session's XWayland server.
     "xhost"
