@@ -45,7 +45,9 @@ confirm() {
 command -v sudo >/dev/null || { echo 'Install sudo and grant your user access first.' >&2; exit 1; }
 # Pop!_OS is Ubuntu-based. Query packages before invoking apt or sudo.
 if command -v apt-get >/dev/null; then
-    seed_packages=(git make openssh-client curl ca-certificates wget gnupg xz-utils uidmap)
+    # zsh: the login shell must be a system zsh listed in /etc/shells, not
+    # Guix's (bin/setup-login-shell, run later by the apply, switches to it).
+    seed_packages=(git make openssh-client curl ca-certificates wget gnupg xz-utils uidmap zsh)
     seed_missing=()
     for seed_package in "${seed_packages[@]}"; do
         if [[ $(dpkg-query -W -f='${Status}' "$seed_package" 2>/dev/null || true) != 'install ok installed' ]]; then

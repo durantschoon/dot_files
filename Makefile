@@ -285,7 +285,10 @@ help-text:
 	@echo "  make install-julia  - Install Julia via juliaup (idempotent; Homebrew on macOS, ~/.juliaup/bin + ~/.local/bin on Linux)"
 	@echo "  make install-bazel  - Install bazel as bazelisk (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
 	@echo "  make install-glow   - Install glow Markdown reader on non-Guix hosts (idempotent; Homebrew/pkg/~/.local/bin)"
-	@echo "  make install-ghostty - Install Ghostty terminal emulator (Homebrew cask on macOS)"
+	@echo "  make install-ghostty - Install Ghostty terminal emulator (Homebrew cask on macOS; apt or snap"
+	@echo "                       on a Linux desktop; skipped without one)"
+	@echo "  make setup-login-shell - Make zsh the login shell (a system zsh from /etc/shells; apt-installs"
+	@echo "                       one if only Guix's exists).  check-login-shell only reports"
 	@echo "  make install-1password - Install 1Password desktop app via Flatpak on Linux (idempotent)"
 	@echo "  make install-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
 	@echo "  make brew-summary   - macOS, in an account that does not own Homebrew: what is still missing, and the command for its owner"
@@ -493,7 +496,7 @@ endif
 
 all: setup-non-guix
 
-setup-non-guix: setup-non-guix-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok install-herdr install-julia install-bazel install-glow install-1password install-radicle setup-sshd-for-ingress
+setup-non-guix: setup-non-guix-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok install-herdr install-ghostty install-julia install-bazel install-glow install-1password install-radicle setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory check-cloud-dirs
 	@$(MAKE) --no-print-directory brew-summary
 
@@ -701,7 +704,28 @@ else
 	@bash bin/install-bazel.sh
 endif
 
-# Ghostty terminal emulator (Homebrew cask on macOS, distro package on Linux)
+# Login shell: zsh from /etc/shells, installing the distro's zsh when only
+# Guix's is present (popowl, 2026-12-14: every new terminal started bash).
+# Guix System declares it in system/*.scm instead; orb-guix (a container
+# on the Mac) is left as it is.  Run by
+# setup-non-guix-links, apply-guix-packages and
+# apply-guix-desktop-gnome.  Never fails the caller.
+.PHONY: setup-login-shell check-login-shell
+setup-login-shell:
+ifeq ($(flavor),orbstack)
+	@echo "==> login shell: orb-guix is a container; leaving it as it is"
+else
+	@$(CURDIR)/bin/setup-login-shell
+endif
+check-login-shell:
+	@$(CURDIR)/bin/setup-login-shell --check
+
+.PHONY: check-login-shell-tests
+check-login-shell-tests:
+	@bash "$(CURDIR)/tests/login-shell/smoke.sh"
+
+# Ghostty terminal emulator (Homebrew cask on macOS; apt, else snap, on a
+# Linux desktop)
 .PHONY: install-ghostty
 install-ghostty:
 ifeq ($(os),$(OS_WINDOWS))
@@ -906,7 +930,7 @@ ifeq ("$(os)","$(OS_MAC)")
 	@# Install Yazi and its media-handling stack
 	@$(CURDIR)/bin/brew-ensure yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick
 	@# Core CLI parity with Linux/Guix (%base-packages)
-	@$(CURDIR)/bin/brew-ensure tmux autojump direnv moreutils eza
+	@$(CURDIR)/bin/brew-ensure tmux autojump direnv moreutils eza bat
 	@# zsh completions: compinit refuses a group-writable dir in fpath or any
 	@# of its parents ("insecure directories, run compaudit") and stops to ask
 	@# on every new shell.  /opt/homebrew/share, the parent of Homebrew's
@@ -923,21 +947,8 @@ ifeq ("$(os)","$(OS_MAC)")
 	@$(MAKE) --no-print-directory install-gnupg
 endif
 	@echo "Skipping oh-my-zsh installation - using starship instead"
-# 2>/dev/null matters more than it looks: ifneq is evaluated at Makefile PARSE
-# time, so this `which zsh` runs for EVERY target -- including `make apply-guix-packages` on a
-# fresh Guix system where zsh does not exist yet (guix home is about to install
-# it). Without the redirect, "which: no zsh in (...)" prints before any recipe
-# runs and reads as an error in whatever target the user actually invoked.
-# Every other parse-time which in this file already redirects; this one is load-
-# bearing for first-run UX, not just consistency.
-ifneq (,$(shell $(WHICH_CMD) zsh 2>/dev/null))
-	@zsh_bin="$(shell $(WHICH_CMD) zsh 2>/dev/null)"; \
-	cur_shell="$$(getent passwd "$$USER" 2>/dev/null | cut -d: -f7 || true)"; \
-	[ -n "$$cur_shell" ] || cur_shell="$$(dscl . -read "/Users/$$USER" UserShell 2>/dev/null | awk '{print $$2}' || echo "$$SHELL")"; \
-	if [ "$$cur_shell" != "$$zsh_bin" ]; then \
-		chsh -s "$$zsh_bin" || echo "tried to change shell to $$zsh_bin, but it failed"; \
-	fi
-endif
+	@# zsh as the login shell, from /etc/shells only (bin/setup-login-shell).
+	@$(CURDIR)/bin/setup-login-shell
 
 	@$(CURDIR)/bin/link-dotfile ~/dot_files/.zshrc.starship ~/.zshrc
 	@$(CURDIR)/bin/link-dotfile ~/dot_files/.aliases ~/.aliases
@@ -1904,6 +1915,9 @@ apply-guix-packages: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
+	@echo "==> ensuring Ghostty is installed (idempotent; Linux desktops only)"
+	@$(MAKE) --no-print-directory install-ghostty || echo "warning: install-ghostty failed; re-run 'make install-ghostty' later"
+	@$(MAKE) --no-print-directory setup-login-shell
 	@echo "==> ensuring Julia (via juliaup) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-julia || echo "warning: install-julia failed; re-run 'make install-julia' later"
 	@echo "==> ensuring bazel (bazelisk) is installed (idempotent)"
@@ -1988,6 +2002,9 @@ apply-guix-desktop-gnome: check-disk-floor warn-dotfiles-home setup-sshd-for-ing
 	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
+	@echo "==> ensuring Ghostty is installed (idempotent; Linux desktops only)"
+	@$(MAKE) --no-print-directory install-ghostty || echo "warning: install-ghostty failed; re-run 'make install-ghostty' later"
+	@$(MAKE) --no-print-directory setup-login-shell
 	@echo "==> ensuring Julia (via juliaup) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-julia || echo "warning: install-julia failed; re-run 'make install-julia' later"
 	@echo "==> ensuring bazel (bazelisk) is installed (idempotent)"
@@ -3424,6 +3441,8 @@ update: warn-dotfiles-home
 	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
+	@echo "==> ensuring Ghostty is installed (idempotent; Linux desktops only)"
+	@$(MAKE) --no-print-directory install-ghostty || echo "warning: install-ghostty failed; re-run 'make install-ghostty' later"
 	@echo "==> ensuring Julia (via juliaup) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-julia || echo "warning: install-julia failed; re-run 'make install-julia' later"
 	@echo "==> ensuring bazel (bazelisk) is installed (idempotent)"

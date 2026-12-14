@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# setup-login-shell -- make zsh this account's login shell, so every terminal
+# (COSMIC Terminal, Ghostty, GNOME Terminal), ssh and the text console start
+# the zsh config without an `exec zsh'.
+#
+# Usage: setup-login-shell           change it when it is not zsh yet
+#        setup-login-shell --check   only report; exit 1 when it is not zsh
+#
+# Which zsh: only one listed in /etc/shells (chsh refuses any other), never one
+# under $HOME or /gnu/store.  On a foreign distro the only zsh is often Guix's,
+# ~/.guix-home/profile/bin/zsh: it is not in /etc/shells, and a login shell
+# that points through ~/.guix-home locks you out the day that link breaks
+# (docs/REGISTER_MACHINE.md).  So with no usable zsh listed, on apt systems this
+# installs the distro's zsh (Pop!_OS, Ubuntu, Debian, WSL).  The distro zsh
+# still reads ~/.zshenv, which sets ZDOTDIR to the config Guix Home deploys, so
+# the prompt and completions are the same; and if Guix Home ever breaks, it
+# still starts.  The `zsh' that PATH finds first wins when it is listed (on
+# macOS, Homebrew's zsh once it is added to /etc/shells).
+#
+# Never fails the caller: a refused chsh or apt prints what to run by hand.
+#
+# Test seams (tests/login-shell/smoke.sh): SETUP_LOGIN_SHELL_SHELLS (the
+# /etc/shells to read) and SETUP_LOGIN_SHELL_CURRENT (the current login shell).
+
+set -uo pipefail
+
+shells_file=${SETUP_LOGIN_SHELL_SHELLS:-/etc/shells}
+
+log() { printf '==> login shell: %s\n' "$*"; }
+
+# current_login_shell: what the account database says, not $SHELL (which a
+# terminal or an `exec zsh' may have changed).
+current_login_shell() {
+    if [[ -n ${SETUP_LOGIN_SHELL_CURRENT:-} ]]; then
+        printf '%s\n' "$SETUP_LOGIN_SHELL_CURRENT"; return
+    fi
+    local user=${USER:-$(id -un)} shell=''
+    if command -v getent >/dev/null 2>&1; then
+        shell=$(getent passwd "$user" | cut -d: -f7)
+    fi
+    if [[ -z $shell ]] && command -v dscl >/dev/null 2>&1; then
+        shell=$(dscl . -read "/Users/$user" UserShell 2>/dev/null | awk '{print $2}')
+    fi
+    printf '%s\n' "${shell:-${SHELL:-}}"
+}
+
+# usable_zsh PATH: a zsh that can be a login shell -- executable, and not under
+# $HOME or /gnu/store, where it can vanish with a profile.
+usable_zsh() {
+    local path=$1
+    [[ ${path##*/} == zsh && -x $path ]] || return 1
+    case $path in "$HOME"/*|/gnu/store/*) return 1 ;; esac
+    return 0
+}
+
+# listed_zsh: the zsh to use, from /etc/shells; empty when there is none.
+listed_zsh() {
+    [[ -r $shells_file ]] || return 0
+    local line first='' preferred
+    preferred=$(command -v zsh 2>/dev/null || true)
+    while IFS= read -r line; do
+        line=${line%%#*}; line=${line//[[:space:]]/}
+        usable_zsh "$line" || continue
+        [[ $line == "$preferred" ]] && { printf '%s\n' "$line"; return 0; }
+        [[ -n $first ]] || first=$line
+    done < "$shells_file"
+    [[ -z $first ]] || printf '%s\n' "$first"
+}
+
+main() {
+    local mode=${1:-}
+    # Guix System declares the shell in its user-account (system/geeeks.scm),
+    # and reconfigure would undo a chsh.
+    if [[ -d ${SETUP_LOGIN_SHELL_GUIX_SYSTEM:-/run/current-system} ]]; then
+        log "Guix System: set by (shell ...) in the system config; leaving it"
+        return 0
+    fi
+    local current; current=$(current_login_shell)
+    if [[ ${current##*/} == zsh ]] && usable_zsh "$current"; then
+        log "$current (ok)"
+        return 0
+    fi
+    if [[ $mode == --check ]]; then
+        log "is ${current:-unknown}, not zsh -- fix: make setup-login-shell"
+        return 1
+    fi
+
+    local target; target=$(listed_zsh)
+    if [[ -z $target ]] && command -v apt-get >/dev/null 2>&1; then
+        log "no system zsh in $shells_file; installing the distro's zsh (sudo)"
+        sudo apt-get install -y zsh || log "apt-get install zsh failed; run it by hand"
+        target=$(listed_zsh)
+    fi
+    if [[ -z $target ]]; then
+        log "is ${current:-unknown}; no system zsh in $shells_file to switch to."
+        log "install zsh with the distro's package manager, then: make setup-login-shell"
+        return 0
+    fi
+
+    log "changing ${current:-unknown} -> $target (chsh asks for your password)"
+    if chsh -s "$target"; then
+        log "done; log out and back in for new terminals to start zsh"
+    else
+        log "chsh failed; run by hand: chsh -s $target"
+    fi
+    return 0
+}
+
+main "$@"
