@@ -12,7 +12,7 @@ So the first question when something breaks is never "how do I roll back?" It is
 | Stream | What it holds | Deployed by | Rolled back by |
 |---|---|---|---|
 | **System** | `operating-system` — kernel, services, users, groups | `make reconfigure` | `sudo -i guix system roll-back` |
-| **Home** | user profile, dotfiles, user services | `make apply-guix-desktop` (or `make apply-ewm`) | `guix home roll-back` |
+| **Home** | user profile, dotfiles, user services | `make apply-guix-desktop-gnome` (or `make apply-guix-desktop`) | `guix home roll-back` |
 | **Your guix** | your channel set (what *you* pulled) | `guix pull` | `guix pull --roll-back` |
 | **Root's guix** | root's channel set (what *root* pulled) | `sudo -i guix pull` | `sudo -i guix pull --roll-back` |
 
@@ -164,7 +164,7 @@ the first time you `guix pull` without the pin.
 #   then make it permanent:
 sudo -i guix system roll-back
 
-# "the last `make apply-guix-desktop` broke my shell/session"
+# "the last `make apply-guix-desktop-gnome` broke my shell/session"
 #   Ctrl-Alt-F2 to a TTY, log in, then:
 guix home roll-back
 

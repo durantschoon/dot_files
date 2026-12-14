@@ -105,7 +105,7 @@ endif
 # CAN_PROMPT -- true only when a recipe may safely read from the terminal.
 #
 # `[ -t 0 ]' alone is NOT enough, and getting that wrong cost a whole
-# `make apply-guix-desktop' run.  A BACKGROUND job can have a tty on stdin; reading
+# `make apply-guix-desktop-gnome' run.  A BACKGROUND job can have a tty on stdin; reading
 # from it then earns SIGTTIN from the kernel, so the recipe does not receive
 # the input, it gets SUSPENDED -- after having already printed its prompt:
 #
@@ -304,13 +304,13 @@ help-text:
 	@echo "Guix System and Home:"
 	@echo "  make apply-guix-packages         - Apply Guix Home configuration (default; bare make runs this;"
 	@echo "                       refuses when / has under 20 GiB free; FORCE_APPLY=1 overrides)"
-	@echo "  make apply-guix-desktop - Apply Guix Home Wayland config (espanso-wayland, etc.)"
+	@echo "  make apply-guix-desktop-gnome - Apply Guix Home Wayland config (espanso-wayland, etc.)"
 	@echo "  make reconfigure   - Apply the SYSTEM config for this machine (Guix System only;"
 	@echo "                       picks system/\$$(uname -n).scm, runs check-system first,"
 	@echo "                       then sudo -i guix system reconfigure)"
 	@echo "  make emacs-env     - Regenerate ~/.spacemacs.d/.spacemacs.env from a clean"
 	@echo "                       login shell and push it into a running Emacs."
-	@echo "                       Runs automatically after apply-guix-packages/apply-guix-desktop/update."
+	@echo "                       Runs automatically after apply-guix-packages/apply-guix-desktop-gnome/update."
 	@echo "  make guix-config   - Create Guix Home configuration structure in ~/guix-config"
 	@echo "  make guix-root-install - Install Guix packages as root (run this first if needed)"
 	@echo "  make guix-clean-1m - Delete >1m generations (package, home, pull, system), run guix gc,"
@@ -321,7 +321,7 @@ help-text:
 	@echo "  make check-upgrades-nag - The same, silent unless something is stale (for cron)"
 	@echo ""
 	@echo "EWM Trial (Emacs Wayland Manager):"
-	@echo "  make apply-ewm     - Deploy the EWM TRIAL home generation (home/ewm.scm;"
+	@echo "  make apply-guix-desktop     - Deploy the EWM TRIAL home generation (home/ewm.scm;"
 	@echo "                       roll back with 'guix home roll-back')"
 	@echo "  make ewm-pull      - Safe pull (--rebase --autostash) in ~/src/ewm and ~/.spacemacs.d"
 	@echo "  make ewm-launch    - Launch EWM from a bare TTY (step 3 of trial)"
@@ -390,7 +390,7 @@ help-text:
 	@echo "                       ~/MindMaps and ~/.freeplane (links into Proton Drive), plus"
 	@echo "                       ~/Obsidian (Obsidian Sync). Creates what is safe, prints the rest"
 	@echo "  make check-cloud-dirs - Report those dirs without changing anything (advisory; runs"
-	@echo "                       automatically at the end of apply-guix-packages/apply-guix-desktop/setup-non-guix)"
+	@echo "                       automatically at the end of apply-guix-packages/apply-guix-desktop-gnome/setup-non-guix)"
 	@echo "  make cloud-sync    - Linux only: two-way rclone bisync of those dirs with Proton"
 	@echo "                       Drive (RESYNC=1 for the first run, DRY_RUN=1 to preview)"
 	@echo "  make check-cloud-creds - Report what the rclone remote stores: password, stale 2FA"
@@ -460,7 +460,7 @@ help-text:
 	@echo "  make help          - Show this help message"
 	@echo ""
 	@echo "  This Makefile assumes the repo lives at ~/dot_files (symlink ok)."
-	@echo "  Targets apply-guix-packages, apply-guix-desktop, and setup-non-guix-links warn if that is not the case."
+	@echo "  Targets apply-guix-packages, apply-guix-desktop-gnome, and setup-non-guix-links warn if that is not the case."
 	@echo ""
 	@echo "Platform-specific notes:"
 	@echo "  - Detected OS: $(os) $(arch)"
@@ -606,7 +606,7 @@ endif
 # work: brew on macOS, pkg on Termux, the official installer on other Linux
 # (Guix on a foreign distro included).  Skipped on Guix System, where its
 # downloaded node builds cannot run -- see bin/install-mise.sh.  Idempotent;
-# also runs from apply-guix-packages/apply-guix-desktop, like install-agy.
+# also runs from apply-guix-packages/apply-guix-desktop-gnome, like install-agy.
 .PHONY: install-mise
 install-mise:
 ifeq ($(os),$(OS_WINDOWS))
@@ -618,7 +618,7 @@ else
 endif
 
 # agy (Google's Antigravity CLI) everywhere: it is not packaged in Guix, so
-# this also runs from apply-guix-packages/apply-guix-desktop/update, like install-claude.
+# this also runs from apply-guix-packages/apply-guix-desktop-gnome/update, like install-claude.
 # Idempotent; bin/install-agy.sh skips the official installer's shell-profile
 # edits and wraps the binary with the glibc loader on Guix System.
 .PHONY: install-agy
@@ -635,7 +635,7 @@ else
 endif
 
 # grok (xAI's Grok Build CLI) everywhere: it is not packaged in Guix, so this
-# also runs from apply-guix-packages/apply-guix-desktop/update, like install-agy.  Idempotent;
+# also runs from apply-guix-packages/apply-guix-desktop-gnome/update, like install-agy.  Idempotent;
 # bin/install-grok.sh keeps the official ~/.grok layout but skips the
 # official installer's shell-profile edits, asks the kernel (not uname) for
 # the architecture, and checks the download against the release bucket's MD5.
@@ -653,7 +653,7 @@ else
 endif
 
 # herdr (AI agent multiplexer) everywhere: it is not packaged in Guix, so
-# this also runs from apply-guix-packages/apply-guix-desktop/update, like install-claude and install-agy.
+# this also runs from apply-guix-packages/apply-guix-desktop-gnome/update, like install-claude and install-agy.
 # Idempotent; bin/install-herdr.sh installs via Homebrew on macOS or the official
 # installer into ~/.local/bin.
 .PHONY: install-herdr
@@ -670,7 +670,7 @@ else
 endif
 
 # Julia (via juliaup) everywhere: Guix's packaged `julia` is stuck on 1.8.5, so
-# this also runs from apply-guix-packages/apply-guix-desktop/update alongside setup-non-guix.
+# this also runs from apply-guix-packages/apply-guix-desktop-gnome/update alongside setup-non-guix.
 # Idempotent; bin/install-julia.sh installs via Homebrew on macOS or the official
 # juliaup installer into ~/.juliaup/bin (linked into ~/.local/bin).
 .PHONY: install-julia
@@ -687,7 +687,7 @@ else
 endif
 
 # bazel everywhere, as bazelisk: Guix does not package Bazel, so this also
-# runs from apply-guix-packages/apply-guix-desktop/update, like install-herdr.  Idempotent;
+# runs from apply-guix-packages/apply-guix-desktop-gnome/update, like install-herdr.  Idempotent;
 # bin/install-bazel.sh uses Homebrew on macOS and the checksummed release
 # binary in ~/.local/bin on Linux.
 .PHONY: install-bazel
@@ -1831,7 +1831,7 @@ gpg-export-github:
 # not exist until the `guix pull' a few lines earlier has finished -- a make
 # variable expanded at parse time would miss it.  Falls back to PATH's guix
 # where there is no per-user pull at all (Guix System before the first pull).
-# Prefix for the guix commands in apply / apply-guix-desktop: bin/expected-warnings
+# Prefix for the guix commands in apply / apply-guix-desktop-gnome: bin/expected-warnings
 # hides the warnings those are known to print (oniguruma, dconf -- the list
 # and why each is harmless live in the script) and counts them, and
 # EXPECTED_WARNINGS_SUMMARY prints the tally at the end.  Empty when perl is
@@ -1845,7 +1845,7 @@ PULLED_GUIX = $$( g="$$HOME/.config/guix/current/bin/guix"; [ -x "$$g" ] && echo
 
 apply-guix-packages: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@if [ -d /run/current-system ]; then \
-	  echo "==> note: on Guix System Wayland, use 'make apply-guix-desktop' (or 'make apply-ewm');"; \
+	  echo "==> note: on Guix System Wayland, use 'make apply-guix-desktop-gnome' (or 'make apply-guix-desktop');"; \
 	  echo "    'make apply-guix-packages' deploys home/base.scm (foreign/headless profile)"; \
 	fi
 	$(EXPECTED_WARNINGS_RESET)
@@ -1932,7 +1932,7 @@ apply-guix-packages: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@# failure here must not skip anything above it.
 	@$(MAKE) --no-print-directory check-cloud-dirs
 
-apply-guix-desktop: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
+apply-guix-desktop-gnome: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	$(EXPECTED_WARNINGS_RESET)
 	@$(MAKE) --no-print-directory check-home-ownership PREFLIGHT=1
 	@echo "==> guix pull (pinned if channels.scm exists)"
@@ -2071,8 +2071,8 @@ ewm-pull:
 	exit $$rc
 
 
-# apply-ewm -- deploy the EWM TRIAL home generation (docs/EWM_TRIAL_PLAN.md,
-# home/ewm.scm).  Deliberately leaner than apply-guix-packages/apply-guix-desktop: no guix pull,
+# apply-guix-desktop -- deploy the EWM TRIAL home generation (docs/EWM_TRIAL_PLAN.md,
+# home/ewm.scm).  Deliberately leaner than apply-guix-packages/apply-guix-desktop-gnome: no guix pull,
 # no .spacemacs.env refresh, no claude-install pass -- this is a generation
 # you try and roll back from, not a daily driver, and every skipped step is
 # one less difference to un-do.  Return with:
@@ -2080,7 +2080,7 @@ ewm-pull:
 # The claude submodule IS still required: the claude-code layer reads
 # ../claude/* via local-file, and an uninitialized submodule fails the
 # reconfigure with an opaque "no such file" from the store builder.
-apply-ewm: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
+apply-guix-desktop: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@echo "==> git submodule update --init claude"
 	@git submodule update --init claude
 	@$(MAKE) --no-print-directory check-home-ownership PREFLIGHT=1
@@ -2588,7 +2588,7 @@ endif
 # so that `make' stays the one interface.
 #
 # check- is advisory on purpose: it prints what is missing and exits 0, which is
-# why apply-guix-packages/apply-guix-desktop/apply-ewm/setup-non-guix can all call it without a fresh
+# why apply-guix-packages/apply-guix-desktop-gnome/apply-guix-desktop/setup-non-guix can all call it without a fresh
 # machine losing its reconfigure over an unmounted cloud folder.  --strict is
 # for the test suite.
 setup-cloud-dirs:
@@ -3539,8 +3539,8 @@ add-pkg:
 	@if ! { $(CAN_PROMPT); }; then \
 	  echo "==> not the foreground job; not offering to apply"; \
 	elif [ -d /run/current-system ]; then \
-	  printf '==> run `make apply-guix-desktop` now? [y/N] '; read r; \
-	  case "$$r" in [Yy]*) $(MAKE) apply-guix-desktop ;; *) echo "    skipped" ;; esac; \
+	  printf '==> run `make apply-guix-desktop-gnome` now? [y/N] '; read r; \
+	  case "$$r" in [Yy]*) $(MAKE) apply-guix-desktop-gnome ;; *) echo "    skipped" ;; esac; \
 	else \
 	  printf '==> run `make apply-guix-packages` now? [y/N] '; read r; \
 	  case "$$r" in [Yy]*) $(MAKE) apply ;; *) echo "    skipped" ;; esac; \

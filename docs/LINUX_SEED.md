@@ -9,7 +9,7 @@ Guix package manager on an existing Linux distro, then applies Guix Home.
 3. Choose a role. `native` skips Guix and leaves you to run `make setup-non-guix`.
    `foreign` installs Guix with the repository’s upstream-based interactive
    installer; enable substitutes. `guix-system` stops; that OS has its own
-   installer, then `make apply-guix-desktop`.
+   installer, then `make apply-guix-desktop-gnome`.
 4. For a foreign role, verify Guix and its daemon work.
 5. Create an Ed25519 SSH key with a passphrase, or reuse an existing key.
 6. Add the public key to your GitHub account; confirm access to both dot_files
@@ -47,7 +47,7 @@ already exists, the script asks whether to reapply and defaults to skipping it.
 `make apply-guix-packages` pulls Guix and applies `home/base.scm`; it does not replace your
 Linux operating system. Once `bin/check-disk-floor` is on this checkout, apply
 refuses when `/` has under 20 GiB free. Guix System Wayland machines use
-`make apply-guix-desktop` and a separate system reconfigure workflow. The checklist
+`make apply-guix-desktop-gnome` and a separate system reconfigure workflow. The checklist
 for either role is [Register a machine](REGISTER_MACHINE.md).
 
 Optional foreign-distro setup from `~/dot_files`:

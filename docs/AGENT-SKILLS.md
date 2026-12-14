@@ -70,8 +70,8 @@ or differs. An `ok` entry costs nothing: no git, no network.
 `make apply-guix-packages` runs `install-agent-skills` near its end, before
 `check-cloud-dirs`, **only when `INSTALL_AGENT_SKILLS=1`** is given on the
 command line or in the environment. A failed install there prints a WARNING and
-does not fail `apply-guix-packages` (the deploy has already happened). `apply-guix-desktop` and
-`apply-ewm` have no such hook; run `make install-agent-skills` yourself there.
+does not fail `apply-guix-packages` (the deploy has already happened). `apply-guix-desktop-gnome` and
+`apply-guix-desktop` have no such hook; run `make install-agent-skills` yourself there.
 
 The installer creates no agent links: the lock does not say which agents link
 to which skill.

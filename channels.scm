@@ -1,4 +1,4 @@
-;; channels.scm -- the pin `make apply-guix-packages' / `make apply-guix-desktop' pull before
+;; channels.scm -- the pin `make apply-guix-packages' / `make apply-guix-desktop-gnome' pull before
 ;; reconfiguring guix home.  The HOME side; the system side pins separately in
 ;; system/channels-<class>.scm, and the two are deliberately not required to
 ;; match (this file is pulled by the user, that one by root at install time).

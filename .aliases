@@ -953,12 +953,12 @@ if [ -n "$ZSH_VERSION" ]; then
     alias da=dot-apply-guix-packages
     alias dagp=dot-apply-guix-packages
 
-    dot-apply-guix-desktop() {
-        dfmake apply-guix-desktop || return 1
+    dot-apply-guix-desktop-gnome() {
+        dfmake apply-guix-desktop-gnome || return 1
         _source_shell_files
     }
-    alias daw=dot-apply-guix-desktop
-    alias dagd=dot-apply-guix-desktop
+    alias daw=dot-apply-guix-desktop-gnome
+    alias dagdg=dot-apply-guix-desktop-gnome
 
     # Non-Guix hosts: relink dotfiles (without Guix) and re-source zsh files.
     dot-apply-zsh() {
@@ -968,11 +968,12 @@ if [ -n "$ZSH_VERSION" ]; then
     alias daz=dot-apply-zsh
 
     # The EWM trial generation (home/ewm.scm); back out with: guix home roll-back
-    dot-apply-ewm() {
-        dfmake apply-ewm || return 1
+    dot-apply-guix-desktop() {
+        dfmake apply-guix-desktop || return 1
         _source_shell_files
     }
-    alias dae=dot-apply-ewm
+    alias dae=dot-apply-guix-desktop
+    alias dagd=dot-apply-guix-desktop
 
     alias lth='ls -lt | head; latest=`ls *(.om[1])`'		# . regular file, o sorted, m mod time, 1 first
     alias lthd='ls -lt | head; latest=`ls -d *(/om[1])`'	# / directory, o sorted, m mod time, 1 first

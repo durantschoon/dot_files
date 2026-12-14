@@ -167,7 +167,7 @@ def known_repos():
     except FileNotFoundError:
         # No ~/.mrconfig yet, which is how a machine looks before the
         # dotfiles are deployed -- by whichever path that machine uses:
-        # `guix home' through `make apply-guix-packages'/`apply-guix-desktop' on a Guix machine
+        # `guix home' through `make apply-guix-packages'/`apply-guix-desktop-gnome' on a Guix machine
         # (home/common.scm declares .mrconfig), or `make setup-non-guix-links' on a
         # native one.  Not interchangeable: setup-non-guix-links REFUSES when
         # ~/.guix-home exists (Makefile guard-non-guix-over-guix), because the

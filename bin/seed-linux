@@ -10,7 +10,7 @@ if [[ ${1:-} == --help ]]; then
     echo 'Asks for a role, then installs prerequisites.'
     echo 'native: clone ~/dot_files and stop before Guix. Run make setup-non-guix.'
     echo 'foreign: install Guix, clone ~/dot_files, then run make apply-guix-packages.'
-    echo 'guix-system: refuse. Guix System is a separate installer; then make apply-guix-desktop.'
+    echo 'guix-system: refuse. Guix System is a separate installer; then make apply-guix-desktop-gnome.'
     exit 0
 fi
 [[ $# == 0 ]] || { echo 'Unknown argument; use --help.' >&2; exit 1; }
@@ -31,7 +31,7 @@ case $seed_role in
 esac
 if [[ $seed_role == guix-system ]]; then
     echo 'Guix System is installed from the Guix system installer, not seed-linux.' >&2
-    echo 'On that boot, clone ~/dot_files and run make apply-guix-desktop.' >&2
+    echo 'On that boot, clone ~/dot_files and run make apply-guix-desktop-gnome.' >&2
     exit 1
 fi
 confirm() {

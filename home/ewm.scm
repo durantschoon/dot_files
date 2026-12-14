@@ -1,6 +1,6 @@
 ;; home/ewm.scm -- entry point: the EWM TRIAL (docs/EWM_TRIAL_PLAN.md).
 ;;
-;; Deploy with `make apply-ewm'; return with `guix home roll-back'.  There is
+;; Deploy with `make apply-guix-desktop'; return with `guix home roll-back'.  There is
 ;; ONE home generation per user shared by every VT, so this reshapes the home
 ;; for the GNOME session too while it is deployed -- the differences are
 ;; designed to be harmless there (see the %ewm-session comments in

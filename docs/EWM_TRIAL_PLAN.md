@@ -225,7 +225,7 @@ The trial's config work is DONE and waiting: `%ewm-session` is a real record in
 `common.scm` (note `wayland-display . "wayland-1"` — GNOME holds `wayland-0`
 during coexistence), `home/ewm.scm` deploys it with every layer except espanso
 (excluded by `#:layers`, since two concurrent compositors make espanso's
-evdev-detect/Wayland-inject split cross VTs), and `make apply-ewm` is the lean
+evdev-detect/Wayland-inject split cross VTs), and `make apply-guix-desktop` is the lean
 deploy — return with `guix home roll-back`.
 
 Building EWM itself (Stage 1) and first launch on physical hardware (Stage 2)
