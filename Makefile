@@ -276,7 +276,7 @@ help-text:
 	@echo "  make install-shellcheck - Install ShellCheck on native macOS, Linux or Termux"
 	@echo "  make check-shellcheck - Verify ShellCheck is available on this host"
 	@echo "  make install-claude - Install Claude Code (idempotent; patches the binary on Guix System)"
-	@echo "  make update-codex   - Install or update Codex in ~/.local (works with Guix npm)"
+	@echo "  make update-codex   - Install or update Codex in ~/.local with npm (run by apply-guix-packages, update, setup-non-guix; skips without npm)"
 	@echo "  make install-uv     - Install uv on non-Guix hosts (idempotent; Guix gets it from make apply-guix-packages)"
 	@echo "  make install-mise   - Install mise (per-directory node versions; skipped on Guix System)"
 	@echo "  make install-agy    - Install agy, Google's Antigravity CLI (idempotent; loader wrapper on Guix System)"
@@ -496,7 +496,7 @@ endif
 
 all: setup-non-guix
 
-setup-non-guix: setup-non-guix-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok install-herdr install-ghostty install-julia install-bazel install-glow install-1password install-radicle setup-sshd-for-ingress
+setup-non-guix: setup-non-guix-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok update-codex install-herdr install-ghostty install-julia install-bazel install-glow install-1password install-radicle setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory check-cloud-dirs
 	@$(MAKE) --no-print-directory brew-summary
 
@@ -584,10 +584,17 @@ else
 endif
 
 # Keep npm installs outside Guix's immutable store and update the existing local copy.
+# Run by apply-guix-packages, apply-guix-desktop-gnome, update and
+# setup-non-guix.  With no npm on PATH (a native host without Node) it skips
+# with a hint instead of failing, so setup-non-guix carries on.
 .PHONY: update-codex
 update-codex:
-	npm install --global --prefix "$$HOME/.local" @openai/codex@latest
-	"$$HOME/.local/bin/codex" --version
+	@command -v npm >/dev/null 2>&1 || { \
+		echo "update-codex: npm not found; skipping Codex (install Node, then 'make update-codex')"; \
+		exit 0; \
+	}; \
+	npm install --global --prefix "$$HOME/.local" @openai/codex@latest && \
+	"$$HOME/.local/bin/codex" --version && \
 	$(CURDIR)/bin/codex-defaults
 
 # uv on hosts Guix Home does not manage (on Guix it is in %base-packages in
@@ -1912,6 +1919,8 @@ apply-guix-packages: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
 	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-grok || echo "warning: install-grok failed; re-run 'make install-grok' later"
+	@echo "==> installing or updating Codex (npm, into ~/.local)"
+	@$(MAKE) --no-print-directory update-codex || echo "warning: update-codex failed; re-run 'make update-codex' later"
 	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
@@ -1999,6 +2008,8 @@ apply-guix-desktop-gnome: check-disk-floor warn-dotfiles-home setup-sshd-for-ing
 	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
 	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-grok || echo "warning: install-grok failed; re-run 'make install-grok' later"
+	@echo "==> installing or updating Codex (npm, into ~/.local)"
+	@$(MAKE) --no-print-directory update-codex || echo "warning: update-codex failed; re-run 'make update-codex' later"
 	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
@@ -3438,6 +3449,8 @@ update: warn-dotfiles-home
 	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
 	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-grok || echo "warning: install-grok failed; re-run 'make install-grok' later"
+	@echo "==> installing or updating Codex (npm, into ~/.local)"
+	@$(MAKE) --no-print-directory update-codex || echo "warning: update-codex failed; re-run 'make update-codex' later"
 	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
 	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
