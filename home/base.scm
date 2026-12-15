@@ -7,7 +7,10 @@
 ;; picks one.  %foreign-session means: no espanso (needs a compositor this
 ;; config does not manage), no branded firefox (the deploying host's daemon
 ;; has no nonguix substitutes and would compile it from source), plain emacs
-;; rather than pgtk.  See the record and its documentation in common.scm.
+;; rather than pgtk.  A Pop!_OS host running COSMIC (popowl) gets
+;; %cosmic-session instead: the same foreign host, but a Wayland session, so
+;; espanso and the pgtk emacs come back.  See the records and their
+;; documentation in common.scm.
 ;;
 ;; The (or (current-filename) ...) fallback covers Guile builds where
 ;; current-filename answers #f at load time: the relative path then assumes
@@ -24,4 +27,4 @@
 (dotfiles-home (if (or (getenv "JOB_CONTAINER_SELF")
                        (file-exists? "/.dockerenv"))
                    (if (orbstack-kernel?) %orb-guix-session %container-session)
-                   %foreign-session))
+                   (if (cosmic-host?) %cosmic-session %foreign-session)))     ;[session]

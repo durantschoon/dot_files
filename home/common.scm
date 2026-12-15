@@ -459,7 +459,8 @@ field below follows this file's convention of not importing
     (wayland-display      . "wayland-0")))
 
 ;; The foreign-distro session: guix home as a package manager on someone
-;; else's OS (Pop!_OS, Docker, WSL).  No espanso (needs a compositor this
+;; else's OS (Pop!_OS with GNOME, Docker, WSL; Pop!_OS with COSMIC is
+;; %cosmic-session, below).  No espanso (needs a compositor this
 ;; config does not manage), no firefox (see nonguix-substitutes? above),
 ;; plain emacs.
 ;;
@@ -518,6 +519,46 @@ field below follows this file's convention of not importing
            ((radicle?) '(radicle? . #f))
            (else entry)))
        %container-session))
+
+;; Pop!_OS 24.04 with System76's COSMIC desktop (popowl): still guix home on a
+;; foreign distro, so everything the foreign record says about the HOST holds
+;; (no nonguix substitutes in the daemon, the distro owns the login), but the
+;; session IS a Wayland compositor -- so the wayland? layers (espanso, the pgtk
+;; emacs, %wayland-packages) belong here, where %foreign-session leaves them
+;; out.  Measured on popowl 2026-12-14:
+;;
+;;   wayland-display    "wayland-1": cosmic-comp binds that name in
+;;                      XDG_RUNTIME_DIR with no second compositor running.
+;;   wlr-data-control?  #t: `guix shell wayland-utils -- wayland-info' lists
+;;                      zwlr_data_control_manager_v1 (and ext_data_control,
+;;                      zwp_virtual_keyboard_manager_v1).  Unlike Mutter, so
+;;                      espanso's clipboard backend is safe here.
+;;   has-gsettings?,    kept from %foreign-session: what popowl ran with before
+;;   pinentry-*         this record existed.
+;;
+;; espanso also needs the `input' group to read /dev/input/event* (root:input
+;; 0660 on Pop!_OS); /dev/uinput is already granted to the seat user by
+;; logind's uaccess ACL.  The espanso layer's activation says when the group
+;; is missing.
+(define %cosmic-session                                             ;[session]
+  '((name                 . cosmic)
+    (wayland?             . #t)
+    (nonguix-substitutes? . #f)
+    (pinentry-package     . "pinentry-gnome3")                      ;[session]
+    (pinentry-binary      . "pinentry-gnome3")                      ;[session]
+    (wslg-pinentry        . #f)                                     ;[session]
+    (has-gsettings?       . #t)                                     ;[session]
+    (never-suspend-on-ac? . #f)                                     ;[session]
+    (wlr-data-control?    . #t)                                     ;[session]
+    (local-gpg-agent?     . #t)
+    (radicle?             . #t)
+    (wayland-display      . "wayland-1")))
+
+;; True where COSMIC's compositor is installed by the distro.  A file test,
+;; not $XDG_CURRENT_DESKTOP, so `make apply-guix-packages' over ssh or from a
+;; TTY picks the same record as one run inside the desktop.
+(define (cosmic-host?)                                              ;[session]
+  (file-exists? "/usr/bin/cosmic-comp"))
 
 ;; True under an OrbStack kernel: its /proc/version names orbstack, the same
 ;; test the Makefile's ORBSTACK_CHECK makes.
@@ -602,7 +643,12 @@ field below follows this file's convention of not importing
 (define (session-apply-command session)
   "The make target that deploys SESSION -- so every best-effort message names
 the command that actually redeploys the config it appears in."
-  (if (session-ref session 'wayland?) "make apply-guix-desktop-gnome" "make apply-guix-packages"))
+  ;; By entry file, not by wayland?: COSMIC is Wayland but deploys through
+  ;; home/base.scm, as the foreign session does.
+  (case (session-ref session 'name)
+    ((gnome-wayland) "make apply-guix-desktop-gnome")                ;[session]
+    ((ewm) "make apply-guix-desktop")
+    (else "make apply-guix-packages")))
 
 (define (session-emacs-package session)
   "emacs-pgtk on Wayland: the pgtk build talks Wayland natively instead of
@@ -1542,6 +1588,24 @@ call, so extensions never collide; only genuine double ownership does."
                                    ,(local-file "../espanso/private/private.yml"
                                                 "espanso-private.yml")))
                            '())))
+
+      ;; Say so at apply time when this account is not in the `input' group,
+      ;; rather than leaving the panic in daemon.log as the first sign.  Guix
+      ;; System grants it in system/geeeks.scm; on a foreign distro (COSMIC on
+      ;; Pop!_OS) the distro owns /etc/group, so this only prints the command.
+      ;; Reads the group database, not getgroups(): a usermod already done
+      ;; but not yet effective gets the "log out and back in" line instead.
+      (simple-service 'espanso-input-group-note home-activation-service-type
+                      #~(let* ((user (passwd:name (getpwuid (getuid))))
+                               (gr (false-if-exception (getgrnam "input"))))
+                          (when gr
+                            (cond
+                             ((not (member user (group:mem gr)))
+                              (format #t "espanso: ~a is not in the input group, so the daemon cannot read keystrokes.~%  Run: sudo usermod -aG input ~a   (then log out and back in)~%"
+                                      user user))
+                             ((not (memv (group:gid gr) (vector->list (getgroups))))
+                              (format #t "espanso: ~a is in the input group, but not in this login yet; log out and back in.~%"
+                                      user))))))
 
       ;; The daemon, extending the shepherd instance.
       ;;
