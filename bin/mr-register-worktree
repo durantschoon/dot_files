@@ -60,12 +60,22 @@ def under_home(path):
 
 
 def checkout_line(worktree, primary, branch):
-    """Return the mr `checkout' value that recreates `worktree' from `primary'."""
+    """Return the mr `checkout' value that recreates `worktree' from `primary'.
+
+    It clones the primary first when it is missing, so the line does not rely on
+    mr having checked the primary out earlier (order, or a failed clone)."""
     if os.path.dirname(os.path.realpath(worktree)) == os.path.dirname(os.path.realpath(primary)):
-        anchor = '"$MR_REPO/../%s"' % os.path.basename(primary)
+        base = "$MR_REPO/../%s" % os.path.basename(primary)
     else:
-        anchor = '"$HOME/%s"' % under_home(primary)
-    return "git -C %s worktree add \"$MR_REPO\" '%s'" % (anchor, branch)
+        base = "$HOME/%s" % under_home(primary)
+    anchor = '"%s"' % base
+    add = "git -C %s worktree add \"$MR_REPO\" '%s'" % (anchor, branch)
+    remote = git(primary, "remote", "get-url", "origin")
+    primary_branch = git(primary, "branch", "--show-current")
+    if not remote or not primary_branch:
+        return add
+    return "[ -e \"%s/.git\" ] || git clone -b %s '%s' %s;\n    %s" % (
+        base, primary_branch, remote, anchor, add)
 
 
 LOCAL = "~/.mrconfig.local"

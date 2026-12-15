@@ -87,4 +87,13 @@ with tempfile.TemporaryDirectory() as raw:
     results.append(check("a separate clone of the primary's remote is refused",
                          refused.returncode not in (0, 3) and "ENVELOPE_MAIN" in refused.stderr))
 
+    # With a remote on the primary, the line clones it first when missing.
+    with open(local, "w") as handle:
+        handle.write("")
+    run(home, worktree, "--local")
+    boot = open(local).read()
+    results.append(check("the line clones the primary first when it is missing",
+                         '[ -e "$MR_REPO/../ENVELOPE_MAIN/.git" ] || git clone -b main' in boot
+                         and "worktree add" in boot))
+
 sys.exit(0 if all(results) else 1)
