@@ -473,6 +473,18 @@ clone it.
   mr-register            # .aliases: mr -c ~/.mrconfig.local register
   ```
 
+**A git worktree** (the `e<branch>` directories under `~/Repos/enveloped`) is
+a different case: stock `mr register` writes a second full `git clone` of the
+repo, and a new host would get that instead of a worktree. `mr-register` sees
+a linked worktree and writes the `git worktree add` line that rebuilds it off
+the primary checkout (`bin/mr-register-worktree`, tests in
+`tests/mr/register-worktree.py`). When the primary checkout is listed in
+`private/mrconfig` the worktree is written there too, so every machine
+rebuilds it (commit and push that submodule); `--local` keeps it host-only.
+It replaces a wrong `git clone` entry from an earlier plain `mr register`
+(and removes the stale copy from `~/.mrconfig.local`), and refuses a directory
+that is a separate full clone of the primary's remote.
+
 Do not run a bare `mr register`. It appends to `~/.mrconfig`, which under
 Guix Home is a read-only store symlink (it fails) and on native hosts is the
 repo file itself (it edits your dotfiles behind your back).

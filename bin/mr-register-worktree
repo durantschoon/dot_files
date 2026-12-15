@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""mr-register-worktree -- register a git worktree with mr so a new host rebuilds it.
+
+Stock `mr register' writes `git clone <origin url> <dir>', which for a linked
+worktree (the ~/Repos/enveloped/e<branch> directories) is a second full clone
+on the default branch.  A worktree is rebuilt with `git worktree add' off the
+checkout that holds the real .git, so this writes that line instead:
+
+  mr-register-worktree [--local] [DIR]
+
+  DIR      the worktree (default: the current directory)
+  --local  write ~/.mrconfig.local (this host only).  Without it, a worktree
+           whose primary checkout is listed in ~/dot_files/private/mrconfig
+           goes there too, so every machine rebuilds it (commit and push
+           that submodule afterwards); otherwise ~/.mrconfig.local.
+
+A wrong entry for the same section (a `git clone' line from plain `mr
+register') is replaced, and the stale copy in ~/.mrconfig.local removed.  A
+directory that is a separate full clone of the same remote as a sibling
+primary checkout is refused: a new host would clone it twice.
+
+Exit status 3 means DIR is not a linked worktree (a plain checkout, or no
+repo): the `mr-register' function in .aliases then hands over to `mr register'.
+Needs the primary checkout to be listed too (order = 5 in its section), so mr
+creates it first; the example is [Repos/enveloped/ENVELOPE_MAIN].
+"""
+import os
+import re
+import subprocess
+import sys
+
+NOT_A_WORKTREE = 3
+
+
+def git(directory, *args):
+    """Run git in `directory` and return stdout stripped, or None on failure."""
+    result = subprocess.run(["git", "-C", directory, *args],
+                            capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def linked_worktree_facts(directory):
+    """Return (primary_path, branch) when `directory` is a linked worktree, else None."""
+    git_dir = git(directory, "rev-parse", "--absolute-git-dir")
+    common_dir = git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not git_dir or not common_dir or os.path.realpath(git_dir) == os.path.realpath(common_dir):
+        return None
+    listing = git(directory, "worktree", "list", "--porcelain") or ""
+    primary = next((line[len("worktree "):] for line in listing.splitlines()
+                    if line.startswith("worktree ")), None)
+    branch = git(directory, "branch", "--show-current")
+    return (primary, branch) if primary and branch else None
+
+
+def under_home(path):
+    """Return `path` relative to $HOME, or None when it is not inside it."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    relative = os.path.relpath(os.path.realpath(path), home)
+    return None if relative.startswith("..") else relative
+
+
+def checkout_line(worktree, primary, branch):
+    """Return the mr `checkout' value that recreates `worktree' from `primary'."""
+    if os.path.dirname(os.path.realpath(worktree)) == os.path.dirname(os.path.realpath(primary)):
+        anchor = '"$MR_REPO/../%s"' % os.path.basename(primary)
+    else:
+        anchor = '"$HOME/%s"' % under_home(primary)
+    return "git -C %s worktree add \"$MR_REPO\" '%s'" % (anchor, branch)
+
+
+LOCAL = "~/.mrconfig.local"
+PRIVATE = "~/dot_files/private/mrconfig"
+
+
+def section_pattern(section):
+    """Regex matching a whole [section] block (header to the next header)."""
+    return re.compile(r"^\[%s\]\n(?:(?!\[).*\n?)*" % re.escape(section), re.M)
+
+
+def read(path):
+    path = os.path.expanduser(path)
+    return open(path).read() if os.path.exists(path) else ""
+
+
+def duplicate_clone_of(directory):
+    """Return a sibling primary checkout whose remote `directory` clones again, else None."""
+    remote = git(directory, "remote", "get-url", "origin")
+    parent = os.path.dirname(directory)
+    for name in sorted(os.listdir(parent)):
+        sibling = os.path.join(parent, name)
+        if sibling != directory and os.path.isdir(os.path.join(sibling, ".git", "worktrees")):
+            if remote and git(sibling, "remote", "get-url", "origin") == remote:
+                return sibling
+    return None
+
+
+def main(argv):
+    force_local = "--local" in argv
+    paths = [arg for arg in argv if not arg.startswith("--")]
+    directory = os.path.realpath(paths[0] if paths else os.getcwd())
+
+    facts = linked_worktree_facts(directory)
+    if facts is None:
+        twin = duplicate_clone_of(directory) if os.path.isdir(directory) else None
+        if twin:
+            sys.exit("mr-register-worktree: %s is a separate clone of the same remote as %s.\n"
+                     "A new host would clone it a second time. Make it a worktree "
+                     "(git -C %s worktree add ...) or remove it." % (directory, twin, twin))
+        return NOT_A_WORKTREE
+    primary, branch = facts
+    toplevel = git(directory, "rev-parse", "--show-toplevel")
+    section = under_home(toplevel)
+    primary_section = under_home(primary)
+    if section is None or primary_section is None:
+        sys.exit("mr-register-worktree: %s and its primary checkout must both be under ~" % toplevel)
+
+    # Every machine should rebuild the worktree when the primary is a shared
+    # (private) entry; otherwise it is a host-only repo like its primary.
+    shared = not force_local and section_pattern(primary_section).search(read(PRIVATE))
+    target = os.path.expanduser(PRIVATE if shared else LOCAL)
+    wanted = checkout_line(toplevel, primary, branch)
+    block = "[%s]\ncheckout = %s\n" % (section, wanted)
+
+    text = read(target)
+    existing = section_pattern(section).search(text)
+    if existing and wanted in existing.group(0):
+        print("%s already lists [%s] with this checkout line" % (target, section))
+    elif existing:
+        text = text[:existing.start()] + block + text[existing.end():]
+        print("replaced the [%s] entry in %s (it was not a worktree line)" % (section, target))
+    else:
+        text += ("\n" if text and not text.endswith("\n\n") else "") + block
+        print("added [%s] to %s\n  checkout = %s" % (section, target, wanted))
+    with open(target, "w") as handle:
+        handle.write(text)
+
+    # A stale entry made by plain `mr register' in the host-only file would
+    # otherwise shadow or duplicate the shared one.
+    local_path = os.path.expanduser(LOCAL)
+    local = read(local_path)
+    stale = section_pattern(section).search(local) if target != local_path else None
+    if stale:
+        with open(local_path, "w") as handle:
+            handle.write(local[:stale.start()] + local[stale.end():].lstrip("\n"))
+        print("removed the stale [%s] entry from %s" % (section, local_path))
+    if shared:
+        print("commit and push the private submodule, then bump it in dot_files")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

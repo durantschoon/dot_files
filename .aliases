@@ -88,7 +88,14 @@ mr() {
     done
     return "$mr_result"
 }
+# A linked worktree (an e<branch> directory under ~/Repos/enveloped) is
+# registered by bin/mr-register-worktree, which writes the `git worktree add'
+# line a new host needs; stock `mr register' would write a second full clone.
+# Exit status 3 from it means "not a worktree": fall through to mr.
 mr-register() {
+    "$HOME/dot_files/bin/mr-register-worktree" "$@"
+    local rc=$?
+    [ "$rc" -eq 3 ] || return "$rc"
     mr -c "$HOME/.mrconfig.local" register "$@"
 }
 # mr only acts on repos at or below the current directory, AFTER resolving
