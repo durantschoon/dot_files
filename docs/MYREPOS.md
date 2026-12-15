@@ -423,6 +423,14 @@ homebase off           # stop the jobs here
 `agent-stash-pop` turns it on where it lands, so moving the agents moves the
 jobs (`--keep-homebase` for a stash that is only a backup).
 
+**Run `mr checkout` from `~`.** `mr` also reads the nearest `.mrconfig` at or
+above the current directory and resolves section names against that file's
+directory. Inside `~/dot_files` that is the repo's own `.mrconfig`, so
+`mr --force checkout` clones everything under `~/dot_files/Repos` and
+`~/dot_files/dot_files`. The `mr` function in `.aliases` refuses a checkout
+there and says so (`MR_CHECKOUT_ANYWHERE=1` overrides; tests in
+`tests/mr/multiple-directories.py`).
+
 ### `mr-clone`: a configured repo, cloned anywhere
 
 `mr --force checkout` clones a repo only to the path its section names.

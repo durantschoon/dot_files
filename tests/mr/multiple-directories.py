@@ -53,6 +53,40 @@ class MultipleDirectories(unittest.TestCase):
         self.assertEqual(self.run_mr("-d", "fail", "one", "status"),
                          (1, [["-d", d, "status"] for d in ("fail", "one")]))
 
+    def run_mr_in(self, cwd, home, *args, **extra):
+        env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ['PATH'],
+                   MR_TEST_LOG=str(self.log), HOME=str(home), **extra)
+        result = subprocess.run(["zsh", "-f", "-c", WRAPPER + '\nmr "$@"', "test", *args],
+                                cwd=cwd, env=env, capture_output=True, text=True)
+        calls = ([json.loads(line) for line in self.log.read_text().splitlines()]
+                 if self.log.exists() else [])
+        return result, calls
+
+    def test_checkout_refused_under_a_foreign_mrconfig(self):
+        repo = self.root / "dot_files"
+        (repo / "sub").mkdir(parents=True)
+        (repo / ".mrconfig").write_text("")
+        for cwd in (repo, repo / "sub"):
+            with self.subTest(cwd=cwd):
+                result, calls = self.run_mr_in(cwd, self.root, "--force", "checkout")
+                self.assertEqual((result.returncode, calls), (2, []))
+                self.assertIn("cd ~ && mr --force checkout", result.stderr)
+
+    def test_checkout_allowed_from_home_or_with_override_or_other_actions(self):
+        (self.root / ".mrconfig").write_text("")
+        repo = self.root / "dot_files"
+        repo.mkdir()
+        (repo / ".mrconfig").write_text("")
+        cases = [(self.root, self.root, ["--force", "checkout"], {}),
+                 (repo, self.root, ["--force", "checkout"], {"MR_CHECKOUT_ANYWHERE": "1"}),
+                 (repo, self.root, ["status"], {}),
+                 (repo, self.root, ["run", "git", "checkout", "main"], {})]
+        for cwd, home, args, extra in cases:
+            with self.subTest(cwd=cwd, args=args, extra=extra):
+                self.log.unlink(missing_ok=True)
+                result, calls = self.run_mr_in(cwd, home, *args, **extra)
+                self.assertEqual((result.returncode, result.stderr, calls), (0, "", [args]))
+
     def test_existing_forms_pass_through(self):
         for args in ([], ["-d"], ["-d", "one"], ["status", "one"],
                      ["-j4", "-d", "one", "status"], ["-done", "status"]):

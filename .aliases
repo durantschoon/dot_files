@@ -52,7 +52,28 @@ alias git_personal_ignore='$EDITOR .git/info/exclude'
 # Extend a leading -d/--directory with additional directory arguments.
 # Leave other invocation forms to mr, including action arguments and options.
 # Use -- after the directory list if an action is also a directory name.
+# `mr checkout' also reads the nearest .mrconfig at or above the current
+# directory and resolves its section names relative to THAT file's directory.
+# Inside ~/dot_files that is the repo's own .mrconfig, so every repo is cloned
+# under ~/dot_files (~/dot_files/Repos/..., ~/dot_files/dot_files) instead of
+# ~.  Refuse there; MR_CHECKOUT_ANYWHERE=1 overrides.
 mr() {
+    if [[ -z "${MR_CHECKOUT_ANYWHERE-}" ]]; then
+        local mr_word mr_cfg_dir=$PWD
+        for mr_word in "$@"; do
+            [[ $mr_word == run ]] && break
+            [[ $mr_word == checkout || $mr_word == co ]] || continue
+            while [[ ! -f $mr_cfg_dir/.mrconfig && $mr_cfg_dir != / ]]; do
+                mr_cfg_dir=${mr_cfg_dir:h}
+            done
+            if [[ -f $mr_cfg_dir/.mrconfig && $mr_cfg_dir != "${HOME:A}" && $mr_cfg_dir != "$HOME" ]]; then
+                print -u2 "mr: refusing checkout here: $mr_cfg_dir/.mrconfig would be used, and its sections resolve under $mr_cfg_dir."
+                print -u2 "    Run it from ~:  cd ~ && mr --force checkout   (MR_CHECKOUT_ANYWHERE=1 overrides)"
+                return 2
+            fi
+            break
+        done
+    fi
     if [[ "${1-}" != -d && "${1-}" != --directory ]] || (( $# < 3 )); then
         command mr "$@"
         return $?
