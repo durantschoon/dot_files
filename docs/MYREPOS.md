@@ -484,9 +484,16 @@ clone it.
 **A git worktree** (the `e<branch>` directories under `~/Repos/enveloped`) is
 a different case: stock `mr register` writes a second full `git clone` of the
 repo, and a new host would get that instead of a worktree. `mr-register` sees
-a linked worktree and writes the `git worktree add` line that rebuilds it off
-the primary checkout (`bin/mr-register-worktree`, tests in
-`tests/mr/register-worktree.py`). When the primary checkout is listed in
+a linked worktree and writes the line that rebuilds it off the primary
+checkout (`bin/mr-register-worktree`, tests in
+`tests/mr/register-worktree.py`). The `git worktree add` in that line is
+`bin/mr-worktree-add`, which also copes with a target directory that already
+holds files, such as the `logs/<name>.task` an agent rooted there writes before
+the worktree exists: it sets them aside, adds the worktree, and moves each back
+unless the worktree has a file of that name (those stay in
+`<dir>.collision-<stamp>/`, named on stderr). It never deletes or overwrites,
+fetches a branch that exists only on the remote, and does nothing for a path
+that is already the primary's worktree (tests in `tests/mr/worktree-add.py`). When the primary checkout is listed in
 `private/mrconfig` the worktree is written there too, so every machine
 rebuilds it (commit and push that submodule); `--local` keeps it host-only.
 It replaces a wrong `git clone` entry from an earlier plain `mr register`

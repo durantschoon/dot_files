@@ -46,8 +46,8 @@ with tempfile.TemporaryDirectory() as raw:
     first = run(home, worktree)
     text = open(local).read() if os.path.exists(local) else ""
     results.append(check("a worktree is written", first.returncode == 0 and "[Repos/enveloped/eLIM]" in text))
-    results.append(check("with git worktree add off the sibling primary",
-                         "checkout = git -C \"$MR_REPO/../ENVELOPE_MAIN\" worktree add \"$MR_REPO\" 'LIM'" in text))
+    results.append(check("with mr-worktree-add off the sibling primary",
+                         "checkout = \"$HOME/dot_files/bin/mr-worktree-add\" \"$MR_REPO/../ENVELOPE_MAIN\" \"$MR_REPO\" 'LIM'" in text))
     results.append(check("and not a clone", "git clone" not in text))
 
     again = run(home, worktree)
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as raw:
         handle.write("[Repos/enveloped/eLIM]\ncheckout = git clone 'x' 'eLIM'\n")
     fixed = run(home, worktree)
     results.append(check("a wrong existing entry is replaced",
-                         fixed.returncode == 0 and "worktree add" in open(local).read()
+                         fixed.returncode == 0 and "mr-worktree-add" in open(local).read()
                          and "git clone" not in open(local).read()))
 
     # Primary listed in the private config: the worktree goes there, the stale local copy goes.
@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory() as raw:
     shared = run(home, worktree)
     results.append(check("a worktree of a privately listed primary goes to private/mrconfig",
                          shared.returncode == 0 and "[Repos/enveloped/eLIM]" in open(private).read()
-                         and "worktree add" in open(private).read()))
+                         and "mr-worktree-add" in open(private).read()))
     results.append(check("and the stale host-only entry is removed, others kept",
                          "eLIM" not in open(local).read() and "[Repos/other]" in open(local).read()))
     results.append(check("--local keeps it host-only",
@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as raw:
     boot = open(local).read()
     results.append(check("the line clones the primary first when it is missing",
                          '[ -e "$MR_REPO/../ENVELOPE_MAIN/.git" ] || git clone -b main' in boot
-                         and "worktree add" in boot))
+                         and "mr-worktree-add" in boot))
 
     # The clone line carries the URL as configured, not as an insteadOf rule
     # rewrites it (the .gitconfig maps bitbucket.org to ssh.bitbucket.org).

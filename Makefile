@@ -3144,6 +3144,7 @@ check-mr-tests:
 	@python3 tests/mr/multiple-directories.py
 	@python3 tests/mr/deregister.py
 	@python3 tests/mr/register-worktree.py
+	@python3 tests/mr/worktree-add.py
 	@bash tests/mr/pushahead-private.sh
 	@bash tests/push-recovery/start.sh
 
