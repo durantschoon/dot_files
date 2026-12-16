@@ -154,18 +154,11 @@ add_to_front_of_path "$HOME/bin"
 # puts it in ~/.local/bin.  Absent on Guix System by design (bin/install-mise.sh),
 # where direnv's `use guix' does this job.
 #
-# mise's official Linux build is glibc-dynamic and needs libgcc_s.so.1, which
-# lives in gcc's own lib output, not glibc -- so it falls outside the one
-# store path Guix's patched ld.so searches by default (see geeeks.scm's
-# ld-linux symlink comment).  `mise activate` bakes the resolved absolute
-# path to the mise binary straight into the emitted `mise()` function and
-# the `_mise_hook` precmd hook, bypassing the ~/.local/bin/mise wrapper on
-# every call after this one -- so LD_LIBRARY_PATH has to be set here, on
-# the running shell itself, to reach those later direct calls too.  Scoped
-# to this block rather than exported globally, since this machine
-# deliberately avoids a system-wide LD_LIBRARY_PATH.
+# The LD_LIBRARY_PATH that the glibc-dynamic Linux build of mise needs lives in
+# .shared.zshenv, not here: `mise activate' bakes the path of mise-bin into the
+# mise() function and the _mise_hook precmd, and those hooks reach shells that
+# never read this file.
 if (( $+commands[mise] )); then
-    export LD_LIBRARY_PATH="$HOME/.guix-profile/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     eval "$(mise activate zsh)"
 fi
 

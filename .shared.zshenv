@@ -183,6 +183,30 @@ fi
 # .python-version stays uv's.  Harmless where mise is absent (Guix System).
 export MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS=node
 
+# mise's official Linux build is glibc-dynamic and needs libgcc_s.so.1, which
+# lives in gcc's own lib output, not glibc -- so it falls outside the one store
+# path Guix's patched ld.so searches by default (see geeeks.scm's ld-linux
+# symlink comment).  ~/.local/bin/mise is a wrapper that sets this, but
+# `mise activate' bakes the resolved path of mise-bin straight into the emitted
+# mise() function and the _mise_hook precmd, so every later call reaches the
+# binary directly and misses the wrapper.
+#
+# Here rather than in .zshrc.starship (2026-12-16): those baked-in hooks travel
+# to shells that never read .zshrc -- `zsh -c' launchers (agent-jobs starts
+# claude that way), tmux panes and Claude Code's shell snapshots -- and such a
+# shell would call mise-bin with no LD_LIBRARY_PATH.  .zshenv runs for every
+# zsh, so the variable goes wherever the hooks go.
+#
+# Guarded on both halves of the split install, so only a machine that actually
+# has the glibc-dynamic mise gets an LD_LIBRARY_PATH: on Guix it takes
+# precedence over a store binary's DT_RUNPATH, which is why no machine here
+# sets one globally.  The path test keeps nested shells from prepending the
+# same directory once per level.
+if [[ -e $HOME/.local/bin/mise-bin && -e $HOME/.guix-profile/lib/libgcc_s.so.1 \
+      && ":$LD_LIBRARY_PATH:" != *":$HOME/.guix-profile/lib:"* ]]; then
+    export LD_LIBRARY_PATH="$HOME/.guix-profile/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
 # Branching-stages calibration ledger (2026-12-05): ONE file shared by every
 # agent (claude, codex, agy, grok-build/cursor) so predictions accumulate in a
 # single place.  horizons.csv is always read/written beside it.  Read by every
