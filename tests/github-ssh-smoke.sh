@@ -8,6 +8,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# Cases 1-8 check the OS-independent blocks; the Linux cases at the end set Linux.
+export SETUP_GITHUB_SSH_OS=Darwin
 # Start a case in its own HOME; $2 (optional) is the initial config.
 start() {
     export HOME="$tmp/$1"
@@ -194,6 +196,56 @@ run
 [ "$(grep -cx 'Host github.com-ds' "$tmp/linked-target")" = 1 ] || fail 'linked: target not updated'
 rerun_same linked
 echo 'ok extra multi-pattern Host line, Include note, symlinked config written through'
+
+# Linux: the gpg-agent Match block goes before the first GitHub block.
+export SETUP_GITHUB_SSH_OS=Linux
+match='Match originalhost github.com,github.com-ds exec "test -S /run/user/%i/gnupg/S.gpg-agent.ssh"'
+# Line number of the first line equal to $1, or empty.
+line_of() { grep -nxF "$1" "$config" | head -1 | cut -d: -f1; }
+
+# L1. A Mac-copied config: Include on top, Host blocks naming ~/.gnupg's socket.
+start maccopy "Include ~/.orbstack/ssh/config
+
+Host a.example
+  User alice
+
+Host github.com-ds
+  IdentityAgent ~/.gnupg/S.gpg-agent.ssh
+$(printf '%s' "$alias_block" | sed 1d)
+Host github.com
+  IdentityAgent ~/.gnupg/S.gpg-agent.ssh
+$(printf '%s' "$plain_block" | sed 1d)"
+run
+grep -qx 'Added the Linux gpg-agent Match block .*' "$tmp/out" || fail 'maccopy: Match not reported added'
+[ "$(grep -cxF "$match" "$config")" = 1 ] || fail 'maccopy: Match not present exactly once'
+m=$(line_of "$match"); a=$(line_of 'Host a.example'); d=$(line_of 'Host github.com-ds')
+{ [ "$a" -lt "$m" ] && [ "$m" -lt "$d" ]; } || fail "maccopy: Match at line $m, want between $a and $d"
+[ "$(line_of 'Include ~/.orbstack/ssh/config')" = 1 ] || fail 'maccopy: Include moved'
+grep -c '^Host ' "$config" | grep -qx 3 || fail 'maccopy: Host blocks added or lost'
+# What ssh resolves depends on whether this machine runs gpg-agent right now.
+sock="/run/user/$(id -u)/gnupg/S.gpg-agent.ssh"
+[ -S "$sock" ] && want="identityagent $sock" || want='identityagent ~/.gnupg/S.gpg-agent.ssh'
+for h in github.com github.com-ds; do
+    ssh -G -F "$config" "git@$h" 2>/dev/null | grep -qxF "$want" || fail "maccopy: $h $want"
+done
+ssh -G -F "$config" git@a.example 2>/dev/null | grep -q '^identityagent .*gnupg' \
+    && fail 'maccopy: Match leaked to another host'
+rerun_same maccopy
+echo 'ok L1 Linux, Mac-copied config: Match after Include, before GitHub blocks, once'
+
+# L2. No ~/.ssh on Linux: Match first, then both blocks.
+export HOME="$tmp/linuxfresh"
+mkdir -p "$HOME"
+config="$HOME/.ssh/config"
+backup="$config.before-github-ssh"
+run
+both_once linuxfresh
+[ "$(line_of "$match")" = 5 ] || fail 'linuxfresh: Match is not the first entry after its comment'
+[ "$(line_of "$match")" -lt "$(line_of 'Host github.com-ds')" ] || fail 'linuxfresh: order'
+effective github.com
+effective github.com-ds
+rerun_same linuxfresh
+echo 'ok L2 Linux, no ~/.ssh: Match then both blocks, second run byte-identical'
 
 echo "ok 7 second run byte-identical after:$rerun_ok"
 echo 'GitHub SSH smoke checks passed.'

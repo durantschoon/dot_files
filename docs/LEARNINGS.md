@@ -14,8 +14,13 @@ Two measurements from chasing repeated ssh/gpg passphrase prompts.
   agent holding no keys: `ssh -v` said "agent contains no identities", fell
   back to the key file, and failed in `ssh_askpass`. `ssh-add -l` still listed
   the keys, because it follows `SSH_AUTH_SOCK`, not the config. The test is
-  `ssh -G git@github.com-ds | rg identityagent`; it must name
-  `~/.gnupg/S.gpg-agent.ssh`. Decision: immurok's ssh agent stays off (its
+  `ssh -G git@github.com-ds | rg identityagent`; it must name gpg-agent's
+  ssh socket, `gpgconf --list-dirs agent-ssh-socket`: `~/.gnupg/S.gpg-agent.ssh`
+  on the Mac, `/run/user/<uid>/gnupg/S.gpg-agent.ssh` on Linux. (2026-12-15:
+  a Mac-copied config naming the `~/.gnupg` path on Linux finds no agent
+  there, so ssh reads the key file and asks for its passphrase on every pull;
+  `bin/setup-github-ssh` now adds a Linux-only `Match` block above the GitHub
+  Host blocks.) Decision: immurok's ssh agent stays off (its
   login/PAM part is separate and unaffected).
 - **Which pinentry reads the Keychain.** With a Keychain-saved key (service
   `GnuPG`, account = keygrip) and an empty agent cache, a scripted Assuan

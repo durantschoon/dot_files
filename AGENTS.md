@@ -107,7 +107,7 @@ There are dedicated tools for running interactive AI sessions as background jobs
 
 ## 4. Shell & Environment Baseline
 * **Bitbucket SSH migration:** `.gitconfig` (SSH URL rewrites), `bin/setup-bitbucket-ssh` (host trust and legacy Host blocks), `docs/BITBUCKET_SSH.md`; native `setup-non-guix-links` and the Guix `%dotfiles-layer` activation deploy it. Container key setup: `build-aux/setup-guix-github-key.sh`. Check with `make check-bitbucket-ssh`.
-* **GitHub SSH Host blocks:** `bin/setup-github-ssh` ensures the plain `Host github.com` block (used by `.gitmodules`) and `Host github.com-ds` in the user's SSH config; native `setup-non-guix-links` runs it (alone: `make setup-github-ssh`), the Guix activation does not yet. Check with `make check-github-ssh` (`tests/github-ssh-smoke.sh`, no network).
+* **GitHub SSH Host blocks:** `bin/setup-github-ssh` ensures the plain `Host github.com` block (used by `.gitmodules`) and `Host github.com-ds` in the user's SSH config, and on Linux a `Match` block above them that sends both to gpg-agent's `/run/user/<uid>` ssh socket (a Mac-copied config names `~/.gnupg/S.gpg-agent.ssh`, which Linux lacks); native `setup-non-guix-links` runs it (alone: `make setup-github-ssh`), the Guix activation does not yet. Check with `make check-github-ssh` (`tests/github-ssh-smoke.sh`, no network).
 **`rg` in your own shell; POSIX `grep` in committed code.** These are two
 different rules and conflating them breaks the installer.
 

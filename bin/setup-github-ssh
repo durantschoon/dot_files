@@ -70,7 +70,8 @@ fi
 # Append only the missing blocks, after everything already in the file.
 # Write through any existing symlink, retaining its target and permissions.
 tmp=$(mktemp "$HOME/.ssh/github-config.XXXXXX")
-trap 'rm -f "$tmp"' EXIT HUP INT TERM
+tmp2=''
+trap 'rm -f "$tmp" ${tmp2:+"$tmp2"}' EXIT HUP INT TERM
 cat "$config" > "$tmp"
 for host in github.com-ds github.com; do
     if printf '%s\n' "$report" | grep -qxF "have $host"; then
@@ -84,6 +85,39 @@ for host in github.com-ds github.com; do
         "$host" >> "$tmp"
     echo "Added Host $host to $config"
 done
+
+# Linux only: send both hosts to gpg-agent's ssh socket under /run/user/<uid>.
+# Host blocks copied from the Mac name ~/.gnupg/S.gpg-agent.ssh, which does not
+# exist on Linux, so ssh skips the agent and asks for the key's passphrase on
+# every connection. ssh keeps the first IdentityAgent it sees, so the Match goes
+# right before the first GitHub Host/Match line: after any top-level Include,
+# ahead of every block it has to win over. Its exec test makes it a no-op while
+# gpg-agent is not running. SETUP_GITHUB_SSH_OS overrides uname for the tests.
+match_line='Match originalhost github.com,github.com-ds exec "test -S /run/user/%i/gnupg/S.gpg-agent.ssh"'
+if [ "${SETUP_GITHUB_SSH_OS:-$(uname -s)}" = Linux ] && ! grep -qxF "$match_line" "$tmp"; then
+    tmp2=$(mktemp "$HOME/.ssh/github-config.XXXXXX")
+    awk -v m="$match_line" '
+        !done {
+            line = $0; sub(/^[ \t]+/, "", line)
+            key = line; sub(/[ \t=].*/, "", key); key = tolower(key)
+            if ((key == "host" || key == "match") && tolower(line) ~ /[ \t=,]github\.com(-ds)?([ \t,#]|$)/) {
+                print "# Linux: gpg-agent'"'"'s ssh socket is under /run/user/<uid>, not the"
+                print "# ~/.gnupg path a Mac config names. ssh keeps the first IdentityAgent"
+                print "# it sees, so this stays above the GitHub Host blocks; elsewhere the"
+                print "# exec test fails and they apply. Added by bin/setup-github-ssh."
+                print m
+                print "  IdentityAgent /run/user/%i/gnupg/S.gpg-agent.ssh"
+                print ""
+                done = 1
+            }
+        }
+        { print }
+    ' "$tmp" > "$tmp2"
+    cat "$tmp2" > "$tmp"
+    rm -f "$tmp2"
+    echo "Added the Linux gpg-agent Match block for github.com and github.com-ds to $config"
+fi
+
 if ! cmp -s "$config" "$tmp"; then
     [ "$created" = 1 ] || cp -p "$config" "$config.before-github-ssh"
     cat "$tmp" > "$config"
