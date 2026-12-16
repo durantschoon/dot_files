@@ -345,6 +345,9 @@ help-text:
 	@echo "                       (refuses rather than record a pointer no other clone can fetch)"
 	@echo "  make remindme-publish - Publish the remindme/private submodule the same way"
 	@echo "  make submodule-publish SUBMODULE=<path> - the same for any submodule path"
+	@echo "  make espanso-sync-from-cloud - Copy the live Proton Drive espanso snippets"
+	@echo "                       (CLOUD_DRIVE_LINK in ~/.secrets.env) into espanso/match/base.yml"
+	@echo "                       and the espanso/private submodule. Copies only; does not commit."
 	@echo "  make check-submodule-publish-tests - Run the bin/submodule-publish and submodule-pull smoke test"
 	@echo "                       (scratch repos in a mktemp dir only; not part of 'make check')"
 	@echo "  make check-remindme-tests - Run the bin/remindme smoke test"
@@ -1164,7 +1167,7 @@ endif
 	@git submodule update --init remindme/private 2>/dev/null || true
 
 .PHONY: guix-config apply-guix-packages-guix-desktop submodule-update submodule-pull submodule-push
-.PHONY: submodule-publish claude-publish remindme-publish
+.PHONY: submodule-publish claude-publish remindme-publish espanso-sync-from-cloud
 guix-config:
 	@echo "====================================================================="
 	@echo "Creating Guix Home configuration structure in ~/guix-config"
@@ -2364,6 +2367,52 @@ submodule-publish:
 	  exit 2; \
 	fi
 	@$(SUBMODULE_PUBLISH) $(SUBMODULE)
+
+# Copy the Mac's live Espanso snippets from Proton Drive into this checkout.
+# CLOUD_DRIVE_LINK, set in ~/.secrets.env, is the Proton Drive root (the
+# CloudStorage folder). Espanso on the Mac reads that tree, not this repo.
+# base.yml is a normal file in the public superproject; private.yml belongs
+# to the espanso/private submodule, which must already be checked out on a
+# branch (make submodule-publish cannot record a detached HEAD). This target
+# only copies. Commit base.yml here, commit private.yml inside the submodule,
+# then record the submodule with: make submodule-publish SUBMODULE=espanso/private
+espanso-sync-from-cloud:
+	@set -e; \
+	if [ ! -f "$(HOME)/.secrets.env" ]; then \
+	  echo "espanso-sync-from-cloud: ~/.secrets.env is missing" >&2; \
+	  exit 1; \
+	fi; \
+	set -a; . "$(HOME)/.secrets.env"; set +a; \
+	if [ -z "$${CLOUD_DRIVE_LINK:-}" ]; then \
+	  echo "espanso-sync-from-cloud: CLOUD_DRIVE_LINK is not set in ~/.secrets.env" >&2; \
+	  exit 1; \
+	fi; \
+	src="$${CLOUD_DRIVE_LINK}/espanso/match"; \
+	if [ ! -f "$$src/base.yml" ] || [ ! -f "$$src/private.yml" ]; then \
+	  echo "espanso-sync-from-cloud: Proton Drive espanso match dir is missing base.yml or private.yml" >&2; \
+	  exit 1; \
+	fi; \
+	if [ ! -e espanso/private/.git ]; then \
+	  echo "espanso-sync-from-cloud: espanso/private is not initialized" >&2; \
+	  echo "    git submodule update --init -- espanso/private" >&2; \
+	  exit 1; \
+	fi; \
+	branch=$$(git -C espanso/private symbolic-ref --quiet --short HEAD 2>/dev/null) || branch=; \
+	if [ -z "$$branch" ]; then \
+	  echo "espanso-sync-from-cloud: espanso/private is on a detached HEAD" >&2; \
+	  echo "    git -C espanso/private checkout main && git -C espanso/private merge --ff-only origin/main" >&2; \
+	  exit 1; \
+	fi; \
+	sync_one() { \
+	  if cmp -s "$$1" "$$2"; then \
+	    echo "    unchanged $$2"; \
+	  else \
+	    cp "$$1" "$$2"; \
+	    echo "    updated   $$2"; \
+	  fi; \
+	}; \
+	sync_one "$$src/base.yml" espanso/match/base.yml; \
+	sync_one "$$src/private.yml" espanso/private/private.yml
 
 .PHONY: setup-keyd
 # Guix System detection for setup-keyd.
