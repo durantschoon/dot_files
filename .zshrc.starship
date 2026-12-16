@@ -187,17 +187,33 @@ function dotfiles_apply_hint() {
     [[ "${PWD:A}" == "${${:-$HOME/dot_files}:A}" ]] || return
     local short_host="${(L)HOST%%.*}"
     local hint
+    # The target itself comes from guix home, which sets
+    # DOTFILES_APPLY_COMMAND from session-apply-command (home/common.scm) at
+    # reconfigure time -- so it names the session actually deployed and cannot
+    # drift the way a second hostname-keyed table here did.  The per-host
+    # branches below supply the surrounding advice, and a fallback target for
+    # hosts with no guix home to ask (framepop, minius, Termux).
+    local apply="$DOTFILES_APPLY_COMMAND"
     if grep -qi orbstack /proc/version 2>/dev/null; then
-        hint="you're in orb-guix, you run: make apply-guix-packages\ngpg broken here? on the Mac: make check-gpg-bridge"
+        hint="you're in orb-guix, you run: ${apply:-make apply-guix-packages}\ngpg broken here? on the Mac: make check-gpg-bridge"
     elif [[ -n "$TERMUX_VERSION" || -d /data/data/com.termux ]]; then
         hint="you're on your android phone, just pull and source your z dots: git pull && source ~/.zshrc"
     else
         case "$short_host" in
-            android_termux) hint="you're on your android phone, just pull and source your z dots: git pull && source ~/.zshrc" ;;
-            barnowl) hint="you're on barnowl (WSL), you run: make apply-guix-packages (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
+            android_termux|razrfold) hint="you're on your android phone, just pull and source your z dots: git pull && source ~/.zshrc" ;;
+            barnowl) hint="you're on barnowl (WSL), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
             minius)  hint="you're on minius, you just pull and apply your z dots: git pull && dot-apply-zsh (but see if you can do everything in orb-guix, where you run: make apply-guix-packages)\n%B%F{red}▶ REMINDER: You want to run Herdr in Guix (orb-guix)!%b" ;;
-            geeeks)  hint="you're on geeeks, you run: make apply-guix-desktop-gnome (feeling adventurous? make apply-guix-desktop for the EWM trial; back out with: guix home roll-back)" ;;
-            popowl)  hint="you're on popowl (Pop!_OS), you run: make apply-guix-packages (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
+            geeeks)  hint="you're on geeeks, you run: ${apply:-make apply-guix-desktop-gnome}"
+                     # Name the OTHER desktop as the alternative, whichever is
+                     # deployed -- the EWM trial is the adventurous one only
+                     # until it is the one you are running.
+                     if [[ "$apply" == "make apply-guix-desktop" ]]; then
+                         hint+=" (the EWM trial is what's deployed; GNOME is: make apply-guix-desktop-gnome"
+                     else
+                         hint+=" (feeling adventurous? make apply-guix-desktop for the EWM trial"
+                     fi
+                     hint+="; back out with: guix home roll-back)" ;;
+            popowl)  hint="you're on popowl (Pop!_OS), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
             framepop) hint="you're on framepop (Pop!_OS), you run: make setup-non-guix (Guix home stays on the geeeks boot: make apply-guix-desktop-gnome)" ;;
             *)       return ;;
         esac

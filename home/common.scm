@@ -1131,6 +1131,19 @@ call, so extensions never collide; only genuine double ownership does."
                         ("TZDIR" . "$HOME/.guix-home/profile/share/zoneinfo")
                         ;; Cap JVM heap for background test runners and builds
                         ("_JAVA_OPTIONS" . "-Xmx1200m"))
+                       ;; The make target that redeploys THIS session, so a
+                       ;; shell can name it without keeping its own table.
+                       ;; .zshrc.starship's chpwd hint used to hardcode a
+                       ;; hostname -> target map beside session-apply-command's:
+                       ;; correct only while each host stays on the session it
+                       ;; had when the map was written, and silently wrong
+                       ;; after -- on geeeks it would still say
+                       ;; apply-guix-desktop-gnome once EWM was deployed,
+                       ;; telling you to clobber the desktop you adopted.
+                       ;; Unset on hosts with no guix home (framepop, minius,
+                       ;; Termux), where the hint falls back to its own table.
+                       (list (cons "DOTFILES_APPLY_COMMAND"
+                                   (session-apply-command session)))
                        ;; ps-q0um (durant, 2026-11-28): geeeks and framepop are
                        ;; two OSes on one Framework that never run at once, so
                        ;; they share ONE Radicle home (one key, one node ID, one
