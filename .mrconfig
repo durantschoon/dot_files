@@ -388,7 +388,7 @@ include = cat "$HOME/dot_files/private/mrconfig" "$HOME/.mrconfig.local" 2>/dev/
 # and `make submodule-push`, not by mr.
 checkout = git clone 'git@github.com:durantschoon/dot_files.git' 'dot_files'
 
-[guix-config]
+[Repos/ds/guix-config]
 checkout = git clone 'git@github.com:durantschoon/guix-config.git' 'guix-config'
 
 [Repos/ds/cargo-poly]
