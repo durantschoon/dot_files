@@ -70,7 +70,7 @@ def checkout_line(worktree, primary, branch):
         base = "$HOME/%s" % under_home(primary)
     anchor = '"%s"' % base
     add = "git -C %s worktree add \"$MR_REPO\" '%s'" % (anchor, branch)
-    remote = git(primary, "remote", "get-url", "origin")
+    remote = git(primary, "config", "--get", "remote.origin.url")
     primary_branch = git(primary, "branch", "--show-current")
     if not remote or not primary_branch:
         return add
@@ -94,12 +94,12 @@ def read(path):
 
 def duplicate_clone_of(directory):
     """Return a sibling primary checkout whose remote `directory` clones again, else None."""
-    remote = git(directory, "remote", "get-url", "origin")
+    remote = git(directory, "config", "--get", "remote.origin.url")
     parent = os.path.dirname(directory)
     for name in sorted(os.listdir(parent)):
         sibling = os.path.join(parent, name)
         if sibling != directory and os.path.isdir(os.path.join(sibling, ".git", "worktrees")):
-            if remote and git(sibling, "remote", "get-url", "origin") == remote:
+            if remote and git(sibling, "config", "--get", "remote.origin.url") == remote:
                 return sibling
     return None
 

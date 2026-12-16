@@ -96,4 +96,15 @@ with tempfile.TemporaryDirectory() as raw:
                          '[ -e "$MR_REPO/../ENVELOPE_MAIN/.git" ] || git clone -b main' in boot
                          and "worktree add" in boot))
 
+    # The clone line carries the URL as configured, not as an insteadOf rule
+    # rewrites it (the .gitconfig maps bitbucket.org to ssh.bitbucket.org).
+    git(primary, "remote", "set-url", "origin", "git@example.org:team/repo.git")
+    git(primary, "config", "url.git@mirror.example.org:.insteadOf", "git@example.org:")
+    with open(local, "w") as handle:
+        handle.write("")
+    run(home, worktree, "--local")
+    kept = open(local).read()
+    results.append(check("the clone line keeps the configured URL, not the insteadOf rewrite",
+                         "git@example.org:team/repo.git" in kept and "mirror.example.org" not in kept))
+
 sys.exit(0 if all(results) else 1)
