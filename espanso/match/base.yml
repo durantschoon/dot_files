@@ -266,3 +266,5 @@ matches:
   # trigger for the same character.
   - trigger: "e2oxx"
     replace: "err→out"
+  - trigger: "poxx"
+    replace: "Pop!_OS"
