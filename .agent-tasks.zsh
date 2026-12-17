@@ -1961,7 +1961,9 @@ agent-herdr() {
     # A Herdr name for the agent, derived from the tmux name (never stored, so
     # dropping Herdr loses nothing). Best effort: names must match
     # [a-z][a-z0-9_-]{0,31} and be unique among live agents.
-    herdr agent rename "$pane" "${${${(L)name}//[^a-z0-9_-]/-}[1,32]}" >/dev/null 2>&1
+    local hname=${${(L)name}//[^a-z0-9_-]/-}
+    [[ $hname == [a-z]* ]] || hname=s-$hname      # a Herdr name starts with a letter
+    herdr agent rename "$pane" "${hname[1,32]}" >/dev/null 2>&1
     print -u2 "agent-herdr: $name -> Herdr ${wd:t} / $task ($pane)"
     (( opened++ ))
   done
