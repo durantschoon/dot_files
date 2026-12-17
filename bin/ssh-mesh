@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""ssh-mesh -- passwordless ssh in both directions between this machine and the others.
+
+usage: ssh-mesh [-n] [-y] [-u USER] [HOST|USER@HOST ...]   (comma or space separated)
+  HOST   limit to these machines (default: every machine in machines.toml but this one)
+  -u     the user on the other machines when nothing says otherwise (default durant)
+  -y     do not ask before changing anything
+  -n     only look: probe every machine and print the table, change nothing
+
+Run it once on a new machine, after Tailscale and sshd are up. For each other
+machine H it:
+  1. probes this -> H with BatchMode (no password): ok, key missing, or unreachable;
+  2. when the key is missing, asks, then runs bin/ssh-copy (the one password
+     prompt per machine);
+  3. reads H's public key over that login and appends it to this machine's
+     ~/.ssh/authorized_keys, so H -> this works too;
+  4. tests H -> this from H itself, which also puts this machine in H's known_hosts.
+A machine whose account has another name (popowl: durants) takes `user = "durants"`
+in its [machines.popowl] table, or USER@HOST on the command line; the order is
+USER@HOST, then the table, then -u. This machine's own user is the one running
+the script, whatever the others call you.
+Machines are the names in machines.toml (Tailscale/SSH hostnames), this machine
+is the short hostname (SSH_MESH_SELF overrides), and MESH_FILE points at another
+inventory. Rerunning changes nothing that already works.
+"""
+import argparse
+import getpass
+import os
+import socket
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new"]
+# -n must not write known_hosts, so it looks without remembering anything.
+TIMEOUT = 25  # seconds for one probe; the inner login back has its own 5-second connect limit
+LOOK_ONLY = ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
+
+
+def run(cmd, **kw):
+    """subprocess.run for the probes: stdin closed and a time limit, so one
+    machine that never answers (a remote shell waiting on input, a firewall that
+    drops) is reported as a failure instead of stalling the run."""
+    try:
+        return subprocess.run(cmd, stdin=subprocess.DEVNULL, timeout=TIMEOUT, **kw)
+    except subprocess.TimeoutExpired as late:
+        said = late.stderr.decode(errors="replace") if isinstance(late.stderr, bytes) else (late.stderr or "")
+        return subprocess.CompletedProcess(cmd, 124, stdout="", stderr="timed out\n" + said)
+
+
+def inventory(path):
+    """The [machines.*] tables of the inventory, name -> table, in file order."""
+    return tomllib.loads(Path(path).read_text()).get("machines", {})
+
+
+def split_target(arg, tables, default_user):
+    """(host, user) for HOST or USER@HOST: the explicit user, else the machine's
+    `user` in its table, else default_user."""
+    if "@" in arg:
+        user, host = arg.split("@", 1)
+        return host, user
+    return arg, tables.get(arg, {}).get("user", default_user)
+
+
+def this_machine():
+    return os.environ.get("SSH_MESH_SELF") or socket.gethostname().split(".")[0].lower()
+
+
+def probe(target, look_only=False, ssh=run):
+    """'ok' when a passwordless login works, 'denied' when the machine answered
+    but refused (the key is missing), else 'unreachable'."""
+    done = ssh(["ssh", *SSH_OPTS, *(LOOK_ONLY if look_only else []), target, "true"], capture_output=True, text=True)
+    if done.returncode == 0:
+        return "ok"
+    return "denied" if "Permission denied" in done.stderr else "unreachable"
+
+
+def pick_key(pub_lines, user, host):
+    """The Ed25519 public key line commented user@host; else one commented
+    anything@host (an account renamed since the key was made); else the first
+    commented user@anything. None when there is none."""
+    ed = [ln for ln in pub_lines.splitlines() if ln.startswith("ssh-ed25519 ") and "@" in ln.split()[-1]]
+    comment = lambda ln: ln.split()[-1]
+    for wanted in (lambda c: c == f"{user}@{host}", lambda c: c.endswith("@" + host), lambda c: c.startswith(user + "@")):
+        found = [ln for ln in ed if wanted(comment(ln))]
+        if found:
+            return found[0]
+    return None
+
+
+def remote_key(target, host, user, look_only=False, ssh=run):
+    done = ssh(["ssh", *SSH_OPTS, *(LOOK_ONLY if look_only else []), target, "cat ~/.ssh/*.pub 2>/dev/null"], capture_output=True, text=True)
+    return pick_key(done.stdout, user, host)
+
+
+def authorize_here(key_line, path):
+    """Append key_line to path (mode 600, parent 700) unless it is already there.
+    Returns True when it was added."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    have = path.read_text().splitlines() if path.exists() else []
+    if key_line.strip() in (ln.strip() for ln in have):
+        return False
+    with path.open("a") as out:
+        if have and not path.read_text().endswith("\n"):
+            out.write("\n")
+        out.write(key_line.strip() + "\n")
+    path.chmod(0o600)
+    return True
+
+
+def confirm(question, yes):
+    if yes:
+        return True
+    return input(f"{question} [y/N] ").strip().lower().startswith("y")
+
+
+def reverse_ok(target, me, my_user, look_only=False, ssh=run):
+    """H -> this machine, tested from H (so H's known_hosts learns this machine).
+    my_user is this machine's account, not H's. Returns (worked, what ssh said)."""
+    mode = "no -o UserKnownHostsFile=/dev/null" if look_only else "accept-new"
+    inner = f"ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking={mode} {my_user}@{me} true"
+    done = ssh(["ssh", *SSH_OPTS, *(LOOK_ONLY if look_only else []), target, inner], capture_output=True, text=True)
+    return done.returncode == 0, done.stderr
+
+
+def why_not(said, me, host, note):
+    """One line for a failed login from host back to this machine."""
+    for word in said.split():
+        if "login.tailscale.com" in word:
+            return f"FAILED ({note}; Tailscale SSH on {me} wants a browser check once: {word})"
+    return f"FAILED ({note}; is sshd on here, and does {host} resolve '{me}'? ssh said: {said.strip()[-80:] or 'nothing'})"
+
+
+def mesh(host, user, args, me):
+    """Bring one machine into the mesh; return (this->host, host->this) as short words."""
+    target = f"{user}@{host}"
+    my_user = getpass.getuser()
+    forward = probe(target, args.dry_run)
+    if forward == "unreachable":
+        return "unreachable", "-"
+    if forward == "denied":
+        if args.dry_run:
+            return "missing", "-"
+        if not args.yes:
+            # The account may be named differently there; Enter keeps the guess.
+            said = input(f"{host}: no key login yet as {user}. Copy this machine's key there (asks its password)?\n"
+                         "  Enter = yes as that user, a name = yes as that user instead, n = skip: ").strip()
+            if said.lower() in ("n", "no"):
+                return "missing", "-"
+            if said and said.lower() not in ("y", "yes"):
+                user = said
+                target = f"{user}@{host}"
+        subprocess.run([str(ROOT / "bin" / "ssh-copy"), "-y", "-u", user, host], check=False)
+        forward = probe(target)
+        if forward != "ok":
+            return "FAILED", "-"
+    key = remote_key(target, host, user, args.dry_run)
+    back, said = reverse_ok(target, me, my_user, args.dry_run)
+    if not back:
+        auth = Path.home() / ".ssh" / "authorized_keys"
+        if key is None:
+            return "ok", "no key on " + host
+        already = auth.exists() and key.strip() in (ln.strip() for ln in auth.read_text().splitlines())
+        if already:
+            # Key is authorized here; failure is on the far side (sshd, firewall, name).
+            return "ok", why_not(said, me, host, "key is here")
+        if not args.dry_run and confirm(f"{host}: add its key to {auth} so it can log in here?", args.yes):
+            authorize_here(key, auth)
+            back, said = reverse_ok(target, me, my_user)
+        else:
+            return "ok", "missing"
+    return "ok", "ok" if back else why_not(said, me, host, "key added")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="ssh-mesh", description=__doc__.split("\n\n")[0])
+    ap.add_argument("hosts", nargs="*")
+    ap.add_argument("-u", "--user", default="durant")
+    ap.add_argument("-y", "--yes", action="store_true")
+    ap.add_argument("-n", "--dry-run", action="store_true")
+    args = ap.parse_args(argv)
+    me = this_machine()
+    tables = inventory(os.environ.get("MESH_FILE") or ROOT / "machines.toml")
+    wanted = args.hosts or [m for m in tables if m != me]
+    if not wanted:
+        print("ssh-mesh: no other machines in machines.toml")
+        return 0
+    rows = []
+    for arg in [a for w in wanted for a in w.replace(",", " ").split()]:
+        host, user = split_target(arg, tables, args.user)
+        rows.append((host, *mesh(host, user, args, me)))
+    print(f"\n{'machine':<12} {me + ' ->':<14} {'-> ' + me}")
+    for h, fwd, back in rows:
+        print(f"{h:<12} {fwd:<14} {back}")
+    return 0 if all(f == "ok" and b == "ok" for _, f, b in rows) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

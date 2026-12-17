@@ -373,6 +373,8 @@ help-text:
 	@echo "  make check-bitbucket-ssh - Test the Bitbucket SSH migration without network access"
 	@echo "  make setup-github-ssh - Ensure the Host github.com and github.com-ds blocks in ~/.ssh/config"
 	@echo "  make check-github-ssh - Test the GitHub SSH Host blocks without network access"
+	@echo "  make setup-ssh-mesh [HOSTS=\"a b\"] [SSH_USER=durant] - Passwordless ssh both ways with every machine in machines.toml (run once on a new machine, after cloud dirs; asks first; YES=1, DRY=1)"
+	@echo "  make check-ssh-mesh-tests - Run the ssh-mesh tests with a fake ssh (no network)"
 	@echo "  make ssh-copy HOST=hostname [SSH_USER=durant] [KEY=path.pub] - Append a public key to the remote ~/.ssh/authorized_keys; default key is the ~/.ssh/*.pub commented with your $$USER; asks by number to change user or key (YES=1 skips, DRY=1 prints the command)"
 	@echo "  make check-ssh-github - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@github.com' with triage hints"
 	@echo "                       (needs the network, may prompt; SSH_TEST_HOST=git@other.host to test elsewhere)"
@@ -3844,6 +3846,14 @@ ssh-copy:
 	@sh "$(CURDIR)/bin/ssh-copy" $(if $(DRY),-n) $(if $(YES),-y) $(if $(SSH_USER),-u "$(SSH_USER)") $(if $(KEY),-k "$(KEY)") "$(HOST)"
 check-ssh-copy-tests:
 	@sh "$(CURDIR)/tests/ssh-copy-smoke.sh"
+
+# Passwordless ssh in both directions with the other machines in machines.toml.
+# A machine whose account has another name sets `user = "..."` in its table.
+.PHONY: setup-ssh-mesh check-ssh-mesh-tests
+setup-ssh-mesh:
+	@python3 "$(CURDIR)/bin/ssh-mesh" $(if $(DRY),-n) $(if $(YES),-y) $(if $(SSH_USER),-u "$(SSH_USER)") $(HOSTS)
+check-ssh-mesh-tests:
+	@python3 "$(CURDIR)/tests/ssh/mesh.py"
 
 # The end-to-end gate for .tasks.zsh and bin/task-tee.  Deliberately NOT a
 # prerequisite of `check': every other check above only reads files, while this
