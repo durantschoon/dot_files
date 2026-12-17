@@ -1759,7 +1759,7 @@ _tmux_session_herdr_tab() {
 # (and JOB_TASK too, on a session from before the 2026-12-06 rename that
 # carries it, so neither spelling is left naming the old task).
 # Notes and task files are keyed on the task too, and are NOT moved here: they are
-# only reported (the stable-id work in docs/MODULE_EXTRACTION_PLAN.md fixes that).
+# only reported (the stable-id work, `ps-gjb3`, fixes that).
 _tmux_rename_follow() {
   local old=$1 new=$2 spath=$3
   local ot nt tab v

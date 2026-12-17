@@ -17,3 +17,4 @@ git show <that-commit>^:PATH
 - `docs/GUIX_MIGRATION_PLAN.md`
 - `docs/GUIX_APPARMOR.md`
 - `tmp-pop-os-apparmor-steps.sh`
+- `docs/MODULE_EXTRACTION_PLAN.md`, `docs/TMUX_REVIEW_AND_MODULE_PLAN.md` (the two-module `shell-jobs`/`agent-jobs` plan, replaced by one repo, zefr, 2026-12-17; stage reports under `docs/stages/` still cite them, recover with the commands above)
