@@ -384,3 +384,95 @@ None of this touches tmux session creation, `_task_tmux_attach` or ssh-attach.
 5. Licence and public-readiness are deferred (private repo, no redaction now);
    record the day that changes. Build/task runner: plain `Makefile` with
    `mk/` includes for now; `just` can be an optional front end later.
+
+## 11. Paths and names (draft 2026-12-17, owner decisions)
+
+Goal: no path in zefr's code names the owner's layout (`~/dot_files`,
+`~/Repos/ds/...`, `~/Repos/AGENTS`, `~/.local/state/agent-jobs`), and
+"Central Command" is not a concept zefr knows. Everything is a directory or a
+repo found through one resolver.
+
+### 11.1 The four directories
+
+| Setting | Holds | Default | Today |
+|---|---|---|---|
+| `ZEFR_HOME` | the zefr checkout (code) | the directory of the sourced file (`_ZEFR_HOME`, `.tasks.zsh`) | `~/dot_files` |
+| `ZEFR_CONFIG_DIR` | settings you edit | `${XDG_CONFIG_HOME:-~/.config}/zefr` | env vars scattered in `.aliases`/`.shared.zshenv` |
+| `ZEFR_DATA_DIR` | what you would back up or sync: agent definitions, problem stacks, notes | `${XDG_DATA_HOME:-~/.local/share}/zefr` | `~/.local/share/agent-tasks` (fallback `agent-jobs`), `.agent-tasks.zsh:141-147` |
+| `ZEFR_STATE_DIR` | logs and caches you could delete | `${XDG_STATE_HOME:-~/.local/state}/zefr` | `~/.local/state/agent-jobs` (`sessions.log`, `watchdog.log`), `job-hibernate` (`.agent-tasks.zsh:2031`), `agent-tasks/state` (`bin/agent-state-write:126`), `~/.tmux-hibernated-jobs` (`.tasks.zsh:2337`, a file directly in `~`) |
+
+Rule of thumb: data is what you lose if it goes; state is what you rebuild.
+Nothing is created in `~` itself. Directories are made on first write with
+`mkdir -p`, never at load (charter: loading performs no writes).
+
+Resolution order for every setting: the `ZEFR_*` environment variable, then the
+value in `$ZEFR_CONFIG_DIR/config`, then the XDG variable, then the default.
+`config` is plain `KEY=VALUE` lines (sourceable by sh and zsh, parseable by
+python without executing anything); it holds data, not code.
+
+### 11.2 Per-store overrides (how Central Command stops being a concept)
+
+| Store | Setting | Default | Today |
+|---|---|---|---|
+| problem stacks, one file per host | `ZEFR_STACK_DIR` | `$ZEFR_DATA_DIR/problem-stack` | `docs/problem-stack/<host>.md` in the central-command repo (`bin/prob-*`, `bin/agent-resume:38`, `bin/prob-tree:101`) |
+| `mr-hygiene` reports | `ZEFR_REPORT_DIR` | `$ZEFR_STATE_DIR/reports` | `central-command/docs/REPO-HYGIENE.md`, `LOOSE-ENDS.md` (`bin/mr-hygiene:12-13,46`) |
+| `push-recovery` records | `ZEFR_RECORDS_DIR` | `$ZEFR_STATE_DIR/records` | `~/Repos/AGENTS/push-recovery/` (`bin/push-recovery:47`) |
+| autosave scripts | `ZEFR_AUTOSAVE_CMD` (a command, empty by default) | none | `central-command/scripts/autosave*.sh` (`.tasks.zsh:2336-2340`) |
+
+The owner's config then says, for example,
+`ZEFR_STACK_DIR=~/Repos/ds/central-command/docs/problem-stack`, and the
+central-command repo stays exactly as it is. Anyone else gets plain files. If a
+store directory is a git repository, a write is followed by `git add` and
+`git commit` there (what `prob-push` does today); pushing stays `mr`'s job.
+
+### 11.3 Repos by name, not by path
+
+`ZEFR_REPOS_DIR`: where this user keeps repos (the place new clones go and
+where a search starts). Default: the first of `~/Repos`, `~/src`, `~/code`,
+`~/projects` that exists; `zefr setup` asks. No grouping directory is assumed
+(`ds`, `si`, `su`, `others` are the owner's own choice).
+
+`zefr where repo NAME` resolves a repo by, in order: an explicit
+`repo.NAME=PATH` line in `config`; the `mr` registry (the same lookup
+`bin/mr-clone` and `bin/prob-repo-aliases` use); a search under
+`ZEFR_REPOS_DIR` two levels deep for a directory called NAME with a `.git`.
+No hit is a normal answer (exit 1), and callers degrade: `prob-tree` already
+prints "repo not cloned on this machine". About 30 hardcoded `Repos/` sites in
+about 14 files (`.shared.zshenv` 5, `.aliases` 4, `bin/worktree_hygiene.py`,
+`bin/mr-hygiene` and `bin/mr-clone` 3 each, ...) become calls to it. The
+owner's `.mrconfig` (13 `[Repos/...]` sections) and `private/mrconfig` (42)
+stay in dot_files as the owner's data. Caveat: `mr` section names are paths
+relative to `~` in this setup; a repos root outside `~` needs the `mr` side
+checked.
+
+### 11.4 One resolver for every language
+
+Callers are zsh, sh and python. One implementation: `zefr where` (a small
+command in `$ZEFR_HOME/bin`; sh, so it runs on Termux and the Guix ISO):
+
+    zefr where home|config|data|state|stack|reports|records
+    zefr where repo NAME
+    zefr where --all          # every setting and where its value came from
+
+zsh functions cache the answers in `_ZEFR_*` globals at first use; python
+scripts call it once through `subprocess`. `zefr setup` writes `config`
+interactively (repos root, the stack directory, `TASK_HOSTS`). Remote shell
+strings (`.tasks.zsh:1602`, `.agent-tasks.zsh:2100`) resolve on the far
+machine from that machine's own environment, never from the caller's.
+
+### 11.5 Migration
+
+Moving off `agent-jobs`, `agent-tasks`, `job-hibernate` and
+`~/.tmux-hibernated-jobs` is a rename under section 7: read both locations
+until the old one is empty, `zefr migrate` (dry run by default) moves the
+files, each store gets a `docs/language.md` row citing its commit, and stored
+relaunch commands are repaired with `agent-repair --rewrite-path`. Live
+sessions keep their old paths until the next relaunch.
+
+### 11.6 Open
+
+1. Name of the command: `zefr`, or `zefr-where` plus `zefr-setup` to match the
+   `bin/` flat-script style?
+2. Does `ZEFR_AUTOSAVE_CMD` belong in zefr at all, or only in the owner's
+   config as a `homebase` hook?
+3. Which store defaults need a git commit-on-write (only the stacks today).
