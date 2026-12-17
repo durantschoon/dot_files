@@ -3467,11 +3467,11 @@ check-grok-install-tests:
 
 .PHONY: check-agent-resume-tests
 check-agent-resume-tests:
-	@"$(CURDIR)/tests/agent-resume/smoke.sh"
+	$(call zefr_make,check-agent-resume-tests)
 
 .PHONY: check-agent-repo-rename-tests
 check-agent-repo-rename-tests:
-	@"$(CURDIR)/tests/agent-repo-rename/smoke.sh"
+	$(call zefr_make,check-agent-repo-rename-tests)
 
 .PHONY: check-launchd-login-ls-tests
 check-launchd-login-ls-tests:
