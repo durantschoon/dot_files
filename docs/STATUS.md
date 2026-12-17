@@ -48,3 +48,21 @@ plan's **M1 backlog** (its 2026-11-09 amendment), mapped to their work packages.
 | Job-runner stage pipeline (stages 01–16) | `main` — all stages merged and green; close-out retro done. Follow-on work continues as the module extraction (stage 17+) above; non-blocking follow-ups below. |
 | Register-a-machine checklist (`make register-machine`, role-aware `seed-linux`) | `main` (`7c58236`) |
 | Disk floor — refuse `make apply-guix-packages` under 20 GiB on `/` | `main` (`e76c821`) |
+
+## zefr baselines (2026-12-17, `main` at 94327b8, tag `pre-zefr` = 9d9fbef)
+
+Recorded before step 0 so a failure that already existed is not blamed on the
+move. `make check-tasks-tests` stops at `no-job-word`, so the later suites were
+run one by one.
+
+| Suite | Result |
+|---|---|
+| `make check` | all checks passed (shellcheck: 25 warnings, 0 errors) |
+| `tests/tasks/compat-smoke.zsh` | 146/146 |
+| `tests/tasks/smoke.zsh` | 466/466 |
+| `tests/tasks/claude-smoke.zsh` | 364/364, 17 skipped |
+| `tests/tasks/hibernate-smoke.zsh` | 43/45 (2 failing already) |
+| `tests/tasks/watchdog-smoke.zsh` | 47/94, 1 skipped (47 failing already) |
+| `tests/tasks/no-job-word.zsh` | 1 hit: `.shared.zshenv:195` (stops `make check-tasks-tests`) |
+
+Manifest of what moves where: `docs/zefr-manifest.tsv`. Plan: `docs/ZEFR_INVENTORY.md`.

@@ -41,13 +41,13 @@ commit that renamed it, and the last hash that still had the old one.
 without staging `docs/language.md`. It is a reminder, not a gate, and it only
 sees make targets -- renaming an alias or a concept is on you to notice.
 
-## 1. Tmux and Job Runner Commands (`tmux-*`, `job-*`, `docker-*`, `launchd-*`)
-The repository contains a unified job runner abstraction for `tmux`, `launchd`, and `docker` to handle long-running local tasks. All three runners use the same verb convention (`-run`, `-ls`, `-status`, `-logs`).
-*   **Core Implementation:** `.jobs.zsh`
-*   **Logging utility:** `bin/job-tee`
-*   **Testing:** `tests/jobs/smoke.zsh`, `tests/jobs/tee-smoke.zsh`, `tests/jobs/private-tmux`, `tests/jobs/hibernate-smoke.zsh` (`task-hibernate` / `task-revive` against a fake container host), `tests/tasks/watchdog-smoke.zsh` (`agent-unattended` and `bin/agent-watchdog`) (`make check-jobs-tests`), and `tests/jobs/lib.zsh` (shared ok/FAIL/SKIP assertion helpers, sourced by smoke, tee-smoke and podman-live); `tests/jobs/podman-live.zsh` needs a real container engine (`make check-jobs-live-tests`)
+## 1. Tmux and Task Runner Commands (`tmux-*`, `task-*`, `docker-*`, `launchd-*`)
+The repository contains a unified task runner abstraction for `tmux`, `launchd`, and `docker` to handle long-running local tasks. All three runners use the same verb convention (`-run`, `-ls`, `-status`, `-logs`).
+*   **Core Implementation:** `.tasks.zsh`
+*   **Logging utility:** `bin/task-tee`
+*   **Testing:** `tests/tasks/smoke.zsh`, `tests/tasks/tee-smoke.zsh`, `tests/tasks/private-tmux`, `tests/tasks/hibernate-smoke.zsh` (`task-hibernate` / `task-revive` against a fake container host), `tests/tasks/watchdog-smoke.zsh` (`agent-unattended` and `bin/agent-watchdog`) (`make check-jobs-tests`), and `tests/tasks/lib.zsh` (shared ok/FAIL/SKIP assertion helpers, sourced by smoke, tee-smoke and podman-live); `tests/tasks/podman-live.zsh` needs a real container engine (`make check-jobs-live-tests`)
 
-**Agent Instruction:** If the user asks about `tmux-new`, `tmux-run`, `tmux-ls`, `job-recap`, etc., load `.jobs.zsh` and skip everything else.
+**Agent Instruction:** If the user asks about `tmux-new`, `tmux-run`, `tmux-ls`, `task-recap`, etc., load `.tasks.zsh` and skip everything else.
 
 ### Closing a worktree without merging (`worktree-cleanup`)
 
@@ -86,9 +86,9 @@ The user is migrating to a declarative Guix setup with distinct "home" and "syst
 ## 3. Claude & AI Agent Tooling (`agent-*`, `claude-*`, `agy-*`, `codex-*`)
 For the current session naming, identity and discovery reference, see [`docs/AGENT-SESSION-NAMING.md`](docs/AGENT-SESSION-NAMING.md).
 There are dedicated tools for running interactive AI sessions as background jobs.
-*   **Core Implementation:** `.agent-jobs.zsh` (built on `.jobs.zsh`; defines `agent-run ENGINE TASK`, `agent-status`, `agent-relaunch`, `agent-rm`, `agent-help`, plus the `claude-*`, `agy-*` and `codex-*` wrappers that supply ENGINE)
+*   **Core Implementation:** `.agent-tasks.zsh` (built on `.tasks.zsh`; defines `agent-run ENGINE TASK`, `agent-status`, `agent-relaunch`, `agent-rm`, `agent-help`, plus the `claude-*`, `agy-*` and `codex-*` wrappers that supply ENGINE)
 *   **Claude Configs/Docs:** `claude/CLAUDE.md`, `claude/README.md`, `claude/agent-roles.conf` (`claude/` is a git submodule; empty until `git submodule update --init claude`). `~/.claude/CLAUDE.md` comes from `claude/CLAUDE.md`: Guix Home copies it at activation and follows the repo until it is edited locally (`home/common.scm`, because `/memory` writes the file); native hosts get a symlink from `setup-non-guix-links` (`0e7bb54`)
-*   **Testing:** `tests/jobs/claude-smoke.zsh`
+*   **Testing:** `tests/tasks/claude-smoke.zsh`
 *   **Stored relaunch commands:** `agent-run` bakes the whole relaunch command into each agent's definition, so a fix to how an engine is resumed does not reach agents registered before it. `agent-repair` (dry run; `--apply` to write) rewrites the known-bad fragments in place and leaves the rest of the definition as it was; add a new one to `_agent_repair_cmd`. Two so far: agy's resume flag, and the exit notes (`_agent_repair_exit_notes`: a session command from before the wrapper, or with the wrapper that marks only a clean exit, gets today's; one in a form it does not know is named and left alone). It does not add the login gate to a definition older than it. A rewrite reaches a running session at its next relaunch. When a relaunched agent exits at once, `agent-relaunch` prints its exit status and the pane's last lines from the `LABEL.failed` note the session wrapper writes.
 *   **Why a session is gone:** `~/.local/state/agent-jobs/sessions.log` has one line per tmux session created and closed (`STAMP created|closed NAME`), written by tmux hooks that `_agent_tmux_tend` installs. Read it with the exit notes in the registry: closed with `LABEL.ended` is a quit, with `LABEL.failed` a failure, with neither a kill (or a definition older than the notes). No `closed` line for a session that is not running means the tmux server itself went down.
 *   **The tmux server's environment:** a tmux server keeps the environment of the command that started it and hands it to every pane. `_agent_tmux_new` and `agent-relaunch` keep `AGENT_JOB_CONFIRM` out of it, and `_agent_tmux_tend` removes it and the per-session `JOB_*` variables from a server that already has them. Do not export `AGENT_JOB_CONFIRM=no` around anything that may start tmux; `tmux show-environment -g` shows what a server carries.
@@ -103,7 +103,7 @@ There are dedicated tools for running interactive AI sessions as background jobs
 *   **Worktree-cleanup grants:** `bin/agent-permissions` merges `git branch -D` and `git worktree remove` into Claude Code `permissions.allow`, Codex `~/.codex/rules/dot_files.rules`, and the Cursor CLI `~/.cursor/cli-config.json`, and **denies** raw `git worktree prune` (removing the old grant).
 *   **Never raw `git worktree prune` on a shared checkout:** orb-guix's `/root/dot_files` is minius's `/Users/durant/dot_files` over virtiofs, and geeeks/framepop share a data partition, so each side's worktree paths are missing on the other and a prune deletes the other side's live records. Which directories are shared, and with whom, is the `[shared]` table in `machines.toml`, read by `bin/shared-dirs` (`--with`, `--contains PATH`); `agent-prune` uses it to offer the safe prune for stale records in shared repos. Use `bin/git-worktree-prune-safe [-C DIR] [-n]` (prunes only records under this side's checkout or its parent directory; tests: `tests/hygiene/prune-safe-smoke.sh`, run by `make check-worktrees`), or `git worktree remove <path>` for one worktree. `bin/worktree_hygiene.py` reports such records as "Not on this machine" and offers no command for them. `setup-non-guix-links` and the Guix dotfiles-layer activation run it. `make check-agent-permissions` (part of `make check`) only reads. agy has no per-command allowlist.
 
-**Agent Instruction:** When modifying AI workflows or CLI commands related to `agent-`, `claude-`, `agy-` or `codex-`, focus heavily on `.agent-jobs.zsh`.
+**Agent Instruction:** When modifying AI workflows or CLI commands related to `agent-`, `claude-`, `agy-` or `codex-`, focus heavily on `.agent-tasks.zsh`.
 
 ## 4. Shell & Environment Baseline
 * **Bitbucket SSH migration:** `.gitconfig` (SSH URL rewrites), `bin/setup-bitbucket-ssh` (host trust and legacy Host blocks), `docs/BITBUCKET_SSH.md`; native `setup-non-guix-links` and the Guix `%dotfiles-layer` activation deploy it. Container key setup: `build-aux/setup-guix-github-key.sh`. Check with `make check-bitbucket-ssh`.

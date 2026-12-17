@@ -1,0 +1,63 @@
+old_path	new_path	step	stub_needed	note
+bin/termux-setup	termux/termux-setup	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
+bin/termux-tailscale	termux/termux-tailscale	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
+bin/patch-font-glyphs.py	termux/patch-font-glyphs.py	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
+termux/termux.properties	termux/termux.properties	1	no	
+system/fonts/CascadiaMonoNF-Regular-patched.ttf	termux/CascadiaMonoNF-Regular-patched.ttf	1	no	font rebuilt by patch-font-glyphs.py
+bin/mr-agents	mr/mr-agents	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-clone	mr/mr-clone	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-deregister	mr/mr-deregister	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-hygiene	mr/mr-hygiene	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-register-worktree	mr/mr-register-worktree	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-worktree-add	mr/mr-worktree-add	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/pushahead-private	mr/pushahead-private	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/push-recovery	mr/push-recovery	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/homebase	bin/homebase	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/shared-dirs	bin/shared-dirs	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/git-worktree-prune-safe	bin/git-worktree-prune-safe	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/worktree_hygiene.py	bin/worktree_hygiene.py	2	forward	baked into .mrconfig/plists: check before removing old path
+.mrconfig	mr/mrconfig.example (template)	2	no	real .mrconfig stays in dot_files
+bin/task-tee	tasks/bin/task-tee	3	forward	path baked in launchd plists
+bin/session-ids	tasks/bin/session-ids	3	no	
+bin/session-id-prefixes	tasks/bin/session-id-prefixes	3	no	
+bin/job-ids	tasks/bin/job-ids	3	forward	stub; read by prob-tree and prob-format-migrate
+bin/job-id-prefixes	tasks/bin/job-id-prefixes	3	forward	stub; read by prob-tree and prob-format-migrate
+bin/launchd-login-ls	tasks/bin/launchd-login-ls	3	no	
+bin/tmux-up	tasks/bin/tmux-up	3	no	
+bin/tmux-hygiene	tasks/bin/tmux-hygiene	3	no	
+bin/tmux-detach-log	tasks/bin/tmux-detach-log	3	no	
+bin/agent-login-check	agent/bin/agent-login-check	3	forward	agent-login-check path baked in every plist and relaunch definition
+bin/agent-notify	agent/bin/agent-notify	3	no	
+bin/agent-permissions	agent/bin/agent-permissions	3	no	
+bin/agent-repo-rename	agent/bin/agent-repo-rename	3	no	
+bin/agent-resume	agent/bin/agent-resume	3	no	
+bin/agent-state-probe	agent/bin/agent-state-probe	3	no	
+bin/agent-state-write	agent/bin/agent-state-write	3	no	
+bin/agent-watchdog	agent/bin/agent-watchdog	3	no	
+bin/codex-defaults	agent/bin/codex-defaults	3	no	
+bin/claude-launch	agent/bin/claude-launch	3	no	
+bin/check-claude-launcher	agent/bin/check-claude-launcher	3	no	
+bin/prep-overnight	agent/bin/prep-overnight	3	no	
+bin/prob-tree	agent/bin/prob-tree	3	no	
+bin/prob-mark	agent/bin/prob-mark	3	no	
+bin/prob-notice-drain	agent/bin/prob-notice-drain	3	no	
+bin/prob-repo	agent/bin/prob-repo	3	no	
+bin/prob-repo-aliases	agent/bin/prob-repo-aliases	3	no	
+bin/prob-format-migrate	agent/bin/prob-format-migrate	3	no	
+bin/priority_roll.py	agent/bin/priority_roll.py	3	no	
+.tasks.zsh	tasks/tasks.zsh	3	forward (.jobs.zsh stays too)	sourced by .aliases:1570; remote strings
+.agent-tasks.zsh	agent/agent-tasks.zsh	3	forward (.agent-jobs.zsh stays too)	sourced by .aliases:1572, agent-login-check:19, orb-guix revive
+.agents/hooks/claude-hooks.json	agent/hooks/claude-hooks.json	3	no	10 uses of $HOME/dot_files/bin/agent-state-write
+herdr/config.toml	herdr/config.toml	4	no	
+bin/install-herdr.sh	herdr/install-herdr.sh	4	no	
+skills/herdr-notify	herdr/skills/herdr-notify	4	no	
+docs/HERDR_CONTRACT.md	herdr/HERDR_CONTRACT.md	4	no	
+.zshrc	zsh/zshrc	5	forward	read by home/common.scm local-file or linked by setup-non-guix-links
+.zprofile	zsh/zprofile	5	forward	read by home/common.scm local-file or linked by setup-non-guix-links
+.shared.zshrc	zsh/shared.zshrc	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.shared.zshenv	zsh/shared.zshenv	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.mac.zshenv	zsh/mac.zshenv	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.linux.zshenv	zsh/linux.zshenv	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.zshrc.starship	zsh/zshrc.starship	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.tmux.conf	zsh/tmux.conf	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.aliases	zsh/aliases (split first)	5	no	mr block lifted in step 0c; Guix block stays
