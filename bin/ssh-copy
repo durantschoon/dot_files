@@ -1,0 +1,36 @@
+#!/bin/sh
+# Append a local public key to a remote machine's ~/.ssh/authorized_keys, so
+# ssh logs in without a password. Usage: ssh-copy [-n] HOST [KEY.pub]
+#   HOST      what ssh accepts: user@host, a Host alias, a Tailscale name
+#   KEY.pub   defaults to ~/.ssh/id_ed25519.pub (the same-named key the remote has)
+#   -n        print the ssh command instead of running it
+# Uses the plain cat-over-ssh form, not ssh-copy-id: it needs nothing on the
+# remote but a shell, and creates ~/.ssh with the right modes (umask 077).
+set -eu
+
+dry=0
+if [ "${1:-}" = "-n" ]; then dry=1; shift; fi
+host=${1:-}
+key=${2:-$HOME/.ssh/id_ed25519.pub}
+
+[ -n "$host" ] || { echo "usage: ssh-copy [-n] HOST [KEY.pub]  (make ssh-copy HOST=user@host)" >&2; exit 2; }
+[ -r "$key" ] || { echo "ssh-copy: cannot read public key $key" >&2; exit 1; }
+case $key in
+    *.pub) ;;
+    *) echo "ssh-copy: $key does not end in .pub; refusing to send what may be a private key" >&2; exit 1 ;;
+esac
+
+remote='umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
+if [ "$dry" = 1 ]; then
+    echo "cat $key | ssh $host '$remote'"
+    exit 0
+fi
+
+# Skip the append when the key line is already there, so a rerun adds nothing.
+if ssh "$host" 'cat ~/.ssh/authorized_keys 2>/dev/null' 2>/dev/null | grep -qxF -f "$key"; then
+    echo "ssh-copy: $key is already in $host:~/.ssh/authorized_keys"
+    exit 0
+fi
+
+cat "$key" | ssh "$host" "$remote"
+echo "ssh-copy: added $key to $host; test with: ssh $host"
