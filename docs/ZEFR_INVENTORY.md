@@ -370,6 +370,44 @@ is not worth a cross-repo dependency.
 
 None of this touches tmux session creation, `_task_tmux_attach` or ssh-attach.
 
+## 10a. Layout and the mr/task/agent closure (Fable 2026-12-17, owner approved)
+
+The scripts call each other by "beside me" lookups (`dirname $0`,
+`Path(__file__).parent`, `:A:h`, `$_ZEFR_HOME/bin`): `homebase` calls
+`mr-hygiene`, `mr-agents` and `agent-watchdog`; `mr-hygiene` calls
+`tmux-hygiene`, `prob-mark` and imports `worktree_hygiene.py` as a Python
+module (so it cannot be a forwarding stub); `agent-watchdog` sources the
+runner. So the layout is **flat `zefr/bin/`**, with `.tasks.zsh`,
+`.agent-tasks.zsh`, `herdr.zsh`, `mr.zsh` (and the two old-name stubs) at the
+root, and `termux/` as its own directory; and the `mr`, task and agent scripts
+**move as one closure**, not three steps. `docs/zefr-manifest.tsv` now names
+the flat paths.
+
+Status 2026-12-17: the closure is extracted into zefr with history (210
+commits, 42 scripts, 115 files; `~/Repos/ds/zefr`). In zefr the suites match
+dot_files: agent-state 123/41/148, compat 146/146, claude-smoke 364/364,
+hibernate 43/45, watchdog 47/94, prob, agent-resume, agent-repo-rename,
+launchd-login-ls, hygiene, push-recovery, homebase drain/watchdog, mr
+deregister/worktree-add/register-worktree. Tests that read the owner's own
+files stay in dot_files: `tests/mr/pushahead.py` and
+`tests/homebase/push-private.sh` (they read `.mrconfig`). Not done: the
+dot_files side (forwarding stubs, the callers in section 4 of the review,
+`home/common.scm`, the `private/mrconfig` lines that name
+`bin/mr-worktree-add`), and the order within it (leaves, then
+`mr-register-worktree`, then `mr-hygiene` and friends, then the runner, then
+`homebase`).
+
+**`mr` is an optional layer, as Herdr is (owner, 2026-12-17).** zefr must load,
+run tasks and relaunch agents with no `mr` installed; the `mr` tests SKIP where
+it is missing; a test like `tests/tasks/no-herdr-smoke.sh` (a `no-mr` twin)
+proves it. Known places that still assume it: `agent-relaunch` fails with
+"mr-agents pause guard is missing" (`.agent-tasks.zsh:127-129`, `:2922-2923`),
+and `bin/agent-login-check` goes through `agent-relaunch --check`; `homebase`
+runs `mr-hygiene`. Each becomes "no mr: not paused, nothing to sync".
+
+The README of zefr now opens with what zefr requires and what it does not
+(`~/Repos/ds/zefr/README.md`, "What zefr needs, and what it does not").
+
 ## 10. Decisions
 
 1. One repo with `tasks/` and `agent/`: **decided** (section 1).
