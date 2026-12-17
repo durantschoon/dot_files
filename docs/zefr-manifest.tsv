@@ -68,3 +68,4 @@ bin/zefr	bin/zefr (stays in dot_files)	1	no	the dispatcher and resolver (section
 bin/check-zefr	bin/check-zefr (stays in dot_files)	1	no	zefr.lock vs the checkout; warning only
 zefr.lock	zefr.lock (stays in dot_files)	1	no	commit zefr was tested with
 bin/zefr-owner-config	bin/zefr-owner-config (stays in dot_files)	2	no	the owner's zefr settings (central repo, records); run by the zefr fixups in private/mrconfig
+zefr-hooks/	zefr-hooks/ (stays in dot_files)	2	no	the owner's hooks for zefr: autosave, loose-end, tick.d, on.d/off.d/status.d (central-command specifics)

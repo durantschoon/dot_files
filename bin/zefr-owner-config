@@ -29,15 +29,22 @@ set_kv() {
 if [ -n "$central" ]; then
     set_kv ZEFR_STACK_DIR  "\$HOME/${central#"$HOME"/}/docs/problem-stack"
     set_kv ZEFR_REPORT_DIR "\$HOME/${central#"$HOME"/}/docs"
-    set_kv ZEFR_QUEUE_DIR  "\$HOME/${central#"$HOME"/}/logs/loose-ends-queue"
     set_kv ZEFR_NOTICE_DIR "\$HOME/${central#"$HOME"/}/logs/prob-notices"
-    for s in autosave-worktrees.sh autosave.sh; do
-        if [ -e "$central/scripts/$s" ]; then
-            set_kv ZEFR_AUTOSAVE_CMD "\$HOME/${central#"$HOME"/}/scripts/$s"; break
-        fi
-    done
 else
     echo "zefr-owner-config: no central repo under ~/Repos/ds (central-command or media-announce); stacks, reports and the queue keep their defaults" >&2
 fi
 set_kv ZEFR_RECORDS_DIR "\$HOME/Repos/AGENTS/push-recovery"
+# The owner's hooks (autosave, the loose-ends queue, the tick's drain) live in this
+# repo's zefr-hooks/; the hooks directory zefr reads is a link to it. A real
+# directory already there is never replaced.
+if [ "$show" = 1 ]; then
+    echo "hooks: ${ZEFR_HOOKS_DIR:-\$ZEFR_CONFIG_DIR/hooks} -> $here/../zefr-hooks"
+else
+    hooks=$("$zefr" where hooks)
+    if [ -L "$hooks" ] || [ ! -e "$hooks" ]; then
+        mkdir -p "$(dirname "$hooks")" && ln -sfn "$(cd "$here/.." && pwd -P)/zefr-hooks" "$hooks"
+    else
+        echo "zefr-owner-config: $hooks is a real directory; left alone" >&2
+    fi
+fi
 [ "$show" = 1 ] || echo "zefr-owner-config: settings written (zefr where --all shows them)"

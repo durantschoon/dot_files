@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# autosave -- the owner's zefr `autosave' hook: snapshot uncommitted work with the
+# central repo's autosave script. Run by homebase's tick and by tmux-hibernate.
+# Silent exit 0 when this machine has no central repo or the script is not enabled.
+here=$(cd "$(dirname "$0")" && pwd -P)
+. "$here/central.sh"
+central=$(central_repo) || exit 0
+script=$central/scripts/autosave-worktrees.sh
+# Renamed from autosave.sh 2026-11-24; a checkout not yet pulled has the old name.
+[ -e "$script" ] || script=$central/scripts/autosave.sh
+[ -f "$script" ] || { echo "autosave: $script missing; skipped"; exit 0; }
+git -C "$central" config --get autosave.allowedRemote >/dev/null \
+    || { echo "autosave: not enabled in $central; skipped"; exit 0; }
+# The container's hostname is its id, so the snapshot branch is named after the homebase.
+export AUTOSAVE_HOST=${HOMEBASE_NAME:-${AUTOSAVE_HOST:-$(hostname -s)}}
+bash "$script" || { echo "autosave FAILED (see $central/logs/autosave.log)" >&2; exit 1; }

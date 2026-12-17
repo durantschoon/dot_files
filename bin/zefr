@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # zefr -- find the zefr checkout and run what is in it.
 #
-#   zefr where home|config|data|state|stack|reports|records|queue|notices|autosave|repos
+#   zefr where home|config|data|state|stack|reports|records|notices|hooks|repos
 #   zefr where repo NAME          where the repo NAME is checked out
 #   zefr where --all              every setting and where its value came from
 #   zefr link PATH                make PATH the zefr checkout on this machine
@@ -69,9 +69,8 @@ get() {
         stack)   setting ZEFR_DATA_DIR "$data_default"; setting ZEFR_STACK_DIR "$RESULT/problem-stack" ;;
         reports) setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_REPORT_DIR "$RESULT/reports" ;;
         records) setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_RECORDS_DIR "$RESULT/records" ;;
-        queue)   setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_QUEUE_DIR "$RESULT/queue" ;;
         notices) setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_NOTICE_DIR "$RESULT/prob-notices" ;;
-        autosave) setting ZEFR_AUTOSAVE_CMD "" ;;
+        hooks)   setting ZEFR_HOOKS_DIR "$CONFIG_DIR/hooks" ;;
         repos)   repos_dir ;;
         *) return 2 ;;
     esac
@@ -119,7 +118,7 @@ case $cmd in
         shift
         case ${1:-} in
             --all)
-                for k in home config data state stack reports records queue notices autosave repos; do
+                for k in home config data state stack reports records notices hooks repos; do
                     get $k; _src=$SRC; v=$RESULT
                     if [ "$k" = home ]; then
                         if h=$(find_home); then v=$h; [ "$h" = "$RESULT" ] || _src='search'; else v=""; _src='none'; fi
@@ -127,7 +126,7 @@ case $cmd in
                     case $k in
                         home) _nm=ZEFR_HOME ;; config) _nm=ZEFR_CONFIG_DIR ;; data) _nm=ZEFR_DATA_DIR ;;
                         state) _nm=ZEFR_STATE_DIR ;; stack) _nm=ZEFR_STACK_DIR ;; reports) _nm=ZEFR_REPORT_DIR ;;
-                        records) _nm=ZEFR_RECORDS_DIR ;; queue) _nm=ZEFR_QUEUE_DIR ;; notices) _nm=ZEFR_NOTICE_DIR ;; autosave) _nm=ZEFR_AUTOSAVE_CMD ;; repos) _nm=ZEFR_REPOS_DIR ;;
+                        records) _nm=ZEFR_RECORDS_DIR ;; notices) _nm=ZEFR_NOTICE_DIR ;; hooks) _nm=ZEFR_HOOKS_DIR ;; repos) _nm=ZEFR_REPOS_DIR ;;
                     esac
                     [ -n "$v" ] || _src='none'
                     printf '%-17s %s  (%s)\n' "$_nm" "${v:-(none)}" "$_src"
@@ -136,10 +135,10 @@ case $cmd in
                 [ -n "${2:-}" ] || { echo "usage: zefr where repo NAME" >&2; exit 64; }
                 find_repo "$2" || exit 1 ;;
             home) find_home || exit 1 ;;
-            config|data|state|stack|reports|records|queue|notices|autosave|repos)
+            config|data|state|stack|reports|records|notices|hooks|repos)
                 get "$1" || exit 1
                 printf '%s\n' "$RESULT" ;;
-            *) echo "usage: zefr where home|config|data|state|stack|reports|records|queue|notices|autosave|repos|repo NAME|--all" >&2; exit 64 ;;
+            *) echo "usage: zefr where home|config|data|state|stack|reports|records|notices|hooks|repos|repo NAME|--all" >&2; exit 64 ;;
         esac ;;
     link)
         _p=${2:-}

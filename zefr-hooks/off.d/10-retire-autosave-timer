@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# 10-retire-autosave-timer -- `homebase off': the autosave script's own LaunchAgent
+# would be a stray timer now; remove it if it is still there. macOS only.
+here=$(cd "$(dirname "$0")/.." && pwd -P)
+. "$here/central.sh"
+[ "$(uname -s)" = Darwin ] || exit 0
+central=$(central_repo) || exit 0
+label=com.durantschoon.autosave.$(basename "$central")
+plist=$HOME/Library/LaunchAgents/$label.plist
+[ -f "$plist" ] || exit 0
+launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+rm -f "$plist"
+echo "homebase: retired $label (removed with the homebase)"
