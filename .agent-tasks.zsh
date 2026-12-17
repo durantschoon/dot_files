@@ -3611,7 +3611,9 @@ _agent_start_args() {
 # Engine Wrappers
 # ---------------------------------------------------------------------------
 
-# agy wrappers
+# <engine>-run needs a word of its own only where the engine reads an
+# `<engine>-auto' alias for its start arguments (agy, codex); claude and grok
+# are the plain verb.
 agy-run() {
   local -x AGY_START_ARGS=""
   if (( ${+aliases[agy-auto]} )); then
@@ -3623,16 +3625,6 @@ agy-run() {
   fi
   agent-run agy "$@"
 }
-agy-status()   { agent-status agy "$@" }
-agy-relaunch() { agent-relaunch agy "$@" }
-agy-unattended() { agent-unattended agy "$@" }
-agy-herdr()    { agent-herdr agy "$@" }
-agy-rm()       { agent-rm agy "$@" }
-agy-adopt()         { agent-adopt agy "$@" }
-agy-conversations() { agent-conversations agy "$@" }
-agy-help()     { agent-help agy "$@" }
-
-# codex wrappers
 codex-run() {
   local -x CODEX_START_ARGS=""
   if (( ${+aliases[codex-auto]} )); then
@@ -3644,25 +3636,20 @@ codex-run() {
   fi
   agent-run codex "$@"
 }
-codex-status()   { agent-status codex "$@" }
-codex-relaunch() { agent-relaunch codex "$@" }
-codex-unattended() { agent-unattended codex "$@" }
-codex-herdr()    { agent-herdr codex "$@" }
-codex-rm()       { agent-rm codex "$@" }
-codex-adopt()         { agent-adopt codex "$@" }
-codex-conversations() { agent-conversations codex "$@" }
-codex-help()     { agent-help codex "$@" }
+claude-run() { agent-run claude "$@" }
+grok-run()   { agent-run grok "$@" }
 
-# claude wrappers (backwards compatibility)
-claude-run()      { agent-run claude "$@" }
-claude-status()   { agent-status claude "$@" }
-claude-relaunch() { agent-relaunch claude "$@" }
-claude-unattended() { agent-unattended claude "$@" }
-claude-herdr()    { agent-herdr claude "$@" }
-claude-rm()       { agent-rm claude "$@" }
-claude-adopt()         { agent-adopt claude "$@" }
-claude-conversations() { agent-conversations claude "$@" }
-claude-help()     { agent-help claude "$@" }
+# The rest of each engine's verbs are one line apiece, so they are generated:
+# <engine>-{status,relaunch,unattended,herdr,rm,adopt,conversations,help} call
+# agent-<verb> <engine>. (grok had none before 2026-12-17.)
+{
+  local _e _v
+  for _e in claude agy codex grok; do
+    for _v in status relaunch unattended herdr rm adopt conversations help; do
+      eval "${_e}-${_v}() { agent-${_v} ${_e} \"\$@\" }"
+    done
+  done
+}
 
 agent-help() {
   local engine=${1:-agent}
