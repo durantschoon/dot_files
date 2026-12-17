@@ -14,8 +14,8 @@ hardcoded paths become environment variables with Unix/XDG conventions
 
 Scope of the bundle: zsh core; `mr-*`; agent commands (`agent-*`, `claude-*`,
 `agy-*`, `codex-*`, the tmux task runner, watchdog, problem stacks); Termux
-conventions; Herdr as an optional layer. Agent config (`claude/`) is **not**
-decided (section 8).
+conventions; Herdr as an optional layer. Agent config (`claude/`) stays a separate
+submodule (decided, section 10).
 
 Method: `git ls-files` on `main` at 9d9fbef, minus `docs/stages`,
 `docs/archive`, `claude/`, `private`, `remindme/private`, `espanso`, `system`,
@@ -346,7 +346,9 @@ None of this touches tmux session creation, `_task_tmux_attach` or ssh-attach.
 
 1. One repo with `tasks/` and `agent/`: **decided** (section 1).
 2. `claude/` stays a separate submodule (own publish target; per-agent config,
-   not runtime). Fable recommends; owner to confirm.
+   not runtime). **Decided 2026-12-17 (owner).** zefr may reference it only
+   through documented paths (`~/.claude/skills`, `setup-claude-skill-links`),
+   never by copying it in.
 3. Generic tools join only when their callers move: `install-herdr.sh`,
    `setup-claude-skill-links`, `skill-provenance`, `remindme`; defer the rest.
 4. Split `.aliases` before step 1 (its lines 1570-1572 are the sourcing point
