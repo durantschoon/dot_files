@@ -3884,6 +3884,7 @@ check-tasks-tests:
 	@./tests/tasks/claude-smoke.zsh
 	@./tests/tasks/hibernate-smoke.zsh
 	@./tests/tasks/watchdog-smoke.zsh
+	@./tests/tasks/no-herdr-smoke.sh
 check-jobs-tests: check-tasks-tests
 
 # bin/agent-state-probe against fake agents on a private tmux server (through

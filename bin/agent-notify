@@ -1,0 +1,19 @@
+#!/bin/sh
+# agent-notify TITLE BODY [SOUND]: tell the user something, whatever is
+# installed. Herdr toast when its server is running; tmux status-line message
+# when a tmux client is around (also what an ssh login sees); always a line in
+# the notify log. Herdr is optional: with none on PATH this still exits 0.
+# SOUND is none|done|request (Herdr only; default request).
+title=${1:?usage: agent-notify TITLE BODY [SOUND]}
+body=${2-}
+sound=${3:-request}
+log=${AGENT_NOTIFY_LOG:-$HOME/.local/state/agent-jobs/notify.log}
+mkdir -p "$(dirname "$log")" 2>/dev/null
+printf '%s %s | %s\n' "$(date '+%Y-%m-%dT%H:%M:%S')" "$title" "$body" >> "$log" 2>/dev/null
+if command -v herdr >/dev/null 2>&1 && herdr status 2>/dev/null | grep -q 'status: running'; then
+    herdr notification show "$title" --body "$body" --sound "$sound" >/dev/null 2>&1 || true
+fi
+if command -v tmux >/dev/null 2>&1; then
+    tmux display-message -d 8000 "$title: $body" >/dev/null 2>&1 || true
+fi
+exit 0

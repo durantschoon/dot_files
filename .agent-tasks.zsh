@@ -1862,7 +1862,14 @@ _agent_herdr_tab() {
   ws=$(jq -r --arg l "$repo" \
     'first(.result.snapshot.workspaces[] | select(.label == $l) | .workspace_id) // empty' <<< "$snap")
   if [[ -z $ws ]]; then
-    out=$(herdr workspace create --cwd "$wd" --label "$repo" --no-focus) \
+    # A linked worktree nests under its main checkout in the sidebar through
+    # `worktree open'; if that is refused, a plain workspace still works.
+    local gc main=""
+    gc=$(git -C "$wd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+    [[ -n $gc && $gc != "$(git -C "$wd" rev-parse --path-format=absolute --git-dir 2>/dev/null)" ]] && main=${gc:h}
+    out=""
+    [[ -n $main ]] && out=$(herdr worktree open --cwd "$main" --path "$wd" --label "$repo" --no-focus 2>/dev/null)
+    [[ -n $out ]] || out=$(herdr workspace create --cwd "$wd" --label "$repo" --no-focus) \
       || { REPLY="could not create a workspace for $repo"; return 1 }
     ws=$(jq -r '.result.workspace.workspace_id // empty' <<< "$out")
     tab=$(jq -r '.result.root_pane.tab_id // empty' <<< "$out")
@@ -1951,6 +1958,10 @@ agent-herdr() {
     herdr pane run "$pane" "(exec -a ${(qq)owner} tmux attach-session -t ${(qq):-=$name})" >/dev/null \
       || { print -u2 "agent-herdr: could not run tmux attach in $pane for $name"; continue }
     herdr pane report-agent "$pane" --source "agent-jobs:$owner" --agent "$owner" --state idle >/dev/null 2>&1
+    # A Herdr name for the agent, derived from the tmux name (never stored, so
+    # dropping Herdr loses nothing). Best effort: names must match
+    # [a-z][a-z0-9_-]{0,31} and be unique among live agents.
+    herdr agent rename "$pane" "${${${(L)name}//[^a-z0-9_-]/-}[1,32]}" >/dev/null 2>&1
     print -u2 "agent-herdr: $name -> Herdr ${wd:t} / $task ($pane)"
     (( opened++ ))
   done
