@@ -72,3 +72,13 @@ check-claude-launcher:
 check-tasks-live-tests:
 	@./tests/tasks/podman-live.zsh
 check-jobs-live-tests: check-tasks-live-tests
+
+# The zefr checkout against the lock file: a warning, never a failure, and a SKIP
+# where zefr is not cloned. Part of `check'. bin/check-zefr; docs/ZEFR_INVENTORY.md 11.6.
+.PHONY: check-zefr check-zefr-tests
+check-zefr:
+	@./bin/check-zefr
+
+# The dispatcher bin/zefr and the forwarding stubs, in a scratch HOME.
+check-zefr-tests:
+	@./tests/zefr/dispatch-smoke.sh

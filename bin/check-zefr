@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+# check-zefr -- is the zefr checkout here the one dot_files was tested with?
+#
+# Reads zefr.lock (commit=, date=, tested-on=), finds the checkout through
+# bin/zefr, and compares. A warning, never a failure: exit 0 unless the lock
+# file itself is unreadable. With no zefr on this machine it says SKIP.
+# `make check-zefr`; `zefr doctor` will run the same thing for people.
+
+here=$(cd "$(dirname "$0")" && pwd -P)
+lock=${ZEFR_LOCK:-$here/../zefr.lock}
+[ -r "$lock" ] || { echo "check-zefr: no lock file at $lock" >&2; exit 1; }
+want=$(sed -n 's/^commit=//p' "$lock" | tail -n 1)
+if ! home=$("$here/zefr" where home 2>/dev/null); then
+    echo "check-zefr: SKIP -- no zefr checkout on this machine (mr-clone zefr)"
+    exit 0
+fi
+if [ ! -d "$home/.git" ] && [ ! -f "$home/.git" ]; then
+    echo "check-zefr: warning: $home is not a git checkout (a dangling pointer?)"
+    exit 0
+fi
+have=$(git -C "$home" rev-parse HEAD 2>/dev/null)
+if [ "$have" = "$want" ]; then
+    echo "check-zefr: ok -- zefr at $(printf %.7s "$have"), as tested"
+elif git -C "$home" merge-base --is-ancestor "$want" "$have" 2>/dev/null; then
+    echo "check-zefr: note: zefr is ahead of the lock ($(printf %.7s "$have") vs $(printf %.7s "$want")); bump zefr.lock when dot_files has been tried against it"
+else
+    echo "check-zefr: warning: zefr is at $(printf %.7s "$have"), the lock says $(printf %.7s "$want") (tested on $(sed -n 's/^tested-on=//p' "$lock" | tail -n 1))"
+fi
+exit 0
