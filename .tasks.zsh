@@ -77,6 +77,13 @@
 # it is gone).  `:A' resolves the ~/.aliases -> ~/dot_files symlink chain, so
 # the path still works from a shell started anywhere.
 typeset -g _TASK_ZSH_FILE=${${(%):-%x}:A}
+# The checkout this code runs from, for every lookup of a helper beside it
+# (bin/task-tee, bin/agent-login-check, ...). ZEFR_HOME wins when it names a
+# checkout that has a bin/; otherwise the directory of this file, which is what
+# the lookups used before ZEFR_HOME existed, so nothing changes while it is
+# unset or wrong. (A bare $ZEFR_HOME would leave every login agent down.)
+typeset -g _ZEFR_HOME=${_TASK_ZSH_FILE:h}
+[[ -n ${ZEFR_HOME-} && -d $ZEFR_HOME/bin ]] && _ZEFR_HOME=${ZEFR_HOME:A}
 # The zsh to re-source it with.  fzf runs its commands through `$SHELL -c',
 # which is not necessarily zsh (the smoke suite pins /bin/sh), so the reload
 # command names its interpreter instead of assuming one.
@@ -247,8 +254,8 @@ task-init() {
 # `make apply-guix-packages' installed, from before the rename -- the bin/task-tee beside
 # this file, then ~/dot_files/bin/task-tee.
 _task_tee() {
-  local p; p=$(command -v task-tee) || p=${_TASK_ZSH_FILE:h}/bin/task-tee
-  [[ -x $p ]] || p=$HOME/dot_files/bin/task-tee
+  local p; p=$(command -v task-tee) || p=$_ZEFR_HOME/bin/task-tee
+  [[ -x $p ]] || p=${ZEFR_HOME:-$HOME/dot_files}/bin/task-tee
   [[ -x $p ]] || { print -u2 "task: bin/task-tee not found or not executable (expected at ~/bin/task-tee)"; return 1; }
   print -r -- "$p"
 }
@@ -1590,8 +1597,8 @@ _tmux_pick_lines() {
 # task-note here), and the host walk is switched off under both spellings.
 # The stage that retires the old names moves them to the new ones.
 typeset -g _TASK_REMOTE_PATH_SH='local d; for d in /opt/homebrew/bin "$HOME/.guix-profile/bin" "$HOME/.guix-home/profile/bin" "$HOME/.local/bin"; do [[ -d $d ]] && path=("$d" $path); done; '
-typeset -g _TASK_REMOTE_CTX_SH="${_TASK_REMOTE_PATH_SH}"'source "$HOME/dot_files/.jobs.zsh" 2>/dev/null; job-note-context "$1"'
-typeset -g _TASK_REMOTE_NOTE_SH="${_TASK_REMOTE_PATH_SH}"'source "$HOME/dot_files/.jobs.zsh" 2>/dev/null; job-note "$1"'
+typeset -g _TASK_REMOTE_CTX_SH="${_TASK_REMOTE_PATH_SH}"'source "${ZEFR_HOME:-$HOME/dot_files}/.jobs.zsh" 2>/dev/null; job-note-context "$1"'
+typeset -g _TASK_REMOTE_NOTE_SH="${_TASK_REMOTE_PATH_SH}"'source "${ZEFR_HOME:-$HOME/dot_files}/.jobs.zsh" 2>/dev/null; job-note "$1"'
 
 # Host, session name and task of a row, into three globals. Fails for the
 # "new" row, whose key is not a host|name pair.
@@ -1809,7 +1816,7 @@ _tmux_pick_rename() {
       # .agent-tasks.zsh, which the picker's child shell has not sourced. A
       # hand-named session has no task for it to rename, and keeps the plain
       # tmux rename.
-      (( $+functions[task-rename] )) || source "${_TASK_ZSH_FILE:h}/.agent-tasks.zsh" 2>/dev/null
+      (( $+functions[task-rename] )) || source "$_ZEFR_HOME/.agent-tasks.zsh" 2>/dev/null
       if [[ -n $prefix ]] && (( $+functions[task-rename] )); then
         local new_task=main; [[ $new_name == $prefix-* ]] && new_task=${new_name#$prefix-}
         task-rename "$_tmux_pick_name" "$new_task" || { sleep 3; return 1 }
@@ -2662,7 +2669,7 @@ launchd-ls() {
 launchd-login-ls() {
   _launchd_guard || return
   local helper="${${(%):-%x}:A:h}/bin/launchd-login-ls"
-  [[ -x $helper ]] || helper="$HOME/dot_files/bin/launchd-login-ls"
+  [[ -x $helper ]] || helper="${ZEFR_HOME:-$HOME/dot_files}/bin/launchd-login-ls"
   python3 "$helper" "$@"
 }
 

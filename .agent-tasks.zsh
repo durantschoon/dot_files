@@ -124,8 +124,8 @@ _agent_mode() { _task_env_compat AGENT_TASK_MODE; print -r -- "${REPLY:-auto}" }
 # Read the editable Org recovery intent without refreshing it. A bad control
 # file must block recovery rather than make a PAUSED row disappear.
 _agent_pause_check() {
-  local helper="${_AGENT_TASKS_FILE:h}/bin/mr-agents"
-  [[ -f $helper ]] || helper="$HOME/dot_files/bin/mr-agents"
+  local helper="$_ZEFR_HOME/bin/mr-agents"
+  [[ -f $helper ]] || helper="${ZEFR_HOME:-$HOME/dot_files}/bin/mr-agents"
   [[ -f $helper ]] || { print -u2 "agent-relaunch: mr-agents pause guard is missing"; return 2 }
   python3 "$helper" --is-paused "$1"
 }
@@ -221,7 +221,7 @@ _agent_failed_note() {
 # ended alone, and (3) ask agent-login-check, which applies PAUSED and the
 # one-conversation-per-checkout rule that agent-relaunch applies.
 _agent_relaunch_guard() {
-  local tmpdir="" checker="${_AGENT_TASKS_FILE:h}/bin/agent-login-check"
+  local tmpdir="" checker="$_ZEFR_HOME/bin/agent-login-check"
   [[ -n $TMUX_TMPDIR ]] && tmpdir="export TMUX_TMPDIR=${(qq)TMUX_TMPDIR}; "
   print -r -- "${tmpdir}$(_agent_ended_guard "$1")${(qq)checker} ${(qq)2} ${(qq)3} || exit 0; "
 }
@@ -537,8 +537,8 @@ _agent_task_id_taken() {
 # cannot parse, a missing file or a tie for the highest version is reported
 # and fails; no prefix is guessed.
 _agent_task_id_prefixes() {
-  local file=${_AGENT_TASKS_FILE:h}/bin/session-id-prefixes line current=
-  [[ -r $file ]] || file=$HOME/dot_files/bin/session-id-prefixes
+  local file=$_ZEFR_HOME/bin/session-id-prefixes line current=
+  [[ -r $file ]] || file=${ZEFR_HOME:-$HOME/dot_files}/bin/session-id-prefixes
   local -i best=-1 ties=0
   local -a fields others
   typeset -ga reply; reply=()
@@ -1630,6 +1630,24 @@ _agent_repair_cmd() {
         did+=("agy continue -> agy --continue")
       fi ;;
   esac
+  # A checkout that moved (dot_files -> zefr): `agent-repair --rewrite-path
+  # OLD=NEW' replaces the path prefix OLD/ with NEW/ wherever a stored command
+  # names it. Nothing is rewritten unless a pair was given.
+  local pair oldp newp
+  for pair in "${_AGENT_REPAIR_PATHS[@]}"; do
+    oldp=${pair%%=*}; newp=${pair#*=}
+    if [[ -n $oldp && $cmd == *"$oldp/"* ]]; then
+      # A loop, not ${cmd//OLD//NEW}: a `/' inside the pattern ends it even in
+      # quotes. NEW is not scanned again, so NEW may contain OLD.
+      local rest=$cmd out=""
+      while [[ $rest == *"$oldp/"* ]]; do
+        out+=${rest%%"$oldp/"*}$newp/
+        rest=${rest#*"$oldp/"}
+      done
+      cmd=$out$rest
+      did+=("path $oldp -> $newp")
+    fi
+  done
   _agent_repair_exit_notes "$label" "$cmd"
   [[ -n $REPLY ]] && did+=("$REPLY")
   reply=("$reply[1]" ${reply[2]:+"$reply[2]"})
@@ -1687,7 +1705,7 @@ _agent_repair_write() {
   return 0
 }
 
-# agent-repair [--apply]
+# agent-repair [--apply] [--rewrite-path OLD=NEW]...
 #
 # Every registered agent of every engine, in every checkout. With no argument
 # it lists the definitions that would change and changes nothing. --apply
@@ -1707,14 +1725,18 @@ _agent_repair_write() {
 # are not listed by any agent-* verb and are not repaired either.
 agent-repair() {
   _agent_task_guard || return
-  local usage="usage: agent-repair [--apply]"
+  local usage="usage: agent-repair [--apply] [--rewrite-path OLD=NEW]..."
   local -i apply=0
-  case ${1-} in
-    "") ;;
-    --apply) apply=1; shift ;;
-    *) print -u2 "agent-repair: unknown argument '$1'"; print -u2 "$usage"; return 64 ;;
-  esac
-  (( $# )) && { print -u2 "$usage"; return 64 }
+  typeset -ga _AGENT_REPAIR_PATHS; _AGENT_REPAIR_PATHS=()
+  while (( $# )); do
+    case $1 in
+      --apply) apply=1; shift ;;
+      --rewrite-path)
+        [[ ${2-} == /*=/* ]] || { print -u2 "agent-repair: --rewrite-path wants OLD=NEW, two absolute paths"; print -u2 "$usage"; return 64 }
+        _AGENT_REPAIR_PATHS+=("${2%/}"); shift 2 ;;
+      *) print -u2 "agent-repair: unknown argument '$1'"; print -u2 "$usage"; return 64 ;;
+    esac
+  done
 
   local -a labels; labels=(${(f)"$(_agent_task_labels)"})
   local label name engine old new what dir
@@ -2097,7 +2119,7 @@ _task_hib_host() {
 # names both sides have: it sources .jobs.zsh and .agent-jobs.zsh (the real
 # files there, one-line stubs here), reads TASK_HIB_DOTFILES or JOB_HIB_DOTFILES
 # (both are passed), and runs _task_hib_host, else the _job_hib_host it was.
-typeset -g _TASK_HIB_REMOTE_SH="${_TASK_REMOTE_PATH_SH}"'df=${TASK_HIB_DOTFILES:-${JOB_HIB_DOTFILES:-$HOME/dot_files}}; source "$df/.jobs.zsh" 2>/dev/null; source "$df/.agent-jobs.zsh" 2>/dev/null; if (( $+functions[_task_hib_host] )); then _task_hib_host "$@"; else _job_hib_host "$@"; fi'
+typeset -g _TASK_HIB_REMOTE_SH="${_TASK_REMOTE_PATH_SH}"'df=${TASK_HIB_DOTFILES:-${JOB_HIB_DOTFILES:-${ZEFR_HOME:-$HOME/dot_files}}}; source "$df/.jobs.zsh" 2>/dev/null; source "$df/.agent-jobs.zsh" 2>/dev/null; if (( $+functions[_task_hib_host] )); then _task_hib_host "$@"; else _job_hib_host "$@"; fi'
 
 # _task_hib_on HOST CMD [ARGS...]: run _task_hib_host CMD on HOST.
 _task_hib_on() {
@@ -2919,8 +2941,8 @@ _agent_prune_progress() {
 # one mr-agents call (one Python start per session cost ~0.3 s each inside
 # orb-guix). Returns non-zero when the Org control file cannot be read.
 _agent_prune_paused() {
-  local helper="${_AGENT_TASKS_FILE:h}/bin/mr-agents"
-  [[ -f $helper ]] || helper="$HOME/dot_files/bin/mr-agents"
+  local helper="$_ZEFR_HOME/bin/mr-agents"
+  [[ -f $helper ]] || helper="${ZEFR_HOME:-$HOME/dot_files}/bin/mr-agents"
   [[ -f $helper ]] || return 2
   python3 "$helper" --paused
 }
@@ -2934,7 +2956,7 @@ _agent_prune_paused() {
 # Silent on a machine in no pair, and when nothing is stale.
 _agent_prune_worktrees() {
   local mode=$1; shift
-  local bin=${_AGENT_TASKS_FILE:h}/bin
+  local bin=$_ZEFR_HOME/bin
   [[ -x $bin/shared-dirs && -x $bin/git-worktree-prune-safe ]] || return 0
   local -a shared; shared=(${(f)"$("$bin/shared-dirs" 2>/dev/null)"})
   (( $#shared )) || return 0
