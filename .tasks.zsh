@@ -629,87 +629,6 @@ task-note() {
   return 0
 }
 
-# ---------------------------------------------------------------------------
-# Herdr: the notes headline in the sidebar
-# ---------------------------------------------------------------------------
-# Herdr's sidebar lists one workspace per repo and, like the old tmux-dash,
-# says only its name. Herdr has no notes of its own, but a workspace accepts
-# custom metadata tokens (`herdr workspace report-metadata --token NAME=VALUE`)
-# and `[ui.sidebar.spaces] rows` in its config.toml renders any token as a row
-# (`$note`). So the headline of the notes file goes in as the token `note',
-# under the source `jobs-notes' (a source is Herdr's way of keeping one
-# writer's tokens apart from another's).
-#
-# Which repo a workspace IS: the git toplevel of its panes' cwds, read from
-# `herdr api snapshot', not its label -- a label is renamed freely and need not
-# be a repo name at all. The first pane that sits inside a repo decides.
-#
-# Which notes file: logs/*.notes.md newest-first by mtime, and the first one
-# with a non-empty headline wins, so a repo with several tasks shows the note
-# most recently written and a fresh template (`# ' and nothing after it) does
-# not mask a real headline under it. The headline is the first non-empty `#'
-# heading or `> ' status line, the same rule the picker's _TASK_STATUS_SH
-# applies to a row.
-#
-# Tokens live in the Herdr server: they outlive this shell but not `herdr
-# server stop', so a restarted server shows nothing until the next sync. A
-# workspace whose repo has no headline gets its token CLEARED, so a deleted or
-# emptied note leaves no ghost in the sidebar.
-#
-#   herdr-notes-sync [-q]    push every workspace's headline; -q says nothing
-#
-# task-note runs it after the editor returns, in the background and quietly, so
-# saving a note updates the sidebar and a Mac without Herdr notices nothing.
-typeset -g _HERDR_NOTES_SOURCE=jobs-notes
-
-# The first `#' heading or `> ' status line of a notes file, stripped of its
-# marker; nothing when the file is unreadable or has neither. Same sed as
-# _TASK_STATUS_SH, kept in step by hand: that one is POSIX sh text shipped to
-# other hosts, this one runs here.
-_task_notes_headline() {
-  [[ -r $1 ]] || return 1
-  sed -E -n 's/^(#+|>)[[:space:]]*//p' "$1" | sed -E -n '/./{s/[[:space:]]+$//;p;q;}'
-}
-
-herdr-notes-sync() {
-  local quiet=0
-  case $1 in
-    -q|--quiet) quiet=1 ;;
-    "") ;;
-    *) print -u2 "usage: herdr-notes-sync [-q]"; return 64 ;;
-  esac
-  (( $+commands[herdr] )) || rehash
-  (( $+commands[herdr] )) || { (( quiet )) || print -u2 "herdr-notes-sync: no herdr on PATH"; return 1 }
-  (( $+commands[jq] ))    || { (( quiet )) || print -u2 "herdr-notes-sync: needs jq"; return 1 }
-  local snap
-  snap=$(herdr api snapshot 2>/dev/null) \
-    || { (( quiet )) || print -u2 "herdr-notes-sync: no Herdr server answered (is it running?)"; return 1 }
-
-  # workspace -> git toplevel, from the first pane whose cwd is in a repo.
-  local -A roots
-  local ws cwd root
-  while IFS=$'\t' read -r ws cwd; do
-    [[ -n ${roots[$ws]} ]] && continue
-    root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || continue
-    roots[$ws]=$root
-  done < <(print -r -- "$snap" | jq -r '.result.snapshot.panes[] | [.workspace_id, .cwd] | @tsv')
-
-  local file headline
-  for ws in ${(ko)roots}; do
-    headline=""
-    for file in "${roots[$ws]}"/logs/*.notes.md(N.om); do
-      headline=$(_task_notes_headline "$file") && [[ -n $headline ]] && break
-    done
-    if [[ -n $headline ]]; then
-      herdr workspace report-metadata "$ws" --source "$_HERDR_NOTES_SOURCE" \
-        --token note="$headline" >/dev/null || continue
-      (( quiet )) || print -r -- "$ws  ${roots[$ws]:t}  $headline"
-    else
-      herdr workspace report-metadata "$ws" --source "$_HERDR_NOTES_SOURCE" \
-        --clear-token note >/dev/null 2>&1
-    fi
-  done
-}
 
 # (b) of the context block: the per-repo override, else this repo's own
 # stage-prompt convention.
@@ -1722,33 +1641,6 @@ _tmux_rename_check() {
   return 0
 }
 
-# _tmux_session_herdr_tab NAME: print the id of the Herdr tab that hosts NAME,
-# found through the tmux client attached to it: that client's parent chain
-# reaches the shell of one Herdr pane, and the pane knows its tab. A tab's LABEL
-# is not used, because labels are set by hand ("Sonnet for /prob-tree") and say
-# nothing about the session. Fails when no client is attached or Herdr does not
-# host it.
-_tmux_session_herdr_tab() {
-  local name=$1 snap pane pid cp p
-  (( $+commands[herdr] && $+commands[jq] )) || return 1
-  snap=$(herdr api snapshot 2>/dev/null) || return 1
-  local -A shellpane
-  for pane in ${(f)"$(jq -r '.result.snapshot.panes[].pane_id' <<< "$snap")"}; do
-    pid=$(herdr pane process-info --pane "$pane" 2>/dev/null | jq -r '.result.process_info.shell_pid // empty')
-    [[ -n $pid ]] && shellpane[$pid]=$pane
-  done
-  for cp in ${(f)"$(tmux list-clients -t "=$name" -F '#{client_pid}' 2>/dev/null)"}; do
-    p=$cp
-    while [[ -n $p ]] && (( p > 1 )); do
-      if [[ -n ${shellpane[$p]-} ]]; then
-        jq -r --arg p "${shellpane[$p]}" 'first(.result.snapshot.panes[] | select(.pane_id == $p) | .tab_id) // empty' <<< "$snap"
-        return 0
-      fi
-      p=$(command ps -o ppid= -p "$p" 2>/dev/null | command tr -d ' ')
-    done
-  done
-  return 1
-}
 
 # After a rename, keep what is keyed on the OLD name in step (local sessions
 # only: Herdr and the session environment are per machine). The Herdr tab that
@@ -1768,7 +1660,7 @@ _tmux_rename_follow() {
     tmux show-environment -t "=$new" "$v" >/dev/null 2>&1 \
       && tmux set-environment -t "=$new" "$v" "$nt" 2>/dev/null
   done
-  if tab=$(_tmux_session_herdr_tab "$new") && [[ -n $tab ]]; then
+  if (( $+functions[_tmux_session_herdr_tab] )) && tab=$(_tmux_session_herdr_tab "$new") && [[ -n $tab ]]; then
     herdr tab rename "$tab" "$nt" >/dev/null && print -u2 "rename: Herdr tab $tab is now '$nt'"
   fi
   local f
@@ -3238,3 +3130,8 @@ job-ls()           { task-ls "$@" }
 job-status()       { task-status "$@" }
 job-repo()         { task-repo "$@" }
 job-root()         { task-root "$@" }
+
+# Herdr is optional: its functions (herdr-notes-sync, _tmux_session_herdr_tab,
+# agent-herdr, herdr-revive) live in herdr.zsh. Without that file nothing here
+# changes; the callers above ask `$+functions[...]' first.
+[[ -r $_ZEFR_HOME/herdr.zsh ]] && source "$_ZEFR_HOME/herdr.zsh"

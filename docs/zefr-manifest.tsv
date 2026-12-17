@@ -49,6 +49,7 @@ bin/priority_roll.py	agent/bin/priority_roll.py	3	no
 .tasks.zsh	tasks/tasks.zsh	3	forward (.jobs.zsh stays too)	sourced by .aliases:1570; remote strings
 .agent-tasks.zsh	agent/agent-tasks.zsh	3	forward (.agent-jobs.zsh stays too)	sourced by .aliases:1572, agent-login-check:19, orb-guix revive
 .agents/hooks/claude-hooks.json	agent/hooks/claude-hooks.json	3	no	10 uses of $HOME/dot_files/bin/agent-state-write
+herdr.zsh	herdr/herdr.zsh	4	no	Herdr functions lifted out of .tasks.zsh/.agent-tasks.zsh in step 0c (herdr-notes-sync, agent-herdr, herdr-revive, ...)
 herdr/config.toml	herdr/config.toml	4	no	
 bin/install-herdr.sh	herdr/install-herdr.sh	4	no	
 skills/herdr-notify	herdr/skills/herdr-notify	4	no	
