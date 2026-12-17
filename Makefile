@@ -3855,73 +3855,10 @@ setup-ssh-mesh:
 check-ssh-mesh-tests:
 	@python3 "$(CURDIR)/tests/ssh/mesh.py"
 
-# The end-to-end gate for .tasks.zsh and bin/task-tee.  Deliberately NOT a
-# prerequisite of `check': every other check above only reads files, while this
-# one starts two tmux servers, a container and a launchd agent (all under a
-# per-run scratch $TMPDIR that its EXIT trap removes).  `check' must stay
-# something you can run on any machine at any time without side effects.
-# tee-smoke.zsh goes first because it is the only one of the three that runs
-# ANYWHERE: bin/task-tee needs a scratch directory, a real /bin/sh and a signal,
-# none of which are a machine's to refuse, while the two below need tmux and
-# launchd. It is also the layer underneath them, so a failure there explains
-# failures in the others rather than being explained by them. It runs twice:
-# the second time against bin/job-tee, the old name launchd plists written
-# before 2026-12-06 still run, which must behave exactly like bin/task-tee.
-# compat-smoke.zsh proves the other old names (files, commands, variables,
-# live state) still work, with a scratch HOME and a private tmux server, and
-# no-job-word.zsh that no `job' is left outside its allowlist.
-#
-# check-jobs-tests and check-jobs-live-tests are the targets' names before the
-# rename, kept as aliases.
-.PHONY: check-tasks-tests check-jobs-tests
-check-tasks-tests:
-	@python3 tests/tasks/mr-agents.py
-	@./tests/tasks/tee-smoke.zsh
-	@TEE_SMOKE_TEE=bin/job-tee ./tests/tasks/tee-smoke.zsh
-	@./tests/tasks/compat-smoke.zsh
-	@./tests/tasks/no-job-word.zsh
-	@./tests/tasks/smoke.zsh
-	@./tests/tasks/claude-smoke.zsh
-	@./tests/tasks/hibernate-smoke.zsh
-	@./tests/tasks/watchdog-smoke.zsh
-	@./tests/tasks/no-herdr-smoke.sh
-	@./tests/tasks/zefr-home-smoke.zsh
-check-jobs-tests: check-tasks-tests
-
-# bin/agent-state-probe against fake agents on a private tmux server (through
-# tests/tasks/private-tmux) and a stub herdr, then the state files
-# (bin/agent-state-write in panes of a private server, bin/claude-launch and
-# bin/check-claude-launcher against stubs and fixtures). Like check-tasks-tests,
-# kept out of `check': it starts tmux servers and burns CPU for a few seconds.
-# Then the reader (stage 45): the probe reading state records from a scratch
-# --state-dir, against fake agents and the real writer in private panes.
-.PHONY: check-agent-state-tests
-check-agent-state-tests:
-	@./tests/agent-state/smoke.zsh
-	@./tests/agent-state/state-smoke.zsh
-	@./tests/agent-state/reader-smoke.zsh
-
-# Read-only watcher for "every Claude launch goes through the wrapper": exit 0
-# when ~/.claude/local/claude execs bin/claude-launch, 1 for the stock wrapper
-# (the agent-state hooks are not injected), 2 when it is missing or something
-# else; a second install at ~/.local/bin/claude is a warning. Not part of
-# `check': the answer is machine-specific.
-.PHONY: check-claude-launcher
-check-claude-launcher:
-	@./bin/check-claude-launcher
-
-# The container half of .tasks.zsh against a REAL engine -- the one thing
-# check-tasks-tests above cannot do, because its `docker' and `podman' are scratch-dir
-# scripts that record argv and so can only prove what was ASKED, never what was
-# ANSWERED.  Needs a live container engine (podman or docker); without one the
-# script prints one SKIP line and exits 0, so it is safe to invoke anywhere.
-# Like check-tasks-tests, deliberately NOT a prerequisite of `check': it starts real
-# containers, and `check' must stay something you can run on any machine at any
-# time without side effects.
-.PHONY: check-tasks-live-tests check-jobs-live-tests
-check-tasks-live-tests:
-	@./tests/tasks/podman-live.zsh
-check-jobs-live-tests: check-tasks-live-tests
+# Task-runner and agent test targets: mk/zefr.mk (included here, in the place they sat).
+# The path is relative to THIS Makefile, so `make -f /abs/Makefile` from another
+# directory finds it too; the root Makefile stays first in MAKEFILE_LIST.
+include $(dir $(abspath $(firstword $(MAKEFILE_LIST))))mk/zefr.mk
 
 # bin/submodule-publish and the rewritten submodule-pull, against scratch repos
 # built in a `mktemp -d' area the test removes again: a bare "remote", a clone

@@ -8,6 +8,7 @@
 #   2  agent-notify with a herdr that fails: still exit 0, log line written
 #   3  agent-notify with a herdr that is running: the toast is requested
 #   4  agent-watchdog --classify runs with no herdr on PATH
+#   6  herdr.zsh present: Herdr functions exist; absent: runner still loads
 #   5  lint: skills and claude/skills mention `herdr <verb>' only behind a guard
 #
 # Containment: a scratch HOME and a scratch TMUX_TMPDIR (so the user's live
@@ -54,6 +55,16 @@ if [ -x "$REPO/bin/agent-watchdog" ]; then
     [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi herdr \
         && ok "4 watchdog --classify without herdr" || bad "4 watchdog --classify (rc=$rc)"
 fi
+
+# 6. The Herdr layer is its own file (herdr.zsh): with it, its functions exist;
+# without it, the runner still sources cleanly and says nothing.
+cp="$T/nofile"; mkdir -p "$cp/bin"
+cp "$REPO/.tasks.zsh" "$REPO/.agent-tasks.zsh" "$cp/"
+cp "$REPO"/bin/task-tee "$REPO"/bin/agent-login-check "$cp/bin/" 2>/dev/null
+with=$(env -u ZEFR_HOME HOME="$T/home" zsh -f -c "source $REPO/.tasks.zsh; source $REPO/.agent-tasks.zsh; whence -w herdr-revive agent-herdr herdr-notes-sync" 2>&1)
+case $with in *"herdr-revive: function"*"agent-herdr: function"*"herdr-notes-sync: function"*) ok "6 with herdr.zsh: the Herdr functions exist" ;; *) bad "6 with herdr.zsh: $with" ;; esac
+without=$(env -u ZEFR_HOME HOME="$T/home" zsh -f -c "source $cp/.tasks.zsh; source $cp/.agent-tasks.zsh; whence -w herdr-revive; whence -w agent-run task-recap" 2>&1)
+case $without in *"herdr-revive: none"*"agent-run: function"*"task-recap: function"*) ok "6 without herdr.zsh: sources cleanly, runner intact" ;; *) bad "6 without herdr.zsh: $without" ;; esac
 
 # 5. Every `herdr <verb>' line in a skill must sit behind a guard, be prose
 # about the guard, or be the documented agent-notify wrapper.

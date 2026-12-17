@@ -16,6 +16,7 @@ bin/homebase	bin/homebase	2	forward	baked into .mrconfig/plists: check before re
 bin/shared-dirs	bin/shared-dirs	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/git-worktree-prune-safe	bin/git-worktree-prune-safe	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/worktree_hygiene.py	bin/worktree_hygiene.py	2	forward	baked into .mrconfig/plists: check before removing old path
+mr.zsh	mr/mr.zsh	2	no	mr(), mr-register, mr-all, mr-help, mr-push-ahead, mr-brief; sourced from .aliases via ZEFR_HOME or ~/dot_files
 .mrconfig	mr/mrconfig.example (template)	2	no	real .mrconfig stays in dot_files
 bin/task-tee	tasks/bin/task-tee	3	forward	path baked in launchd plists
 bin/session-ids	tasks/bin/session-ids	3	no	
@@ -48,6 +49,7 @@ bin/priority_roll.py	agent/bin/priority_roll.py	3	no
 .tasks.zsh	tasks/tasks.zsh	3	forward (.jobs.zsh stays too)	sourced by .aliases:1570; remote strings
 .agent-tasks.zsh	agent/agent-tasks.zsh	3	forward (.agent-jobs.zsh stays too)	sourced by .aliases:1572, agent-login-check:19, orb-guix revive
 .agents/hooks/claude-hooks.json	agent/hooks/claude-hooks.json	3	no	10 uses of $HOME/dot_files/bin/agent-state-write
+herdr.zsh	herdr/herdr.zsh	4	no	Herdr functions lifted out of .tasks.zsh/.agent-tasks.zsh in step 0c (herdr-notes-sync, agent-herdr, herdr-revive, ...)
 herdr/config.toml	herdr/config.toml	4	no	
 bin/install-herdr.sh	herdr/install-herdr.sh	4	no	
 skills/herdr-notify	herdr/skills/herdr-notify	4	no	
@@ -60,4 +62,5 @@ docs/HERDR_CONTRACT.md	herdr/HERDR_CONTRACT.md	4	no
 .linux.zshenv	zsh/linux.zshenv	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
 .zshrc.starship	zsh/zshrc.starship	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
 .tmux.conf	zsh/tmux.conf	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
-.aliases	zsh/aliases (split first)	5	no	mr block lifted in step 0c; Guix block stays
+.aliases	zsh/aliases (split first)	5	no	mr block lifted to mr.zsh in step 0c; Guix block stays
+mk/zefr.mk	mk/zefr.mk	3	no	task-runner and agent test targets; included by the root Makefile (first mk/ include, 0c)

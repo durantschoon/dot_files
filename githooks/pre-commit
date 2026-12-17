@@ -25,7 +25,7 @@
 set -e
 
 # Nothing this hook guards is in play -- get out of the way.
-git diff --cached --name-only | grep -qE '^(home/|system/|keyd\.conf$|Makefile$|bin/)' || exit 0
+git diff --cached --name-only | grep -qE '^(home/|system/|keyd\.conf$|Makefile$|mk/.*\.mk$|bin/)' || exit 0
 
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT INT TERM
@@ -65,7 +65,7 @@ EOF
 fi
 
 # Everything below is the make-check half, unchanged; a bin/-only commit stops here.
-git diff --cached --name-only | grep -qE '^(home/|system/|keyd\.conf$|Makefile$)' || exit 0
+git diff --cached --name-only | grep -qE '^(home/|system/|keyd\.conf$|Makefile$|mk/.*\.mk$)' || exit 0
 
 echo "pre-commit: guarded files staged, running make check against the index"
 
@@ -78,7 +78,7 @@ echo "pre-commit: guarded files staged, running make check against the index"
 # that fails for the wrong reason is indistinguishable from one that works, and
 # the natural reading of a red pre-commit is "good, it caught something." It did
 # not. Stage the Makefile in the same commit as whatever it guards.
-if ! git diff --quiet -- Makefile; then
+if ! git diff --quiet -- Makefile mk; then
     echo "pre-commit: NOTE -- Makefile has unstaged changes."
     echo "            These checks run the STAGED Makefile, not your working copy."
     echo "            If a target seems to be missing, that is why."
@@ -94,9 +94,16 @@ fi
 # something significant" and it will sometimes be wrong (deleting a dead
 # target, reshuffling .PHONY). A hook that blocks on a guess trains people to
 # pass --no-verify, which costs more than the occasional missed row.
-removed_targets=$(git diff --cached -U0 -- Makefile \
-    | grep -E '^-[a-zA-Z0-9_][a-zA-Z0-9_.-]*:' \
-    | sed 's/^-//; s/:.*//' | sort -u | tr '\n' ' ')
+# mk/*.mk is read too, and a target that merely moved between the Makefile and
+# an include is not removed: drop every name that also appears as added.
+added_targets=$(git diff --cached -U0 -- Makefile 'mk/*.mk' \
+    | grep -E '^\+[a-zA-Z0-9_][a-zA-Z0-9_.-]*:' | sed 's/^+//; s/:.*//' | sort -u | tr '\n' ' ')
+removed_targets=""
+for t in $(git diff --cached -U0 -- Makefile 'mk/*.mk' \
+    | grep -E '^-[a-zA-Z0-9_][a-zA-Z0-9_.-]*:' | sed 's/^-//; s/:.*//' | sort -u); do
+    case " $added_targets " in *" $t "*) ;; *) removed_targets="$removed_targets $t" ;; esac
+done
+removed_targets=${removed_targets# }
 if [ -n "$removed_targets" ] \
    && ! git diff --cached --name-only | grep -qx 'docs/language.md'; then
     echo "pre-commit: NOTE -- target(s) removed or renamed: $removed_targets"

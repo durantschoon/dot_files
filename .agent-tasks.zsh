@@ -1874,150 +1874,6 @@ agent-assign-ids() {
   return 0
 }
 
-# _agent_herdr_tab WD NAME: find or make the Herdr tab for NAME in the
-# workspace named after WD's directory; reply=(workspace pane). On failure
-# REPLY says what went wrong. Reads one `herdr api snapshot' for the lookup.
-_agent_herdr_tab() {
-  local wd=$1 task=$2 repo=${1:t} snap ws tab pane out
-  typeset -ga reply; reply=(); typeset -g REPLY=""
-  snap=$(herdr api snapshot 2>/dev/null) || { REPLY="no Herdr server answered"; return 1 }
-  ws=$(jq -r --arg l "$repo" \
-    'first(.result.snapshot.workspaces[] | select(.label == $l) | .workspace_id) // empty' <<< "$snap")
-  if [[ -z $ws ]]; then
-    # A linked worktree nests under its main checkout in the sidebar through
-    # `worktree open'; if that is refused, a plain workspace still works.
-    local gc main=""
-    gc=$(git -C "$wd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
-    [[ -n $gc && $gc != "$(git -C "$wd" rev-parse --path-format=absolute --git-dir 2>/dev/null)" ]] && main=${gc:h}
-    out=""
-    [[ -n $main ]] && out=$(herdr worktree open --cwd "$main" --path "$wd" --label "$repo" --no-focus 2>/dev/null)
-    [[ -n $out ]] || out=$(herdr workspace create --cwd "$wd" --label "$repo" --no-focus) \
-      || { REPLY="could not create a workspace for $repo"; return 1 }
-    ws=$(jq -r '.result.workspace.workspace_id // empty' <<< "$out")
-    tab=$(jq -r '.result.root_pane.tab_id // empty' <<< "$out")
-    pane=$(jq -r '.result.root_pane.pane_id // empty' <<< "$out")
-    [[ -n $tab ]] && herdr tab rename "$tab" "$task" >/dev/null
-  else
-    # A tab already labelled NAME: Herdr restored it from its saved layout.
-    tab=$(jq -r --arg w "$ws" --arg l "$task" \
-      'first(.result.snapshot.tabs[] | select(.workspace_id == $w and .label == $l) | .tab_id) // empty' <<< "$snap")
-    if [[ -n $tab ]]; then
-      pane=$(jq -r --arg t "$tab" \
-        'first(.result.snapshot.panes[] | select(.tab_id == $t) | .pane_id) // empty' <<< "$snap")
-    else
-      out=$(herdr tab create --workspace "$ws" --cwd "$wd" --label "$task" --no-focus) \
-        || { REPLY="could not create a tab $task in $repo ($ws)"; return 1 }
-      pane=$(jq -r '.result.root_pane.pane_id // empty' <<< "$out")
-    fi
-  fi
-  [[ -n $ws && -n $pane ]] || { REPLY="no pane id for $repo / $task"; return 1 }
-  reply=("$ws" "$pane")
-}
-
-# agent-herdr ENGINE [--all|NAME]
-#
-# The second half of "bring them all back": after agent-relaunch the sessions
-# exist but nothing shows them. This opens each DETACHED local session of
-# ENGINE (the @agent-task-engine option agent-run and the relaunch command set)
-# as a Herdr TAB labelled with its task, inside one workspace per checkout
-# labelled with the checkout's directory name (dot_files, GA-Mech, ...), and
-# types `tmux attach' into the tab's root pane. Several agents in one checkout
-# are therefore tabs side by side, not a workspace each.
-#
-# An existing workspace with that label is reused, and so is a tab already
-# labelled with the task: after a reboot Herdr restores its saved layout with
-# plain shells in the panes, and attaching in the restored tab is what puts
-# the layout back instead of opening a duplicate next to it.
-#
-# A session with a client already attached is skipped, so a second run opens
-# nothing twice -- it is either in a Herdr pane already or someone is looking
-# at it elsewhere (tmux-take moves it). Workspace, tab and pane ids come from
-# the JSON Herdr prints, never predicted.
-#
-# No argument or --all: every repo's sessions of ENGINE. NAME: this repo's one.
-agent-herdr() {
-  _agent_task_guard || return
-  local engine=$1
-  _agent_engine_check "$engine" || return
-  shift
-  local usage="usage: agent-herdr ENGINE [--all|NAME]"
-  local want=""
-  case ${1-} in
-    ""|--all|-a) ;;
-    -*) print -u2 "agent-herdr: unknown option '$1'"; print -u2 "$usage"; return 64 ;;
-    *)  want=$(task-name "$1") || return ;;
-  esac
-  (( $# > 1 )) && { print -u2 "$usage"; return 64 }
-  (( $+commands[herdr] )) || rehash
-  (( $+commands[herdr] )) || { print -u2 "agent-herdr: no herdr on PATH"; return 1 }
-  (( $+commands[jq] ))    || { print -u2 "agent-herdr: needs jq"; return 1 }
-
-  local -a rows
-  rows=(${(f)"$(tmux list-sessions -F '#{session_name}|#{session_attached}|#{session_path}|#{@agent-task-engine}|#{@agent-job-engine}' 2>/dev/null)"})
-  local row name attached wd owner oldowner pane task v
-  local -i opened=0 seen=0
-  for row in "${rows[@]}"; do
-    IFS='|' read -r name attached wd owner oldowner <<< "$row"
-    [[ -n $owner ]] || owner=$oldowner     # a session from before the rename
-    [[ $owner == "$engine" ]] || continue
-    [[ -z $want || $name == "$want" ]] || continue
-    (( seen++ ))
-    [[ $owner == agy ]] && tmux set-option -t "=$name" mouse on 2>/dev/null
-    if (( ${attached:-0} > 0 )); then
-      print -u2 "agent-herdr: $name already has a client attached -- leaving it"
-      continue
-    fi
-    # TASK_NAME, else the JOB_TASK of a session from before the rename.
-    task=""; _task_env_compat --names TASK_NAME
-    for v in "${reply[@]}"; do
-      task=$(tmux show-environment -t "=$name:" "$v" 2>/dev/null)
-      task=${task#$v=}; [[ -n $task && $task != -$v ]] && break
-      task=""
-    done
-    [[ -n $task ]] || task=$name
-    _agent_herdr_tab "$wd" "$task" || { print -u2 "agent-herdr: $REPLY (is the Herdr server up?)"; continue }
-    pane=$reply[2]
-    herdr pane run "$pane" "(exec -a ${(qq)owner} tmux attach-session -t ${(qq):-=$name})" >/dev/null \
-      || { print -u2 "agent-herdr: could not run tmux attach in $pane for $name"; continue }
-    herdr pane report-agent "$pane" --source "agent-jobs:$owner" --agent "$owner" --state idle >/dev/null 2>&1
-    # A Herdr name for the agent, derived from the tmux name (never stored, so
-    # dropping Herdr loses nothing). Best effort: names must match
-    # [a-z][a-z0-9_-]{0,31} and be unique among live agents.
-    local hname=${${(L)name}//[^a-z0-9_-]/-}
-    [[ $hname == [a-z]* ]] || hname=s-$hname      # a Herdr name starts with a letter
-    herdr agent rename "$pane" "${hname[1,32]}" >/dev/null 2>&1
-    print -u2 "agent-herdr: $name -> Herdr ${wd:t} / $task ($pane)"
-    (( opened++ ))
-  done
-  if (( ! seen )); then
-    print -u2 "agent-herdr: no live $engine sessions${want:+ named $want} (agent-relaunch $engine first?)"
-    return 1
-  fi
-  (( opened )) && { herdr-notes-sync -q >/dev/null 2>&1 &! }
-  return 0
-}
-
-# herdr-revive [ENGINE ...]
-#
-# After a reboot or a dead tmux server: agent-relaunch --all, then
-# agent-herdr --all, for each ENGINE (default: every engine). An engine with
-# nothing registered just says so. Plain tasks saved by tmux-hibernate are not
-# agents and are not touched: tmux-revive brings those back.
-herdr-revive() {
-  _agent_task_guard || return
-  local -a engines; engines=("$@")
-  (( $#engines )) || engines=(claude agy codex grok)
-  local e; for e in "${engines[@]}"; do _agent_engine_check "$e" || return; done
-  (( $+commands[herdr] )) || rehash
-  (( $+commands[herdr] )) || { print -u2 "herdr-revive: no herdr on PATH"; return 1 }
-  local -i opened=0
-  for e in "${engines[@]}"; do
-    print -u2 "== $e"
-    agent-relaunch "$e" --all
-    agent-herdr "$e" --all && (( opened++ ))
-  done
-  (( opened )) || { print -u2 "herdr-revive: no agent sessions to open"; return 1 }
-}
 
 # ---------------------------------------------------------------------------
 # task-hibernate / task-revive: a whole-machine reboot in two commands
@@ -2730,7 +2586,7 @@ task-rename() {
     fi
   fi
   local tab
-  if (( live )) && tab=$(_tmux_session_herdr_tab "$nname" 2>/dev/null) && [[ -n $tab ]]; then
+  if (( live )) && (( $+functions[_tmux_session_herdr_tab] )) && tab=$(_tmux_session_herdr_tab "$nname" 2>/dev/null) && [[ -n $tab ]]; then
     herdr tab rename "$tab" "$ntask" >/dev/null 2>&1 && print -u2 "task-rename: Herdr tab $tab is now '$ntask'"
   fi
   print -u2 "task-rename: '$oname' is now '$nname'${id:+ ($id)}"
@@ -3611,7 +3467,9 @@ _agent_start_args() {
 # Engine Wrappers
 # ---------------------------------------------------------------------------
 
-# agy wrappers
+# <engine>-run needs a word of its own only where the engine reads an
+# `<engine>-auto' alias for its start arguments (agy, codex); claude and grok
+# are the plain verb.
 agy-run() {
   local -x AGY_START_ARGS=""
   if (( ${+aliases[agy-auto]} )); then
@@ -3623,16 +3481,6 @@ agy-run() {
   fi
   agent-run agy "$@"
 }
-agy-status()   { agent-status agy "$@" }
-agy-relaunch() { agent-relaunch agy "$@" }
-agy-unattended() { agent-unattended agy "$@" }
-agy-herdr()    { agent-herdr agy "$@" }
-agy-rm()       { agent-rm agy "$@" }
-agy-adopt()         { agent-adopt agy "$@" }
-agy-conversations() { agent-conversations agy "$@" }
-agy-help()     { agent-help agy "$@" }
-
-# codex wrappers
 codex-run() {
   local -x CODEX_START_ARGS=""
   if (( ${+aliases[codex-auto]} )); then
@@ -3644,25 +3492,20 @@ codex-run() {
   fi
   agent-run codex "$@"
 }
-codex-status()   { agent-status codex "$@" }
-codex-relaunch() { agent-relaunch codex "$@" }
-codex-unattended() { agent-unattended codex "$@" }
-codex-herdr()    { agent-herdr codex "$@" }
-codex-rm()       { agent-rm codex "$@" }
-codex-adopt()         { agent-adopt codex "$@" }
-codex-conversations() { agent-conversations codex "$@" }
-codex-help()     { agent-help codex "$@" }
+claude-run() { agent-run claude "$@" }
+grok-run()   { agent-run grok "$@" }
 
-# claude wrappers (backwards compatibility)
-claude-run()      { agent-run claude "$@" }
-claude-status()   { agent-status claude "$@" }
-claude-relaunch() { agent-relaunch claude "$@" }
-claude-unattended() { agent-unattended claude "$@" }
-claude-herdr()    { agent-herdr claude "$@" }
-claude-rm()       { agent-rm claude "$@" }
-claude-adopt()         { agent-adopt claude "$@" }
-claude-conversations() { agent-conversations claude "$@" }
-claude-help()     { agent-help claude "$@" }
+# The rest of each engine's verbs are one line apiece, so they are generated:
+# <engine>-{status,relaunch,unattended,herdr,rm,adopt,conversations,help} call
+# agent-<verb> <engine>. (grok had none before 2026-12-17.)
+{
+  local _e _v
+  for _e in claude agy codex grok; do
+    for _v in status relaunch unattended herdr rm adopt conversations help; do
+      eval "${_e}-${_v}() { agent-${_v} ${_e} \"\$@\" }"
+    done
+  done
+}
 
 agent-help() {
   local engine=${1:-agent}
