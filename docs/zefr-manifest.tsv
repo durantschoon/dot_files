@@ -6,15 +6,15 @@ termux/termux.properties	termux/termux.properties	1	no	DONE 2026-12-17: moved an
 system/fonts/CascadiaMonoNF-Regular-patched.ttf	termux/CascadiaMonoNF-Regular-patched.ttf	1	no	font rebuilt by patch-font-glyphs.py
 bin/mr-agents	bin/mr-agents	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/mr-clone	bin/mr-clone	2	forward	baked into .mrconfig/plists: check before removing old path
-bin/mr-deregister	bin/mr-deregister	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-deregister	bin/mr-deregister	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/mr-hygiene	bin/mr-hygiene	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/mr-register-worktree	bin/mr-register-worktree	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/mr-worktree-add	bin/mr-worktree-add	2	forward	baked into .mrconfig/plists: check before removing old path
-bin/pushahead-private	bin/pushahead-private	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/pushahead-private	bin/pushahead-private	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/push-recovery	bin/push-recovery	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/homebase	bin/homebase	2	forward	baked into .mrconfig/plists: check before removing old path
-bin/shared-dirs	bin/shared-dirs	2	forward	baked into .mrconfig/plists: check before removing old path
-bin/git-worktree-prune-safe	bin/git-worktree-prune-safe	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/shared-dirs	bin/shared-dirs	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
+bin/git-worktree-prune-safe	bin/git-worktree-prune-safe	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/worktree_hygiene.py	bin/worktree_hygiene.py	2	forward	baked into .mrconfig/plists: check before removing old path
 mr.zsh	mr.zsh	2	no	mr(), mr-register, mr-all, mr-help, mr-push-ahead, mr-brief; sourced from .aliases via ZEFR_HOME or ~/dot_files
 .mrconfig	mr/mrconfig.example (template)	2	no	real .mrconfig stays in dot_files
@@ -23,7 +23,7 @@ bin/session-ids	bin/session-ids	3	no
 bin/session-id-prefixes	bin/session-id-prefixes	3	no	
 bin/job-ids	bin/job-ids	3	forward	stub; read by prob-tree and prob-format-migrate
 bin/job-id-prefixes	bin/job-id-prefixes	3	forward	stub; read by prob-tree and prob-format-migrate
-bin/launchd-login-ls	bin/launchd-login-ls	3	no	
+bin/launchd-login-ls	bin/launchd-login-ls	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
 bin/tmux-up	bin/tmux-up	3	no	
 bin/tmux-hygiene	bin/tmux-hygiene	3	no	
 bin/tmux-detach-log	bin/tmux-detach-log	3	no	

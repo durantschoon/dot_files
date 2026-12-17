@@ -17,8 +17,8 @@ cat >&2 <<'MSG'
 termux-setup: the Termux setup is in zefr (private), and there is no zefr checkout here.
   1. an SSH key GitHub accepts (ssh -T git@github.com says "Hi <you>!")
   2. mr-clone zefr     -- or, without the private mr config:
-       mr-clone --no-register git@github.com:durantschoon/zefr.git ~/Repos/ds/zefr
-       ~/dot_files/bin/zefr link ~/Repos/ds/zefr
+       git clone git@github.com:durantschoon/zefr.git <wherever you keep repos>/zefr
+       ~/dot_files/bin/zefr link <wherever you keep repos>/zefr
   3. run ~/dot_files/bin/termux-setup again
 MSG
 exit 69
