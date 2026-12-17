@@ -26,7 +26,7 @@
 #   private repo    -> dot_files/private/mrconfig, a private submodule the
 #                      include below merges in; same syntax, never public
 #   this host only  -> ~/.mrconfig.local, also merged in and never committed.
-#                      `mr-register` (.aliases) appends the current repo
+#                      `mr-register` (mr.zsh) appends the current repo
 #                      there.  Plain `mr register` would write to ~/.mrconfig,
 #                      which on Guix Home hosts is a read-only store symlink
 #                      and on native hosts is this repo file.
@@ -92,7 +92,7 @@ brief =
 # Repos with no upstream or nothing to push exit quietly, so with -m they
 # vanish from the output and `mr push' noise (and its failures on repos
 # that cannot push) is gone.  Extra arguments reach git push:
-#   mr-push-ahead --dry-run     (.aliases wrapper: mr -d / -m pushahead)
+#   mr-push-ahead --dry-run     (mr.zsh wrapper: mr -d / -m pushahead)
 # The remote is brought in only when it has something new, and a repo is
 # never left half-way through a rebase or merge: see pushahead_one in lib
 # and docs/MYREPOS.md.

@@ -427,7 +427,7 @@ jobs (`--keep-homebase` for a stash that is only a backup).
 above the current directory and resolves section names against that file's
 directory. Inside `~/dot_files` that is the repo's own `.mrconfig`, so
 `mr --force checkout` clones everything under `~/dot_files/Repos` and
-`~/dot_files/dot_files`. The `mr` function in `.aliases` refuses a checkout
+`~/dot_files/dot_files`. The `mr` function in `mr.zsh` (sourced from `.aliases`) refuses a checkout
 there and says so (`MR_CHECKOUT_ANYWHERE=1` overrides; tests in
 `tests/mr/multiple-directories.py`).
 
@@ -478,7 +478,7 @@ clone it.
 
   ```sh
   cd ~/src/scratch-thing
-  mr-register            # .aliases: mr -c ~/.mrconfig.local register
+  mr-register            # mr.zsh: mr -c ~/.mrconfig.local register
   ```
 
 **A git worktree** (the `e<branch>` directories under `~/Repos/enveloped`) is

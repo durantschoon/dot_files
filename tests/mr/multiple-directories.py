@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = (ROOT / ".aliases").read_text()
+SOURCE = (ROOT / "mr.zsh").read_text()
 WRAPPER = SOURCE[SOURCE.index("mr() {\n"):SOURCE.index("mr-register() {\n")]
 
 

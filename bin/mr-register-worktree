@@ -20,7 +20,7 @@ directory that is a separate full clone of the same remote as a sibling
 primary checkout is refused: a new host would clone it twice.
 
 Exit status 3 means DIR is not a linked worktree (a plain checkout, or no
-repo): the `mr-register' function in .aliases then hands over to `mr register'.
+repo): the `mr-register' function in mr.zsh then hands over to `mr register'.
 Needs the primary checkout to be listed too (order = 5 in its section), so mr
 creates it first; the example is [Repos/enveloped/ENVELOPE_MAIN].
 """

@@ -16,6 +16,7 @@ bin/homebase	bin/homebase	2	forward	baked into .mrconfig/plists: check before re
 bin/shared-dirs	bin/shared-dirs	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/git-worktree-prune-safe	bin/git-worktree-prune-safe	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/worktree_hygiene.py	bin/worktree_hygiene.py	2	forward	baked into .mrconfig/plists: check before removing old path
+mr.zsh	mr/mr.zsh	2	no	mr(), mr-register, mr-all, mr-help, mr-push-ahead, mr-brief; sourced from .aliases via ZEFR_HOME or ~/dot_files
 .mrconfig	mr/mrconfig.example (template)	2	no	real .mrconfig stays in dot_files
 bin/task-tee	tasks/bin/task-tee	3	forward	path baked in launchd plists
 bin/session-ids	tasks/bin/session-ids	3	no	
@@ -60,4 +61,4 @@ docs/HERDR_CONTRACT.md	herdr/HERDR_CONTRACT.md	4	no
 .linux.zshenv	zsh/linux.zshenv	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
 .zshrc.starship	zsh/zshrc.starship	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
 .tmux.conf	zsh/tmux.conf	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
-.aliases	zsh/aliases (split first)	5	no	mr block lifted in step 0c; Guix block stays
+.aliases	zsh/aliases (split first)	5	no	mr block lifted to mr.zsh in step 0c; Guix block stays
