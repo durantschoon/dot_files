@@ -36,7 +36,6 @@ bin/cloud-sync.sh:job and exits  # an rclone run (rclone's word), not ours
 .zshrc.starship:does this job  # plain English
 handoff.md:the daily job  # plain English
 system/README.md:two jobs|its job is  # plain English
-system/fonts/CascadiaMonoNF-Regular-patched.ttf:<binary>  # font binary; bytes, not a word
 docs/EWM_PRE_SWITCH_EVALUATION.md:cron jobs  # cron's word
 docs/MOREUTILS.md:jobs that are either silent|job control  # cron jobs and shell job control
 docs/learning/radicle-identity-quorum-namespaces.md:the job needs|this job  # plain English
