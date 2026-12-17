@@ -63,3 +63,4 @@ docs/HERDR_CONTRACT.md	herdr/HERDR_CONTRACT.md	4	no
 .zshrc.starship	zsh/zshrc.starship	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
 .tmux.conf	zsh/tmux.conf	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
 .aliases	zsh/aliases (split first)	5	no	mr block lifted to mr.zsh in step 0c; Guix block stays
+mk/zefr.mk	mk/zefr.mk	3	no	task-runner and agent test targets; included by the root Makefile (first mk/ include, 0c)
