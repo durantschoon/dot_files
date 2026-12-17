@@ -88,11 +88,15 @@ mentions, stays; zefr ships an example). Hardcoded: `bin/mr-deregister:85-86`
 | Herdr (optional layer) | `agent-herdr`, `herdr-revive` (inside `.agent-tasks.zsh`), `herdr/config.toml`, `bin/install-herdr.sh`, `skills/herdr-notify`, `docs/HERDR_CONTRACT.md` |
 | Tests | `tests/tasks`, `tests/agent-state`, `tests/agent-resume`, `tests/agent-repo-rename`, `tests/prob`, `tests/launchd-login-ls`, `tests/agent-permissions-smoke.sh`, `tests/claude`, `tests/grok`, `tests/codex`, `tests/gemini` |
 
-Stubs to **delete**, not move: `.jobs.zsh` and `.agent-jobs.zsh` (one-line
-files kept for old callers), `bin/job-tee`. **Bug found:**
-`.tasks.zsh:1602-1603` still `source "$HOME/dot_files/.jobs.zsh"` on remote
-hosts and call `job-note-context` / `job-note`; this works only while the
-stub exists. Fix before deleting the stub.
+**The stubs are not dead.** `.jobs.zsh` and `.agent-jobs.zsh` (one-line files)
+are the live loading path, not leftovers for old callers: `.aliases:1570,1572`
+(every interactive shell), `bin/agent-login-check:19` (every stored relaunch
+command), `build-aux/guix-container-agent-revive.sh:27-28` (orb-guix),
+`bin/tmux-hygiene:848`, and the remote strings `.tasks.zsh:1602-1603` and
+`.agent-tasks.zsh:2100`. `bin/job-tee`, `bin/job-ids` and `bin/job-id-prefixes`
+are read by `bin/prob-tree:56-57` and `bin/prob-format-migrate:40`. Class:
+**move last, delete only after `agent-repair` has rewritten every definition
+and `sessions.log` shows no older session** (section 3).
 
 ### Termux (moves)
 
@@ -102,6 +106,34 @@ stub exists. Fix before deleting the stub.
 Seam: `termux-setup` and the block read `~/dot_files/termux/...` and
 `~/dot_files/system/fonts/...` (d, see section 3). Docs to carry: the Termux
 parts of `README.md`.
+
+### Also moves (found by review, 2026-12-17)
+
+`.agents/hooks/claude-hooks.json` (10 uses of `$HOME/dot_files/bin/agent-state-write`)
+and `.agents/hooks/agent-state-write`; `bin/agent-sessions`, `bin/agy-sessions`,
+`bin/codex-defaults` (referenced by `home/common.scm:1189`);
+`tests/agent-skills`; `tests/tasks/no-job-word.allow` (19 path rows break on
+a move); `compose.guix.yaml:17` (`JOB_HOSTS`, stays but names the runner).
+Makefile targets that follow the code: `check-homebase`, `check-worktrees`,
+`check-tmux-hygiene`, `check-agent-permissions` (all part of `make check`,
+`Makefile:3817`), `check-agent-state-tests`, `check-agent-repo-rename-tests`,
+`check-launchd-login-ls-tests`, the `check-jobs-tests` alias (`:3888`), and the
+`link-dotfile ~/dot_files/...` lines (`:966-1034`) that pin old paths;
+`install-herdr` is a dependency of `setup-non-guix` (`:505`).
+`githooks/pre-commit:28,40` only shellchecks `bin/`; a zefr checkout needs its
+own hook.
+
+### `home/common.scm` is not "stays, untouched"
+
+It consumes bundle files as relative `local-file`s: `.aliases`, `.tmux.conf`,
+`herdr/config.toml`, `starship.toml`, `.mrconfig` (`:1206-1243`),
+`.zshrc.starship`, `.shared.zshrc`, `.shared.zshenv`, `.zprofile`
+(`:1284-1296`), `bin/agent-permissions` (`:1203`), plus the hardcoded
+`$HOME/dot_files/bin/setup-codex-skills` (`:1193`) and the homebase timer
+`$HOME/bin/homebase` (`:1923`). Every move step edits it, and
+`guix home reconfigure` then needs the zefr submodule checked out, but the
+Makefile initialises only `claude`, `remindme/private` and `espanso/private`
+(`:1170,1882,1884,1994`). Add zefr to those lists in step 0.
 
 ### Seam candidates: generic tools worth moving later
 
@@ -142,10 +174,27 @@ Existing overrides must keep working for a release and then be removed with a
 (`.shared.zshrc:222`), `MR_DEREGISTER_PUBLIC` / `_PRIVATE`
 (`bin/mr-deregister:85-86`).
 
-Measured `dot_files` mentions in code (comments excluded): `.agent-tasks.zsh` 7,
-`.tasks.zsh` 4, `.shared.zshrc` 6, `.zshrc` 2, `bin/mr-*` 8, `bin/prob-tree` 2,
-`bin/agent-watchdog` 1, `.mrconfig` 3. About 33 sites to convert, plus the
-Makefile (56) and tests. Remote shells need a path too: `_TASK_REMOTE_*_SH`
+Measured `dot_files` mentions in code (comments excluded, recounted by review):
+`.agent-tasks.zsh` 6, `.tasks.zsh` 4, `.shared.zshrc` 8, `.zshrc` 2, `bin/mr-*`
+16 (including help text), `bin/prob-tree` 2, `bin/agent-watchdog` 1,
+`.mrconfig` 4 = 43; missed in the first count: `.tmux.conf:54`,
+`.zshrc.starship:83,84,88,180`, `.shared.zshenv:35`, `.aliases:117,666,1570,1572`,
+`bin/pushahead-private:42`, `bin/prob-repo:46-47`, `bin/remindme:24,78`,
+`bin/agent-permissions:102`, the hooks JSON (10), `build-aux/guix-container-agent-revive.sh:27-28`,
+`home/common.scm:1193`. Realistic total **about 75** outside Makefile and tests
+(Makefile 56). Also hardcoded: the central-command checkout,
+`~/Repos/ds/central-command`, in `bin/{agent-resume:38,prob-mark:43,prob-tree:101,push-recovery:65,mr-hygiene:46,homebase:76}`
+and `.tasks.zsh:2338-2340`, and `~/Repos/AGENTS` (`bin/push-recovery:47`):
+**one more variable is needed** for the central-command checkout (name to be
+chosen; it is not under `ZEFR_*` if it stays owner-specific).
+
+The XDG scheme already exists in the code (`_agent_tasks_dir`
+`.agent-tasks.zsh:141-147` reads `agent-tasks` with an `agent-jobs` fallback;
+state at `:442`; `_task_state_dir` `:2031` uses `job-hibernate`;
+`bin/agent-state-write:126`). So `ZEFR_STATE_DIR` / `ZEFR_DATA_DIR` are a
+**rename** of existing XDG directories, not a new seam, and must keep the
+two-directory read rule. No `ZEFR_*` variable exists today, so nothing
+collides. Remote shells need a path too: `_TASK_REMOTE_*_SH`
 (`.tasks.zsh:1602`, `.agent-tasks.zsh:2100`) assume the same `$HOME/dot_files`
 on the far machine; they must use `ZEFR_HOME` read from that machine's
 environment or a documented default.
@@ -157,7 +206,29 @@ answering at the old paths (symlink or tiny forwarding file) until
 the stubs removed, with a language row. launchd plists and `home/common.scm`
 (shell sourcing, orb-guix entrypoint) point at old paths too.
 
+**Layout constraint (must decide before any move).** Both zsh files locate
+themselves with `:A` (`.tasks.zsh:79`, `.agent-tasks.zsh:114`) and baked
+commands use `${_AGENT_TASKS_FILE:h}/bin/agent-login-check` (`:224`),
+`${_TASK_ZSH_FILE:h}/bin/task-tee` (`:250`) and `here=...:A:h:h` in
+`bin/agent-login-check:17`. A forwarding stub or symlink therefore resolves
+**into** zefr, and the `tasks/` + `agent/` layout breaks these `:h/bin`
+lookups. Either zefr keeps `bin/` beside the zsh files, or (preferred) change
+every lookup to `$ZEFR_HOME/bin` **first**, as its own commit in dot_files.
+`_agent_repair_cmd` (`:1617-1637`) knows two fragments and no path rewrite;
+teach it one (old dot_files path to new zefr path) before any move. launchd
+plists bake the absolute `task-tee` path and `PATH` (`:2615-2645`), and
+orb-guix bakes `/root/dot_files` (`compose.guix.yaml:35-46`, `daemon.sh:35-41`).
+The first failure after a premature move: a login relaunch on minius the moment
+`~/dot_files/bin/agent-login-check` or the stubs vanish.
+
 ## 4. Move order (leaf first, the shell core last)
+
+0. **Prerequisites.** Fix `git filter-repo` (the installed
+   `/opt/homebrew/bin/git-filter-repo` has a `python3.13` shebang that does not
+   resolve: `git filter-repo --version` fails; verified 2026-12-17). Change the
+   `:h/bin` lookups to `$ZEFR_HOME/bin`. Add the path-rewrite fragment to
+   `agent-repair`. Add zefr to the Makefile submodule-init lists. Re-verify
+   R1-R6. Do the pre-move simplifications (section 9).
 
 1. **Termux** (small, few callers).
 2. **mr-*** (own tests; seam: mrconfig paths).
@@ -209,13 +280,77 @@ Rename candidates seen so far (not applied):
 - `.agent-tasks.zsh` / `.tasks.zsh` file names (dotfile names inside a
   repo called zefr; for example `agent/agent-tasks.zsh`).
 
-## 8. Open decisions
+## 8. Guix and platform seams
 
-1. ~~One repo or two siblings~~: decided, one repo (section 1).
-2. Does `claude/` (CLAUDE.md, skills, agent-roles.conf; already its own
-   submodule) join the bundle or stay separate? Not decided.
-3. The generic tools in "Seam candidates": which, if any, join in the first
-   pass?
-4. Does `.aliases` (1575 lines) get split before step 1 or inside step 5?
-5. Licence and public-readiness are explicitly deferred (private repo, no
-   redaction now); record the day that changes.
+Nothing moving needs Guix to run, but ties exist (counts of `guix` mentions):
+`.aliases` 71 (a Guix block at about 398-531, stays), `.zshrc.starship` 24,
+`.tasks.zsh` 16, `.agent-tasks.zsh` 9, `.shared.zshenv` 8, `bin/homebase` 7
+(a Shepherd timer declared in `home/common.scm`), `.linux.zshenv` 6,
+`.zprofile` 4, `bin/mr-clone` 4 (refuses `setup-non-guix-links` when
+`~/.guix-home` exists), `tests/tasks` 32 (fixtures). Real ties, not comments:
+`TASK_HOSTS` defaults to `ctr:orb-guix` (`.tasks.zsh:868`) with
+`compose.guix.yaml` setting `TASK_CONTAINER_SELF`, and the remote PATH adds
+`~/.guix-profile/bin` and `~/.guix-home/profile/bin` (`.tasks.zsh:1601`).
+Deployment (`home/common.scm`, the Shepherd timer, the container entrypoint)
+stays in dot_files and consumes zefr. Make the default host and Guix PATH
+entries configuration, split the Guix block out of `.aliases`, and add a smoke
+test that runs zefr's suites with no `guix`, `~/.guix-home` or `orb-guix`
+present (the no-Herdr test is the model).
+
+## 9. Simplifications (Fable, 2026-12-17)
+
+Before the move, so less code moves (quick wins marked QW):
+
+1. **QW** Herdr into one optional file: `.tasks.zsh:635-841`
+   (`herdr-notes-sync`, `_tmux_session_herdr_tab`, `_tmux_rename_follow`) and
+   `.agent-tasks.zsh:1858-2030` (`_agent_herdr_tab`, `agent-herdr`,
+   `herdr-revive`) into `herdr.zsh`, sourced only when `herdr` resolves. Gate:
+   `tests/tasks/no-herdr-smoke.sh`.
+2. **QW** Generate the engine wrappers (`.agent-tasks.zsh:3592-3643`: 27
+   one-liners plus `agy-run` / `codex-run`) with one loop over engines x verbs;
+   `grok` is an engine with no wrappers. Fold `CLAUDE_TASK_*` into
+   `AGENT_TASK_*` (9 sites; a rename row).
+3. **QW** Delete `_task_notes_file` and `_task_recap_file`
+   (`.tasks.zsh:511,515`; no references).
+4. **QW** Lift the `mr` block out of `.aliases` (`:47-240`: `mr`, `mr-register`,
+   `mr-all`, `mr-help`, `mr-push-ahead`, `mr-brief`) into `mr.zsh`; leave the
+   Guix and OS blocks, and prune the 751-1449 block (about 55% comments and
+   blank lines) when the zsh core moves.
+5. **QW** Make the moving Makefile targets the first `mk/` include
+   (`docs/MAKEFILE_STRUCTURE.md` already chose `mk/*.mk`): the 28 targets for
+   tasks, agent, prob, mr, claude, codex, grok and gemini become one file.
+6. Retire the job-to-task compatibility layer in one stage **before** the task
+   runner moves: `_task_env_compat` (`.tasks.zsh:94-176`, 21 call sites), 14
+   `job-*` wrappers (`:3229-3242`), 5 more (`.agent-tasks.zsh:3697-3701`), the
+   stubs, `tests/tasks/compat-smoke.zsh`, `no-job-word.allow`, and the Makefile
+   aliases. About 600 lines never move. Two more `job` spellings to add to the
+   rename list: the `job-hibernate` state directory and `~/.tmux-hibernated-jobs`.
+7. Stale orientation docs: `AGENTS.md:46,48,50,89,91,106` name `.jobs.zsh`,
+   `tests/jobs/*` (no such directory), `check-jobs-tests` and `job-recap`;
+   `README.md` has about 34 such lines. `docs/stages` (67 files) stays as
+   history and never moves.
+
+After the move: split the two giant files along their own banners (17 in
+`.tasks.zsh`, 13 in `.agent-tasks.zsh`; `agent-help` prints its own file
+header, and the `${(%):-%x}` self-location needs a loader); merge the two
+hibernation stores (`tmux-hibernate` and `task-hibernate`) once no machine is
+hibernated; one problem-stack parser for `prob-repo`, `prob-mark`,
+`prob-tree`, `prob-notice-drain` and `agent-resume`; a shared test library
+(42 suites define their own `ok`/`fail`; add an sh twin and convert suites as
+they move). Leave the `install-*.sh` scripts alone: their shared boilerplate
+is not worth a cross-repo dependency.
+
+None of this touches tmux session creation, `_task_tmux_attach` or ssh-attach.
+
+## 10. Decisions
+
+1. One repo with `tasks/` and `agent/`: **decided** (section 1).
+2. `claude/` stays a separate submodule (own publish target; per-agent config,
+   not runtime). Fable recommends; owner to confirm.
+3. Generic tools join only when their callers move: `install-herdr.sh`,
+   `setup-claude-skill-links`, `skill-provenance`, `remindme`; defer the rest.
+4. Split `.aliases` before step 1 (its lines 1570-1572 are the sourcing point
+   and `mr-register` is bundle code): simplification 4.
+5. Licence and public-readiness are deferred (private repo, no redaction now);
+   record the day that changes. Build/task runner: plain `Makefile` with
+   `mk/` includes for now; `just` can be an optional front end later.
