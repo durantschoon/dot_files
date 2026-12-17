@@ -508,15 +508,6 @@ task-status() {
 # instead, without one. A leading `> ' in a row therefore means exactly "a
 # human wrote this", and its absence "this was derived from the recap".
 
-_task_notes_file() {
-  local task; task=$(_task_name "$1") || return
-  print -r -- "$(task-root)/logs/$task.notes.md"
-}
-_task_recap_file() {
-  local task; task=$(_task_name "$1") || return
-  print -r -- "$(task-root)/logs/$task.recap.md"
-}
-
 # Epoch seconds of an ISO-8601 local stamp as _task_now writes it, or nothing.
 # `strftime -r' is strptime(3), and %z is not in POSIX strptime -- it works on
 # this Mac and on glibc, but a libc without it must not cost the whole recap
