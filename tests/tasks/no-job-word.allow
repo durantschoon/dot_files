@@ -141,3 +141,4 @@ skills/herdr-notify/SKILL.md:.*agent-jobs.*  # same state directory
 docs/zefr-manifest.tsv:.*  # the manifest names the old job-* files and stubs it moves
 herdr.zsh:jobs-notes|agent-jobs|@agent-job-engine|JOB_TASK  # moved from .tasks.zsh/.agent-tasks.zsh unchanged: the Herdr source tag live workspaces carry, the registry/report-source tag, and the old tmux option and variable read as fallbacks
 mr.zsh:agent job|jobs note  # moved from .aliases unchanged: prose in the mr-push-ahead help and a comment about the jobs note
+mk/zefr.mk:.*  # moved from the Makefile unchanged (step 0c): the comments name the old job-* targets, bin/job-tee and no-job-word itself
