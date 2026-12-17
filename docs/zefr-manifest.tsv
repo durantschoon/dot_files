@@ -30,22 +30,22 @@ bin/tmux-detach-log	bin/tmux-detach-log	3	no
 bin/agent-login-check	bin/agent-login-check	3	forward	agent-login-check path baked in every plist and relaunch definition
 bin/agent-notify	bin/agent-notify	3	no	
 bin/agent-permissions	bin/agent-permissions	3	no	
-bin/agent-repo-rename	bin/agent-repo-rename	3	no	
-bin/agent-resume	bin/agent-resume	3	no	
+bin/agent-repo-rename	bin/agent-repo-rename	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
+bin/agent-resume	bin/agent-resume	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
 bin/agent-state-probe	bin/agent-state-probe	3	no	
 bin/agent-state-write	bin/agent-state-write	3	no	
 bin/agent-watchdog	bin/agent-watchdog	3	no	
 bin/codex-defaults	bin/codex-defaults	3	no	
 bin/claude-launch	bin/claude-launch	3	no	
 bin/check-claude-launcher	bin/check-claude-launcher	3	no	
-bin/prep-overnight	bin/prep-overnight	3	no	
+bin/prep-overnight	bin/prep-overnight	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
 bin/prob-tree	bin/prob-tree	3	no	
 bin/prob-mark	bin/prob-mark	3	no	
 bin/prob-notice-drain	bin/prob-notice-drain	3	no	
 bin/prob-repo	bin/prob-repo	3	no	
 bin/prob-repo-aliases	bin/prob-repo-aliases	3	no	
 bin/prob-format-migrate	bin/prob-format-migrate	3	no	
-bin/priority_roll.py	bin/priority_roll.py	3	no	
+bin/priority_roll.py	bin/priority_roll.py	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
 .tasks.zsh	.tasks.zsh	3	forward (.jobs.zsh stays too)	sourced by .aliases:1570; remote strings
 .agent-tasks.zsh	.agent-tasks.zsh	3	forward (.agent-jobs.zsh stays too)	sourced by .aliases:1572, agent-login-check:19, orb-guix revive
 .agents/hooks/claude-hooks.json	.agents/hooks/claude-hooks.json	3	no	10 uses of $HOME/dot_files/bin/agent-state-write
