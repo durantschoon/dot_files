@@ -2,7 +2,7 @@ old_path	new_path	step	stub_needed	note
 bin/termux-setup	termux/termux-setup	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
 bin/termux-tailscale	termux/termux-tailscale	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
 bin/patch-font-glyphs.py	termux/patch-font-glyphs.py	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
-termux/termux.properties	termux/termux.properties	1	no	
+termux/termux.properties	termux/termux.properties	1	no	DONE 2026-12-17: moved and deleted from dot_files; 
 system/fonts/CascadiaMonoNF-Regular-patched.ttf	termux/CascadiaMonoNF-Regular-patched.ttf	1	no	font rebuilt by patch-font-glyphs.py
 bin/mr-agents	mr/mr-agents	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/mr-clone	mr/mr-clone	2	forward	baked into .mrconfig/plists: check before removing old path
