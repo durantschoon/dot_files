@@ -1,11 +1,13 @@
 #!/usr/bin/env sh
 # zefr -- find the zefr checkout and run what is in it.
 #
-#   zefr where home|config|data|state|stack|reports|records|repos
+#   zefr where home|config|data|state|stack|reports|records|queue|autosave|repos
 #   zefr where repo NAME          where the repo NAME is checked out
 #   zefr where --all              every setting and where its value came from
 #   zefr link PATH                make PATH the zefr checkout on this machine
 #                                 (writes ZEFR_HOME= into the config file)
+#   zefr set KEY=VALUE            write one setting into the config file (a ZEFR_*
+#                                 name or repo.NAME; an absolute path or $HOME/...)
 #   zefr SCRIPT [ARGS...]         run SCRIPT from the checkout: bin/zefr-SCRIPT,
 #                                 bin/SCRIPT, termux/SCRIPT, mr/SCRIPT,
 #                                 tasks/bin/SCRIPT or agent/bin/SCRIPT
@@ -67,6 +69,8 @@ get() {
         stack)   setting ZEFR_DATA_DIR "$data_default"; setting ZEFR_STACK_DIR "$RESULT/problem-stack" ;;
         reports) setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_REPORT_DIR "$RESULT/reports" ;;
         records) setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_RECORDS_DIR "$RESULT/records" ;;
+        queue)   setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_QUEUE_DIR "$RESULT/queue" ;;
+        autosave) setting ZEFR_AUTOSAVE_CMD "" ;;
         repos)   repos_dir ;;
         *) return 2 ;;
     esac
@@ -114,7 +118,7 @@ case $cmd in
         shift
         case ${1:-} in
             --all)
-                for k in home config data state stack reports records repos; do
+                for k in home config data state stack reports records queue autosave repos; do
                     get $k; _src=$SRC; v=$RESULT
                     if [ "$k" = home ]; then
                         if h=$(find_home); then v=$h; [ "$h" = "$RESULT" ] || _src='search'; else v=""; _src='none'; fi
@@ -122,7 +126,7 @@ case $cmd in
                     case $k in
                         home) _nm=ZEFR_HOME ;; config) _nm=ZEFR_CONFIG_DIR ;; data) _nm=ZEFR_DATA_DIR ;;
                         state) _nm=ZEFR_STATE_DIR ;; stack) _nm=ZEFR_STACK_DIR ;; reports) _nm=ZEFR_REPORT_DIR ;;
-                        records) _nm=ZEFR_RECORDS_DIR ;; repos) _nm=ZEFR_REPOS_DIR ;;
+                        records) _nm=ZEFR_RECORDS_DIR ;; queue) _nm=ZEFR_QUEUE_DIR ;; autosave) _nm=ZEFR_AUTOSAVE_CMD ;; repos) _nm=ZEFR_REPOS_DIR ;;
                     esac
                     [ -n "$v" ] || _src='none'
                     printf '%-17s %s  (%s)\n' "$_nm" "${v:-(none)}" "$_src"
@@ -131,10 +135,10 @@ case $cmd in
                 [ -n "${2:-}" ] || { echo "usage: zefr where repo NAME" >&2; exit 64; }
                 find_repo "$2" || exit 1 ;;
             home) find_home || exit 1 ;;
-            config|data|state|stack|reports|records|repos)
+            config|data|state|stack|reports|records|queue|autosave|repos)
                 get "$1" || exit 1
                 printf '%s\n' "$RESULT" ;;
-            *) echo "usage: zefr where home|config|data|state|stack|reports|records|repos|repo NAME|--all" >&2; exit 64 ;;
+            *) echo "usage: zefr where home|config|data|state|stack|reports|records|queue|autosave|repos|repo NAME|--all" >&2; exit 64 ;;
         esac ;;
     link)
         _p=${2:-}
@@ -145,6 +149,25 @@ case $cmd in
         { [ -r "$CONFIG_FILE" ] && grep -v '^ZEFR_HOME=' "$CONFIG_FILE"; printf 'ZEFR_HOME=%s\n' "$_p"; } > "$_tmp" 2>/dev/null \
             || { printf 'ZEFR_HOME=%s\n' "$_p" > "$_tmp"; }
         mv -f "$_tmp" "$CONFIG_FILE" && echo "zefr: ZEFR_HOME=$_p in $CONFIG_FILE" ;;
+    set)
+        _kv=${2:-}
+        _k=${_kv%%=*}; _v=${_kv#*=}
+        case $_kv in *=*) ;; *) echo "usage: zefr set KEY=VALUE" >&2; exit 64 ;; esac
+        case $_k in
+            ZEFR_CONFIG_DIR) echo "zefr: ZEFR_CONFIG_DIR cannot be set in the config file it names" >&2; exit 64 ;;
+            ZEFR_*|repo.[A-Za-z0-9]*) ;;
+            *) echo "zefr: set takes a ZEFR_* name or repo.NAME, not '$_k'" >&2; exit 64 ;;
+        esac
+        case $_k in *[!A-Za-z0-9_.-]*) echo "zefr: bad name '$_k'" >&2; exit 64 ;; esac
+        case $_v in
+            /*|'$HOME/'*) ;;
+            *) echo "zefr: the value must be an absolute path or start with \$HOME/ (got '$_v')" >&2; exit 64 ;;
+        esac
+        mkdir -p "$CONFIG_DIR" || exit 1
+        _tmp=$CONFIG_FILE.$$
+        { [ -r "$CONFIG_FILE" ] && grep -v "^$_k=" "$CONFIG_FILE"; printf '%s=%s\n' "$_k" "$_v"; } > "$_tmp" 2>/dev/null \
+            || printf '%s=%s\n' "$_k" "$_v" > "$_tmp"
+        mv -f "$_tmp" "$CONFIG_FILE" && echo "zefr: $_k=$_v in $CONFIG_FILE" ;;
     *)
         shift
         home=$(find_home) || { hint; exit 69; }

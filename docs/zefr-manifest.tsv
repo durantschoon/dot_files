@@ -67,3 +67,4 @@ mk/zefr.mk	mk/zefr.mk	3	no	task-runner and agent test targets; included by the r
 bin/zefr	bin/zefr (stays in dot_files)	1	no	the dispatcher and resolver (section 11.4); needs no zefr checkout
 bin/check-zefr	bin/check-zefr (stays in dot_files)	1	no	zefr.lock vs the checkout; warning only
 zefr.lock	zefr.lock (stays in dot_files)	1	no	commit zefr was tested with
+bin/zefr-owner-config	bin/zefr-owner-config (stays in dot_files)	2	no	the owner's zefr settings (central repo, records); run by the zefr fixups in private/mrconfig
