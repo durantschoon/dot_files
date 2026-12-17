@@ -4,8 +4,8 @@
 # Usage: ssh-copy [-n] [-y] [-u USER] [-k KEY.pub] HOST
 #   HOST   a hostname, Host alias or Tailscale name; user@host overrides USER
 #   -u     remote user (default durant)
-#   -k     public key to send (default ~/.ssh/id_ed25519.pub, the same-named
-#          key the remote machine already knows)
+#   -k     public key to send (default ~/.ssh/id_ed25519_ds.pub, the key
+#          the remote machine already knows)
 #   -y     do not ask; go with the settings as given
 #   -n     print the ssh command instead of running it
 # On a terminal it shows the settings and asks by number whether to change one.
@@ -14,7 +14,7 @@
 set -eu
 
 user=durant
-key=$HOME/.ssh/id_ed25519.pub
+key=$HOME/.ssh/id_ed25519_ds.pub
 dry=0
 ask=1
 while getopts nyu:k: opt; do

@@ -373,7 +373,7 @@ help-text:
 	@echo "  make check-bitbucket-ssh - Test the Bitbucket SSH migration without network access"
 	@echo "  make setup-github-ssh - Ensure the Host github.com and github.com-ds blocks in ~/.ssh/config"
 	@echo "  make check-github-ssh - Test the GitHub SSH Host blocks without network access"
-	@echo "  make ssh-copy HOST=hostname [SSH_USER=durant] [KEY=~/.ssh/id_ed25519.pub] - Append a public key to the remote ~/.ssh/authorized_keys; asks by number to change user or key (YES=1 skips, DRY=1 prints the command)"
+	@echo "  make ssh-copy HOST=hostname [SSH_USER=durant] [KEY=~/.ssh/id_ed25519_ds.pub] - Append a public key to the remote ~/.ssh/authorized_keys; asks by number to change user or key (YES=1 skips, DRY=1 prints the command)"
 	@echo "  make check-ssh-github - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@github.com' with triage hints"
 	@echo "                       (needs the network, may prompt; SSH_TEST_HOST=git@other.host to test elsewhere)"
 	@echo "  make check-ssh-bitbucket - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@ssh.bitbucket.org' with triage hints"
