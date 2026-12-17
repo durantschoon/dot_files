@@ -25,19 +25,31 @@ Method: `git ls-files` on `main` at 9d9fbef, minus `docs/stages`,
 identity seam first), **stays** (owner-, machine- or Guix-specific),
 **delete** (stub or superseded).
 
-## 1. Prior art: this has been planned before
+## 1. The earlier two-module plan is disposed of
 
-`docs/MODULE_EXTRACTION_PLAN.md` (2026-09-27) and
-`docs/TMUX_REVIEW_AND_MODULE_PLAN.md` already propose two submodules,
-`shell-jobs` then `agent-jobs`, with `dot_files` consuming pinned commits, and
-charter terms (R1-R6 fixes first, own entry points and tests, public clones
-without private credentials, no `~/dot_files` assumptions, no network or daemon
-on load). Differences with this plan: one repo (`zefr`) instead of two
-siblings, private, and a wider scope (zsh core, `mr-*`, Termux). **Decision
-needed:** one repo with `tasks/` and `agent/` directories (Fable's layout), or
-the two-sibling layout the earlier plan argued for ("do not nest another copy
-of the runner inside the agent module"). The earlier plan's list of what is
-out of scope (git tools, Espanso, Guix publication) still holds here.
+Decided 2026-12-17: **one repo** (`zefr`), directories for `tasks/` and
+`agent/`. The earlier plan (`docs/MODULE_EXTRACTION_PLAN.md`,
+`docs/TMUX_REVIEW_AND_MODULE_PLAN.md`, 2026-09-27: sibling submodules
+`shell-jobs` and `agent-jobs`) is removed from the tree; recover it with
+`git log -1 --diff-filter=D --format=%H -- PATH` and `git show <hash>^:PATH`
+(listed in `docs/archive/README.md`). Stage reports in `docs/stages/` still
+cite it and are left as written.
+
+What survives from it, because the defects are real and independent of the
+packaging choice (titles from the removed review; `docs/STATUS.md` said only
+R3's parsing half had landed, `4ecacd6`; **re-verify each before the task
+runner moves**):
+
+- R1 (P1): repo filtering can select and kill another repo's sessions.
+- R2 (P1): the rename action breaks task lookup and notes.
+- R3 (P2): Markdown status parsing drops existing notes.
+- R4 (P2): a missing option value causes an infinite parse loop.
+- R5 (P2): nested polite attach does not give read-only access.
+- R6 (P2): the rendering pipeline masks context errors.
+
+Its charter terms still make good acceptance criteria for zefr: own entry
+point and docs, tests with private tmux, loading performs no network access,
+package install or daemon start, nothing assumes `~/dot_files`.
 
 ## 2. What moves, by group
 
@@ -199,7 +211,7 @@ Rename candidates seen so far (not applied):
 
 ## 8. Open decisions
 
-1. One repo with directories, or the earlier plan's two siblings (section 1)?
+1. ~~One repo or two siblings~~: decided, one repo (section 1).
 2. Does `claude/` (CLAUDE.md, skills, agent-roles.conf; already its own
    submodule) join the bundle or stay separate? Not decided.
 3. The generic tools in "Seam candidates": which, if any, join in the first
