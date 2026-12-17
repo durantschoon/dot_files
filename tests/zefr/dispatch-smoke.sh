@@ -39,7 +39,7 @@ out=$(run sh "$Z" anything 2>&1); rc=$?
   && ok "1 no zefr: the clone hint, exit 69" || bad "1 hint/rc=$rc: $out"
 
 # A fake zefr checkout.
-CO=$T/repos/ds/zefr
+CO=$T/repos/area/zefr
 mkdir -p "$CO/.git" "$CO/bin" "$CO/termux"
 printf '#!/bin/sh\necho "hello from zefr-hello: $*"\n' > "$CO/bin/zefr-hello"
 printf '#!/bin/sh\necho "plain bin: $*"\n' > "$CO/bin/plain"
@@ -73,7 +73,7 @@ grep -q 'starts with ~' "$T/err" && ok "3 a ~ value is refused with a message" |
 
 # 4. repos
 [ "$(run env ZEFR_REPOS_DIR="$T/repos" sh "$Z" where repo zefr)" = "$CO" ] \
-  && ok "4 search two levels down finds repos/ds/zefr" || bad "4 search"
+  && ok "4 search two levels down finds repos/area/zefr" || bad "4 search"
 run env ZEFR_REPOS_DIR="$T/repos" sh "$Z" where repo nothing-here >/dev/null 2>&1
 [ $? -eq 1 ] && ok "4 an unknown repo exits 1" || bad "4 unknown repo"
 mkdir -p "$T/elsewhere/proj/.git"

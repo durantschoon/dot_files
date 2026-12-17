@@ -82,3 +82,18 @@ check-zefr:
 # The dispatcher bin/zefr and the forwarding stubs, in a scratch HOME.
 check-zefr-tests:
 	@./tests/zefr/dispatch-smoke.sh
+	@./tests/zefr/stubs-smoke.sh
+
+# Run a target of the zefr checkout's own Makefile; SKIP where there is no
+# checkout (the scripts below moved to zefr, and their tests with them).
+define zefr_make
+	@z=$$("$(CURDIR)/bin/zefr" where home 2>/dev/null); \
+	if [ -n "$$z" ]; then $(MAKE) --no-print-directory -C "$$z" $(1); else echo "SKIP: no zefr checkout ($(1))"; fi
+endef
+
+# git-worktree-prune-safe, shared-dirs, mr-deregister, pushahead-private and
+# launchd-login-ls live in zefr now; bin/ here holds forwarding stubs. Part of `check'.
+.PHONY: check-zefr-leaves
+check-zefr-leaves:
+	$(call zefr_make,check-leaves)
+
