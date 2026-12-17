@@ -138,3 +138,4 @@ tests/tasks/podman-live.zsh:JOB_[A-Z_]+  # old variable names unset, since they 
 tests/tasks/smoke.zsh:^unset JOB_  # old variable names unset, since they are read as fallbacks
 bin/agent-notify:.*agent-jobs.*  # the existing ~/.local/state/agent-jobs state directory
 skills/herdr-notify/SKILL.md:.*agent-jobs.*  # same state directory
+docs/zefr-manifest\.tsv:.*  # the manifest names the old job-* files and stubs it moves

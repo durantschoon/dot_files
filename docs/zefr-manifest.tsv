@@ -17,15 +17,15 @@ bin/shared-dirs	bin/shared-dirs	2	forward	baked into .mrconfig/plists: check bef
 bin/git-worktree-prune-safe	bin/git-worktree-prune-safe	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/worktree_hygiene.py	bin/worktree_hygiene.py	2	forward	baked into .mrconfig/plists: check before removing old path
 .mrconfig	mr/mrconfig.example (template)	2	no	real .mrconfig stays in dot_files
-bin/task-tee	tasks/bin/task-tee	3	forward	task-tee path baked in plists; job-id* read by prob-tree
-bin/session-ids	tasks/bin/session-ids	3	no	task-tee path baked in plists; job-id* read by prob-tree
-bin/session-id-prefixes	tasks/bin/session-id-prefixes	3	no	task-tee path baked in plists; job-id* read by prob-tree
-bin/job-ids	tasks/bin/job-ids	3	forward	task-tee path baked in plists; job-id* read by prob-tree
-bin/job-id-prefixes	tasks/bin/job-id-prefixes	3	forward	task-tee path baked in plists; job-id* read by prob-tree
-bin/launchd-login-ls	tasks/bin/launchd-login-ls	3	no	task-tee path baked in plists; job-id* read by prob-tree
-bin/tmux-up	tasks/bin/tmux-up	3	no	task-tee path baked in plists; job-id* read by prob-tree
-bin/tmux-hygiene	tasks/bin/tmux-hygiene	3	no	task-tee path baked in plists; job-id* read by prob-tree
-bin/tmux-detach-log	tasks/bin/tmux-detach-log	3	no	task-tee path baked in plists; job-id* read by prob-tree
+bin/task-tee	tasks/bin/task-tee	3	forward	path baked in launchd plists
+bin/session-ids	tasks/bin/session-ids	3	no	
+bin/session-id-prefixes	tasks/bin/session-id-prefixes	3	no	
+bin/job-ids	tasks/bin/job-ids	3	forward	stub; read by prob-tree and prob-format-migrate
+bin/job-id-prefixes	tasks/bin/job-id-prefixes	3	forward	stub; read by prob-tree and prob-format-migrate
+bin/launchd-login-ls	tasks/bin/launchd-login-ls	3	no	
+bin/tmux-up	tasks/bin/tmux-up	3	no	
+bin/tmux-hygiene	tasks/bin/tmux-hygiene	3	no	
+bin/tmux-detach-log	tasks/bin/tmux-detach-log	3	no	
 bin/agent-login-check	agent/bin/agent-login-check	3	forward	agent-login-check path baked in every plist and relaunch definition
 bin/agent-notify	agent/bin/agent-notify	3	no	
 bin/agent-permissions	agent/bin/agent-permissions	3	no	
