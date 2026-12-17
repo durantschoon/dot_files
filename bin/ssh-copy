@@ -1,36 +1,76 @@
 #!/bin/sh
 # Append a local public key to a remote machine's ~/.ssh/authorized_keys, so
-# ssh logs in without a password. Usage: ssh-copy [-n] HOST [KEY.pub]
-#   HOST      what ssh accepts: user@host, a Host alias, a Tailscale name
-#   KEY.pub   defaults to ~/.ssh/id_ed25519.pub (the same-named key the remote has)
-#   -n        print the ssh command instead of running it
-# Uses the plain cat-over-ssh form, not ssh-copy-id: it needs nothing on the
-# remote but a shell, and creates ~/.ssh with the right modes (umask 077).
+# ssh logs in without a password.
+# Usage: ssh-copy [-n] [-y] [-u USER] [-k KEY.pub] HOST
+#   HOST   a hostname, Host alias or Tailscale name; user@host overrides USER
+#   -u     remote user (default durant)
+#   -k     public key to send (default ~/.ssh/id_ed25519.pub, the same-named
+#          key the remote machine already knows)
+#   -y     do not ask; go with the settings as given
+#   -n     print the ssh command instead of running it
+# On a terminal it shows the settings and asks by number whether to change one.
+# Uses the plain cat-over-ssh form, not ssh-copy-id: the remote needs only a
+# shell, and umask 077 gives ~/.ssh and authorized_keys the right modes.
 set -eu
 
+user=durant
+key=$HOME/.ssh/id_ed25519.pub
 dry=0
-if [ "${1:-}" = "-n" ]; then dry=1; shift; fi
+ask=1
+while getopts nyu:k: opt; do
+    case $opt in
+        n) dry=1 ;;
+        y) ask=0 ;;
+        u) user=$OPTARG ;;
+        k) key=$OPTARG ;;
+        *) exit 2 ;;
+    esac
+done
+shift $((OPTIND - 1))
 host=${1:-}
-key=${2:-$HOME/.ssh/id_ed25519.pub}
+[ -n "$host" ] || { echo "usage: ssh-copy [-n] [-y] [-u USER] [-k KEY.pub] HOST  (make ssh-copy HOST=hostname)" >&2; exit 2; }
 
-[ -n "$host" ] || { echo "usage: ssh-copy [-n] HOST [KEY.pub]  (make ssh-copy HOST=user@host)" >&2; exit 2; }
+# A user@host argument wins over the default user.
+case $host in
+    *@*) user=${host%%@*}; host=${host#*@} ;;
+esac
+
+# Settings menu: only when a person is at the terminal and -y was not given.
+if [ "$ask" = 1 ] && [ -t 0 ] && [ -t 1 ]; then
+    while :; do
+        printf '\nCopy a public key to %s\n  1) user: %s\n  2) key:  %s\n' "$host" "$user" "$key"
+        printf 'Number to change, Enter to continue: '
+        read -r choice || choice=
+        case $choice in
+            '') break ;;
+            1) printf 'user [%s]: ' "$user"; read -r v || v=; [ -z "$v" ] || user=$v ;;
+            2) printf 'key [%s]: ' "$key"; read -r v || v=; [ -z "$v" ] || key=$v ;;
+            *) echo "Enter 1, 2 or nothing." ;;
+        esac
+    done
+fi
+
+# A leading ~ typed at the prompt or on the command line is not expanded by read.
+case $key in "~/"*) key=$HOME/${key#"~/"} ;; esac
+
 [ -r "$key" ] || { echo "ssh-copy: cannot read public key $key" >&2; exit 1; }
 case $key in
     *.pub) ;;
     *) echo "ssh-copy: $key does not end in .pub; refusing to send what may be a private key" >&2; exit 1 ;;
 esac
 
+target=$user@$host
 remote='umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
 if [ "$dry" = 1 ]; then
-    echo "cat $key | ssh $host '$remote'"
+    echo "cat $key | ssh $target '$remote'"
     exit 0
 fi
 
 # Skip the append when the key line is already there, so a rerun adds nothing.
-if ssh "$host" 'cat ~/.ssh/authorized_keys 2>/dev/null' 2>/dev/null | grep -qxF -f "$key"; then
-    echo "ssh-copy: $key is already in $host:~/.ssh/authorized_keys"
+if ssh "$target" 'cat ~/.ssh/authorized_keys 2>/dev/null' 2>/dev/null | grep -qxF -f "$key"; then
+    echo "ssh-copy: $key is already in $target:~/.ssh/authorized_keys"
     exit 0
 fi
 
-cat "$key" | ssh "$host" "$remote"
-echo "ssh-copy: added $key to $host; test with: ssh $host"
+cat "$key" | ssh "$target" "$remote"
+echo "ssh-copy: added $key to $target; test with: ssh $target"

@@ -373,7 +373,7 @@ help-text:
 	@echo "  make check-bitbucket-ssh - Test the Bitbucket SSH migration without network access"
 	@echo "  make setup-github-ssh - Ensure the Host github.com and github.com-ds blocks in ~/.ssh/config"
 	@echo "  make check-github-ssh - Test the GitHub SSH Host blocks without network access"
-	@echo "  make ssh-copy HOST=user@host [KEY=~/.ssh/id_ed25519.pub] - Append a public key to the remote ~/.ssh/authorized_keys (DRY=1 prints the command)"
+	@echo "  make ssh-copy HOST=hostname [SSH_USER=durant] [KEY=~/.ssh/id_ed25519.pub] - Append a public key to the remote ~/.ssh/authorized_keys; asks by number to change user or key (YES=1 skips, DRY=1 prints the command)"
 	@echo "  make check-ssh-github - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@github.com' with triage hints"
 	@echo "                       (needs the network, may prompt; SSH_TEST_HOST=git@other.host to test elsewhere)"
 	@echo "  make check-ssh-bitbucket - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@ssh.bitbucket.org' with triage hints"
@@ -3840,8 +3840,8 @@ check-sshd-for-ingress-tests:
 # Passwordless login: cat the public key over ssh into the remote authorized_keys.
 .PHONY: ssh-copy check-ssh-copy-tests
 ssh-copy:
-	@test -n "$(HOST)" || { echo "usage: make ssh-copy HOST=user@host [KEY=path/to/key.pub] [DRY=1]"; exit 2; }
-	@sh "$(CURDIR)/bin/ssh-copy" $(if $(DRY),-n) "$(HOST)" $(KEY)
+	@test -n "$(HOST)" || { echo "usage: make ssh-copy HOST=hostname [SSH_USER=durant] [KEY=path/to/key.pub] [YES=1] [DRY=1]"; exit 2; }
+	@sh "$(CURDIR)/bin/ssh-copy" $(if $(DRY),-n) $(if $(YES),-y) $(if $(SSH_USER),-u "$(SSH_USER)") $(if $(KEY),-k "$(KEY)") "$(HOST)"
 check-ssh-copy-tests:
 	@sh "$(CURDIR)/tests/ssh-copy-smoke.sh"
 
