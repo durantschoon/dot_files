@@ -136,3 +136,5 @@ system/launchd/*:.*  # 40b (named by the prompt; the only hits are launchd's own
 tests/tasks/smoke.zsh:label=job\.repo  # docker-ls's second query, for containers labelled before the rename
 tests/tasks/podman-live.zsh:JOB_[A-Z_]+  # old variable names unset, since they are read as fallbacks
 tests/tasks/smoke.zsh:^unset JOB_  # old variable names unset, since they are read as fallbacks
+bin/agent-notify:.*agent-jobs.*  # the existing ~/.local/state/agent-jobs state directory
+skills/herdr-notify/SKILL.md:.*agent-jobs.*  # same state directory
