@@ -493,7 +493,13 @@ the worktree exists: it sets them aside, adds the worktree, and moves each back
 unless the worktree has a file of that name (those stay in
 `<dir>.collision-<stamp>/`, named on stderr). It never deletes or overwrites,
 fetches a branch that exists only on the remote, and does nothing for a path
-that is already the primary's worktree (tests in `tests/mr/worktree-add.py`). When the primary checkout is listed in
+that is already the primary's worktree (tests in `tests/mr/worktree-add.py`).
+`mr checkout` skips any target directory that exists, even one holding only an
+agent's `logs/`, so the line is also written as `update` (the helper, then
+`git pull`, which a defined update replaces): run `mr update` on that
+directory (`mr -d <dir> update`, or `mr-all update`) to turn it into the
+worktree. Re-running `mr-register` upgrades a section that has only the old
+checkout line. When the primary checkout is listed in
 `private/mrconfig` the worktree is written there too, so every machine
 rebuilds it (commit and push that submodule); `--local` keeps it host-only.
 It replaces a wrong `git clone` entry from an earlier plain `mr register`

@@ -49,6 +49,17 @@ with tempfile.TemporaryDirectory() as raw:
     results.append(check("with mr-worktree-add off the sibling primary",
                          "checkout = \"$HOME/dot_files/bin/mr-worktree-add\" \"$MR_REPO/../ENVELOPE_MAIN\" \"$MR_REPO\" 'LIM'" in text))
     results.append(check("and not a clone", "git clone" not in text))
+    results.append(check("with an update line that adds the worktree, then pulls (mr skips existing dirs on checkout)",
+                         "update = \"$HOME/dot_files/bin/mr-worktree-add\" \"$MR_REPO/../ENVELOPE_MAIN\" \"$MR_REPO\" 'LIM' && git pull" in text))
+
+    old_form = text.split("update = ")[0]
+    with open(local, "w") as handle:
+        handle.write(old_form)
+    upgraded = run(home, worktree)
+    results.append(check("a section with only the old checkout line gets the update line",
+                         upgraded.returncode == 0 and "update = " in open(local).read()))
+    with open(local, "w") as handle:
+        handle.write(text)
 
     again = run(home, worktree)
     results.append(check("registering twice changes nothing",

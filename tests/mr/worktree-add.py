@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as raw:
     git(primary, "add", "README")
     git(primary, "commit", "-q", "-m", "init")
     git(primary, "push", "-q", "origin", "main")
-    for name in ("one", "two", "three", "four"):
+    for name in ("one", "two", "three", "four", "five"):
         git(primary, "branch", name)
 
     def target(name):
@@ -103,6 +103,14 @@ with tempfile.TemporaryDirectory() as raw:
     done = add(primary, target("remote-only"), "remote-only")
     results.append(check("a branch only on the remote is fetched and checked out",
                          done.returncode == 0 and os.path.isfile(os.path.join(target("remote-only"), "extra"))))
+
+    # The checkout lines name the primary through the target ($MR_REPO/../ENVELOPE_MAIN),
+    # which is set aside while the worktree is added: that path must still resolve.
+    write(os.path.join(target("five"), "logs", "y.task"), "agent\n")
+    done = add(os.path.join(target("five"), "..", "ENVELOPE_MAIN"), target("five"), "five")
+    results.append(check("a primary named through the target still resolves while it is set aside",
+                         done.returncode == 0 and os.path.isfile(os.path.join(target("five"), "README"))
+                         and os.path.isfile(os.path.join(target("five"), "logs", "y.task"))))
 
     # A failing add (no such branch) puts everything back where it was.
     write(os.path.join(target("nope"), "logs", "x.task"), "stay\n")

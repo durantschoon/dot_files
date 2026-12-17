@@ -28,9 +28,14 @@ if [ "$#" -ne 3 ]; then
   echo "usage: mr-worktree-add PRIMARY PATH BRANCH" >&2
   exit 2
 fi
-primary=$1
 target=$2
 branch=$3
+# PRIMARY is usually "$MR_REPO/../ENVELOPE_MAIN", a path through PATH itself, which
+# is set aside below: resolve it while PATH is still there.
+primary=$(cd "$1" && pwd -P) || {
+  echo "mr-worktree-add: no primary checkout at $1" >&2
+  exit 1
+}
 
 common_dir() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
 

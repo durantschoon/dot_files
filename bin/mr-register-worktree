@@ -59,6 +59,17 @@ def under_home(path):
     return None if relative.startswith("..") else relative
 
 
+def worktree_add_call(worktree, primary, branch):
+    """Return (base, anchor, call): the primary's path in a checkout line, quoted, and the helper call."""
+    if os.path.dirname(os.path.realpath(worktree)) == os.path.dirname(os.path.realpath(primary)):
+        base = "$MR_REPO/../%s" % os.path.basename(primary)
+    else:
+        base = "$HOME/%s" % under_home(primary)
+    anchor = '"%s"' % base
+    call = "\"$HOME/dot_files/bin/mr-worktree-add\" %s \"$MR_REPO\" '%s'" % (anchor, branch)
+    return base, anchor, call
+
+
 def checkout_line(worktree, primary, branch):
     """Return the mr `checkout' value that recreates `worktree' from `primary'.
 
@@ -66,18 +77,24 @@ def checkout_line(worktree, primary, branch):
     mr having checked the primary out earlier (order, or a failed clone).  The add
     itself is bin/mr-worktree-add, which copes with a target that already holds
     files (an agent's logs/, say) instead of failing on it."""
-    if os.path.dirname(os.path.realpath(worktree)) == os.path.dirname(os.path.realpath(primary)):
-        base = "$MR_REPO/../%s" % os.path.basename(primary)
-    else:
-        base = "$HOME/%s" % under_home(primary)
-    anchor = '"%s"' % base
-    add = "\"$HOME/dot_files/bin/mr-worktree-add\" %s \"$MR_REPO\" '%s'" % (anchor, branch)
+    base, anchor, add = worktree_add_call(worktree, primary, branch)
     remote = git(primary, "config", "--get", "remote.origin.url")
     primary_branch = git(primary, "branch", "--show-current")
     if not remote or not primary_branch:
         return add
     return "[ -e \"%s/.git\" ] || git clone -b %s '%s' %s;\n    %s" % (
         base, primary_branch, remote, anchor, add)
+
+
+def update_line(worktree, primary, branch):
+    """Return the mr `update' value for `worktree'.
+
+    mr skips a checkout whose directory already exists, so a target that holds
+    only an agent's logs/ never reaches the checkout line.  `mr update' does run
+    on it: the helper makes it a worktree (and does nothing for one that already
+    is), then `git pull' does what mr's default update would have, which a
+    defined update replaces."""
+    return worktree_add_call(worktree, primary, branch)[2] + " && git pull"
 
 
 LOCAL = "~/.mrconfig.local"
@@ -131,18 +148,19 @@ def main(argv):
     shared = not force_local and section_pattern(primary_section).search(read(PRIVATE))
     target = os.path.expanduser(PRIVATE if shared else LOCAL)
     wanted = checkout_line(toplevel, primary, branch)
-    block = "[%s]\ncheckout = %s\n" % (section, wanted)
+    block = "[%s]\ncheckout = %s\nupdate = %s\n" % (section, wanted, update_line(toplevel, primary, branch))
 
     text = read(target)
     existing = section_pattern(section).search(text)
-    if existing and wanted in existing.group(0):
-        print("%s already lists [%s] with this checkout line" % (target, section))
+    if existing and block in existing.group(0):
+        print("%s already lists [%s] with these checkout and update lines" % (target, section))
     elif existing:
         text = text[:existing.start()] + block + text[existing.end():]
-        print("replaced the [%s] entry in %s (it was not a worktree line)" % (section, target))
+        print("replaced the [%s] entry in %s (it was not the current worktree form)" % (section, target))
     else:
         text += ("\n" if text and not text.endswith("\n\n") else "") + block
-        print("added [%s] to %s\n  checkout = %s" % (section, target, wanted))
+        print("added [%s] to %s\n  checkout = %s\n  update = %s" % (
+            section, target, wanted, update_line(toplevel, primary, branch)))
     with open(target, "w") as handle:
         handle.write(text)
 
