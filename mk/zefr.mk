@@ -97,3 +97,8 @@ endef
 check-zefr-leaves:
 	$(call zefr_make,check-leaves)
 
+# The owner's zefr hooks (zefr-hooks/): autosave, the loose-end writer, the tick's
+# queue drain. In `check'.
+.PHONY: check-zefr-hooks
+check-zefr-hooks:
+	@./tests/zefr-hooks/hooks-smoke.sh

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# loose-end -- the owner's zefr `loose-end' hook. One loose-end operation (JSON)
+# arrives on stdin from push-recovery or mr-hygiene; it goes into the central
+# repo's loose-ends queue, written under a temporary name and renamed (the
+# applier rejects a half-written .json), and the queue is drained once so the
+# caller sees the result. The applier is the only writer of LOOSE-ENDS.md.
+here=$(cd "$(dirname "$0")" && pwd -P)
+. "$here/central.sh"
+central=$(central_repo) || { echo "no central repo on this machine; not queued" >&2; exit 1; }
+queue=$central/logs/loose-ends-queue
+payload=$(cat)
+writer=$(printf '%s' "$payload" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("writer") or "zefr")' 2>/dev/null) || writer=zefr
+mkdir -p "$queue" || exit 1
+now=$(date -u '+%Y%m%dT%H%M%SZ'); n=1
+while [ -e "$queue/$now-$writer-$n.json" ]; do n=$((n + 1)); done
+printf '%s\n' "$payload" >"$queue/$now-$writer-$n.json.tmp" && mv "$queue/$now-$writer-$n.json.tmp" "$queue/$now-$writer-$n.json" || exit 1
+applier=$central/scripts/priorities_server.py
+if [ -f "$applier" ]; then
+    out=$(cd "$central" && python3 "$applier" --drain 2>&1) || { echo "enqueued $now-$writer-$n.json; drain failed: $out" >&2; exit 1; }
+    echo "enqueued and drained ($out)"
+else
+    echo "enqueued $now-$writer-$n.json (no applier here; it applies on the next drain)"
+fi
