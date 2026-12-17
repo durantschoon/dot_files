@@ -1034,18 +1034,20 @@ ifeq ("$(os)","$(OS_LINUX)")
 	@$(CURDIR)/bin/link-dotfile ~/dot_files/.wayland.zshenv ~/.wayland.zshenv
 ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@mkdir -p ~/.termux
-	@if [ -f ~/dot_files/termux/termux.properties ]; then \
-		cmp -s ~/dot_files/termux/termux.properties ~/.termux/termux.properties 2>/dev/null || { \
-			cp -f ~/dot_files/termux/termux.properties ~/.termux/termux.properties; \
+	@z=$$($(CURDIR)/bin/zefr where home 2>/dev/null); \
+	if [ -n "$$z" ] && [ -f "$$z/termux/termux.properties" ]; then \
+		cmp -s "$$z/termux/termux.properties" ~/.termux/termux.properties 2>/dev/null || { \
+			cp -f "$$z/termux/termux.properties" ~/.termux/termux.properties; \
 			echo "installed ~/.termux/termux.properties"; \
 		}; \
-	fi
-	@if [ -f ~/dot_files/system/fonts/CascadiaMonoNF-Regular-patched.ttf ]; then \
-		cmp -s ~/dot_files/system/fonts/CascadiaMonoNF-Regular-patched.ttf ~/.termux/font.ttf 2>/dev/null || { \
-			cp -f ~/dot_files/system/fonts/CascadiaMonoNF-Regular-patched.ttf ~/.termux/font.ttf; \
+	fi; \
+	if [ -n "$$z" ] && [ -f "$$z/termux/CascadiaMonoNF-Regular-patched.ttf" ]; then \
+		cmp -s "$$z/termux/CascadiaMonoNF-Regular-patched.ttf" ~/.termux/font.ttf 2>/dev/null || { \
+			cp -f "$$z/termux/CascadiaMonoNF-Regular-patched.ttf" ~/.termux/font.ttf; \
 			echo "installed ~/.termux/font.ttf (Cascadia Mono NF + mode line glyphs)"; \
 		}; \
-	fi
+	fi; \
+	[ -n "$$z" ] || echo "no zefr checkout: the Termux font and extra keys come from it (mr-clone zefr; bin/zefr link)"
 	@command -v termux-reload-settings >/dev/null 2>&1 && termux-reload-settings || true
 endif
 endif
@@ -3339,7 +3341,7 @@ TAILSCALE_BIN        := /opt/homebrew/bin/tailscale
 
 setup-tailscale:
 ifeq ($(flavor),$(FLAVOR_TERMUX))
-	@sh bin/termux-tailscale setup
+	@sh bin/zefr termux-tailscale setup
 else
 ifneq ("$(os)","$(OS_MAC)")
 	@echo ""
@@ -3484,7 +3486,7 @@ check-launchd-login-ls-tests:
 # The aggregate check only reads state, including on Termux.
 .PHONY: check-tailscale-status
 check-tailscale-status:
-	@sh bin/termux-tailscale status
+	@sh bin/zefr termux-tailscale status
 
 update: warn-dotfiles-home
 	@echo "==> guix pull"

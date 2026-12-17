@@ -13,8 +13,9 @@
 #      overrides; `where --all` names the source of each value
 #   6  dispatch: bin/zefr-X, bin/X, termux/X; unknown command exits 127;
 #      arguments pass through
-#   7  bin/termux-setup and bin/termux-tailscale forward to the zefr copy when
-#      one is found, and run themselves when not
+#   7  bin/termux-setup forwards to the zefr copy when one is found and says
+#      how to get one (exit 69) when not; `zefr termux-tailscale` reaches the
+#      checkout's copy
 #   8  bin/check-zefr: matching lock, mismatch warns (exit 0), no zefr SKIPs
 #
 # Containment: a scratch HOME and XDG_*; nothing outside the mktemp tree.
@@ -97,18 +98,21 @@ printf 'ZEFR_HOME=%s\n' "$CO" > "$T/home/.config/zefr/config"
 [ "$(run sh "$Z" foo 2)" = "termux foo: 2" ] && ok "6 termux/X" || bad "6 termux/X"
 run sh "$Z" no-such >/dev/null 2>&1; [ $? -eq 127 ] && ok "6 unknown command exits 127" || bad "6 unknown"
 
-# 7. the Termux stubs. A bin/ with the stub, the dispatcher and a stand-in for
-# what the stub falls back to.
+# 7. bin/termux-setup is the way in: it forwards to the zefr copy when a
+# checkout is found, and otherwise says how to get one (exit 69).
 mkdir -p "$T/df/bin"
-cp "$Z" "$REPO/bin/termux-setup" "$REPO/bin/termux-tailscale" "$T/df/bin/"
+cp "$Z" "$REPO/bin/termux-setup" "$T/df/bin/"
 out=$(run sh "$T/df/bin/termux-setup" --flag 2>&1)
 case $out in "FORWARDED termux-setup: DOTFILES_DIR=$T/df --flag") ok "7 termux-setup forwards, DOTFILES_DIR = its own checkout" ;; *) bad "7 termux-setup: $out" ;; esac
-out=$(run sh "$T/df/bin/termux-tailscale" check 2>&1)
-[ "$out" = "FORWARDED termux-tailscale: check" ] && ok "7 termux-tailscale forwards" || bad "7 termux-tailscale: $out"
 command rm -f "$T/home/.config/zefr/config"
 out=$(run env ZEFR_REPOS_DIR="$T/nowhere" sh "$T/df/bin/termux-setup" 2>&1); rc=$?
-printf '%s' "$out" | grep -q 'intended to run inside Termux' && [ $rc -eq 1 ] \
-  && ok "7 with no zefr the stub runs its own copy" || bad "7 fallback rc=$rc: $out"
+printf '%s' "$out" | grep -q 'mr-clone zefr' && [ $rc -eq 69 ] \
+  && ok "7 with no zefr: how to get it, exit 69" || bad "7 no-zefr rc=$rc: $out"
+# bin/zefr runs termux-tailscale from the checkout, arguments through.
+printf 'ZEFR_HOME=%s\n' "$CO" > "$T/home/.config/zefr/config"
+out=$(run sh "$Z" termux-tailscale check 2>&1)
+[ "$out" = "FORWARDED termux-tailscale: check" ] && ok "7 zefr termux-tailscale reaches the checkout's copy" || bad "7 termux-tailscale: $out"
+command rm -f "$T/home/.config/zefr/config"
 
 # 8. check-zefr
 git -C "$CO" init -q . 2>/dev/null
