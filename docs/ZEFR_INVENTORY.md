@@ -469,7 +469,62 @@ files, each store gets a `docs/language.md` row citing its commit, and stored
 relaunch commands are repaired with `agent-repair --rewrite-path`. Live
 sessions keep their old paths until the next relaunch.
 
-### 11.6 Open
+### 11.6 How dot_files and every machine find zefr (Fable, 2026-12-17; owner chose the sibling clone)
+
+A sibling clone, addressed through one stable path and one dispatcher, pinned
+by a lock file. Not a submodule (every dot_files worktree would lack it, and
+each zefr commit would dirty dot_files status), not a Guix package (no network
+in builds for a private repo), not a vendored tarball.
+
+1. **Stable path.** `${XDG_DATA_HOME:-~/.local/share}/zefr/current` is a symlink
+   to wherever the checkout is. Everything resolves
+   `${ZEFR_HOME:-<that path>}`; moving a checkout is one `ln -sfn`, not an
+   `agent-repair --rewrite-path` sweep. (It sits inside the data directory of
+   11.1, so `zefr migrate` and any backup of `ZEFR_DATA_DIR` must skip it.)
+2. **`mr` creates it.** `private/mrconfig`'s `[Repos/ds/zefr]` section gets a
+   post-checkout step that does `ln -sfn "$MR_REPO" .../zefr/current`. Owner
+   machines get clone and link from `mr checkout`. orb-guix needs no clone:
+   `compose.guix.yaml:44` already mounts `~/Repos`; set
+   `ZEFR_HOME=/root/Repos/ds/zefr` in its environment (the Mac-absolute symlink
+   target would dangle there).
+3. **One dispatcher, `bin/zefr`, in dot_files.** Resolves the chain above, falls
+   back to `zefr where repo zefr` (11.3), else prints
+   `clone zefr: mr-clone zefr  (private; or set ZEFR_HOME)` and exits 69; then
+   `exec "$ZEFR_HOME/bin/$1"`. The old-name stubs become
+   `exec zefr NAME "$@"` and exist only where `docs/zefr-manifest.tsv` says
+   `forward` (baked relaunch commands, plists, `.mrconfig`).
+4. **Lock and doctor, a warning, not a gate.** `zefr.lock` in dot_files records
+   the zefr commit it was tested with. `make check-zefr` (part of `make check`)
+   warns when `git -C $ZEFR_HOME rev-parse HEAD` differs or the link dangles;
+   `zefr doctor` is the same script. Bump the lock in the same commit that
+   changes a stub.
+5. **Guix adapter is environment only.** `home/common.scm` sets `ZEFR_HOME` in
+   the home environment and keeps the Shepherd timer. No `local-file` into the
+   sibling: a missing sibling would fail `guix home reconfigure` the way the
+   uninitialised `claude` submodule does (`Makefile:2003-2005`).
+6. **Baked commands bake the literal** `${ZEFR_HOME:-...zefr/current}`, not a
+   resolved path: `.tasks.zsh:79` resolves symlinks with `:A`, so anything
+   derived from `_ZEFR_HOME` would bake the real checkout path.
+7. **A machine with no access to the private repo** (the phone before its key,
+   a future new user): the dispatcher prints the clone hint and every caller
+   degrades; nothing in dot_files requires zefr to load.
+
+Termux first (the first instance): zefr `bin/zefr-install` makes the link;
+dot_files gets `bin/zefr`, `zefr.lock`, `make check-zefr` and
+`tests/zefr/dispatch-smoke.sh`; `bin/termux-setup`, `bin/termux-tailscale` and
+`bin/patch-font-glyphs.py` become forward stubs; `.shared.zshrc:271,278` read
+`$ZEFR_HOME/termux/` first and the old path for one release; the mrconfig step
+makes the link; then the phone follows `pkg install git openssh`, clone
+dot_files, `bin/termux-setup` (prints the hint), `mr-clone zefr`, rerun. Only
+after the phone works are `termux/` and `system/fonts/` deleted from dot_files,
+with a `docs/language.md` row and a `zefr.lock` bump.
+
+Do not: retarget `current` from a zefr worktree; bake `~/Repos/ds/zefr`
+anywhere; put a symlink into `dot_files/bin` pointing at `~/Repos` (`local-file`
+copies it dangling into the store); remove an old name before `agent-repair`
+has run on every machine.
+
+### 11.7 Open
 
 1. Name of the command: `zefr`, or `zefr-where` plus `zefr-setup` to match the
    `bin/` flat-script style?
