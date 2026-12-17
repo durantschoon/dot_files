@@ -6,6 +6,15 @@
 #   ~/dot_files/bin/termux-setup
 #
 
+
+# Forward to the zefr copy when a zefr checkout is found (bin/zefr); otherwise
+# carry on with this copy, as before. (docs/ZEFR_INVENTORY.md section 11.6)
+_zd=$(cd "$(dirname "$0")" && pwd -P)
+if _zh=$("$_zd/zefr" where home 2>/dev/null) && [ -x "$_zh/termux/termux-setup" ]; then
+    DOTFILES_DIR=${DOTFILES_DIR:-$(cd "$_zd/.." && pwd -P)}; export DOTFILES_DIR
+    exec "$_zh/termux/termux-setup" "$@"
+fi
+
 set -eu
 
 # -----------------------------------------------------------------------------

@@ -268,14 +268,20 @@ compdef _env-cd env-cd
 # Termux configuration & font sync: ensure ~/.termux is configured on shell start
 if [[ -n "$TERMUX_VERSION" || -d /data/data/com.termux || "$PREFIX" == *com.termux* ]]; then
     _termux_reloaded=0
-    _termux_props_src="$HOME/dot_files/termux/termux.properties"
+    # The Termux files live in zefr now; the copies in dot_files stay for one
+    # release as the fallback. ZEFR_HOME, else what bin/zefr finds (once, here,
+    # only on Termux).
+    _termux_zefr=${ZEFR_HOME:-$("$HOME/dot_files/bin/zefr" where home 2>/dev/null)}
+    _termux_props_src="$_termux_zefr/termux/termux.properties"
+    [[ -f $_termux_props_src ]] || _termux_props_src="$HOME/dot_files/termux/termux.properties"
     _termux_props_dst="$HOME/.termux/termux.properties"
     if [[ -f "$_termux_props_src" ]] && { [[ ! -f "$_termux_props_dst" ]] || ! cmp -s "$_termux_props_src" "$_termux_props_dst" 2>/dev/null; }; then
         mkdir -p "$HOME/.termux"
         cp -f "$_termux_props_src" "$_termux_props_dst"
         _termux_reloaded=1
     fi
-    _termux_font_src="$HOME/dot_files/system/fonts/CascadiaMonoNF-Regular-patched.ttf"
+    _termux_font_src="$_termux_zefr/termux/CascadiaMonoNF-Regular-patched.ttf"
+    [[ -f $_termux_font_src ]] || _termux_font_src="$HOME/dot_files/system/fonts/CascadiaMonoNF-Regular-patched.ttf"
     _termux_font_dst="$HOME/.termux/font.ttf"
     if [[ -f "$_termux_font_src" ]] && { [[ ! -f "$_termux_font_dst" ]] || ! cmp -s "$_termux_font_src" "$_termux_font_dst" 2>/dev/null; }; then
         mkdir -p "$HOME/.termux"
@@ -286,7 +292,7 @@ if [[ -n "$TERMUX_VERSION" || -d /data/data/com.termux || "$PREFIX" == *com.term
         termux-reload-settings
     fi
     if ! (( $+commands[python3] )); then
-        print -u2 "Termux: python3 not found. Run 'pkg install python' or '~/dot_files/bin/termux-setup' to enable make targets."
+        print -u2 "Termux: python3 not found. Run 'pkg install python' or '~/dot_files/bin/zefr termux-setup' (bin/termux-setup also works) to enable make targets."
     fi
-    unset _termux_props_src _termux_props_dst _termux_font_src _termux_font_dst _termux_reloaded
+    unset _termux_props_src _termux_props_dst _termux_font_src _termux_font_dst _termux_reloaded _termux_zefr
 fi
