@@ -3147,8 +3147,6 @@ check-prob-tests:
 check-mr-tests:
 	@python3 tests/mr/pushahead.py
 	@python3 tests/mr/multiple-directories.py
-	@python3 tests/mr/register-worktree.py
-	@python3 tests/mr/worktree-add.py
 	@bash tests/push-recovery/start.sh
 
 .PHONY: check-radicle-tests

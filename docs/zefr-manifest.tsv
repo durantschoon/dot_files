@@ -8,8 +8,8 @@ bin/mr-agents	bin/mr-agents	2	forward	baked into .mrconfig/plists: check before 
 bin/mr-clone	bin/mr-clone	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/mr-deregister	bin/mr-deregister	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/mr-hygiene	bin/mr-hygiene	2	forward	baked into .mrconfig/plists: check before removing old path
-bin/mr-register-worktree	bin/mr-register-worktree	2	forward	baked into .mrconfig/plists: check before removing old path
-bin/mr-worktree-add	bin/mr-worktree-add	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-register-worktree	bin/mr-register-worktree	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
+bin/mr-worktree-add	bin/mr-worktree-add	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/pushahead-private	bin/pushahead-private	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/push-recovery	bin/push-recovery	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/homebase	bin/homebase	2	forward	baked into .mrconfig/plists: check before removing old path
