@@ -30,6 +30,7 @@ if [ -n "$central" ]; then
     set_kv ZEFR_STACK_DIR  "\$HOME/${central#"$HOME"/}/docs/problem-stack"
     set_kv ZEFR_REPORT_DIR "\$HOME/${central#"$HOME"/}/docs"
     set_kv ZEFR_QUEUE_DIR  "\$HOME/${central#"$HOME"/}/logs/loose-ends-queue"
+    set_kv ZEFR_NOTICE_DIR "\$HOME/${central#"$HOME"/}/logs/prob-notices"
     for s in autosave-worktrees.sh autosave.sh; do
         if [ -e "$central/scripts/$s" ]; then
             set_kv ZEFR_AUTOSAVE_CMD "\$HOME/${central#"$HOME"/}/scripts/$s"; break
