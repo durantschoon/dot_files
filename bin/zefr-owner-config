@@ -34,6 +34,12 @@ else
     echo "zefr-owner-config: no central repo under ~/Repos/ds (central-command or media-announce); stacks, reports and the queue keep their defaults" >&2
 fi
 set_kv ZEFR_RECORDS_DIR "\$HOME/Repos/AGENTS/push-recovery"
+# Settings an earlier version wrote that nothing reads any more (the loose-ends queue and the
+# autosave are hooks now): drop them from the config file.
+if [ "$show" != 1 ] && [ -r "${ZEFR_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/zefr}/config" ]; then
+    _cf=${ZEFR_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/zefr}/config
+    grep -v -e '^ZEFR_QUEUE_DIR=' -e '^ZEFR_AUTOSAVE_CMD=' "$_cf" > "$_cf.tmp.$$" && mv -f "$_cf.tmp.$$" "$_cf"
+fi
 # The owner's hooks (autosave, the loose-ends queue, the tick's drain) live in this
 # repo's zefr-hooks/; the hooks directory zefr reads is a link to it. A real
 # directory already there is never replaced.
