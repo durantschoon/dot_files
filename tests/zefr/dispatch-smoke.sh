@@ -144,6 +144,7 @@ for bad_kv in 'ZEFR_STACK_DIR=relative/path' 'ZEFR_STACK_DIR=~/x' 'ZEFR_CONFIG_D
     run sh "$Z" set "$bad_kv" >/dev/null 2>&1; [ $? -eq 64 ] && ok "9 set refuses $bad_kv" || bad "9 set accepted $bad_kv"
 done
 [ "$(run sh "$Z" where queue)" = "$T/home/.local/state/zefr/queue" ] && ok "9 queue defaults under the state dir" || bad "9 queue default"
+[ "$(run sh "$Z" where notices)" = "$T/home/.local/state/zefr/prob-notices" ] && ok "9 notices default under the state dir" || bad "9 notices default"
 run sh "$Z" where autosave >/dev/null 2>&1; [ $? -eq 1 ] && ok "9 autosave is unset until configured" || bad "9 autosave default"
 run sh "$Z" set ZEFR_AUTOSAVE_CMD="$T/auto.sh" >/dev/null 2>&1
 [ "$(run sh "$Z" where autosave)" = "$T/auto.sh" ] && ok "9 autosave reads back" || bad "9 autosave"
