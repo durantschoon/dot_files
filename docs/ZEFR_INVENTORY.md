@@ -297,6 +297,34 @@ entries configuration, split the Guix block out of `.aliases`, and add a smoke
 test that runs zefr's suites with no `guix`, `~/.guix-home` or `orb-guix`
 present (the no-Herdr test is the model).
 
+### Guix compatibility principle (owner, 2026-12-17)
+
+Guix is a supported target, not a requirement. zefr must run on macOS, Debian,
+Termux and Guix alike, and be easy to adopt on Guix.
+
+1. **The core is Guix-free.** It needs zsh, tmux, git, jq and python3, and
+   installs with `make install` (scripts linked into `~/.local/bin`) plus one
+   `source $ZEFR_HOME/init.zsh` line.
+2. **A Guix adapter, outside the core.** `home/common.scm` stays in dot_files
+   as the consumer. zefr may ship an example `guix/zefr.scm` (a package that
+   installs it into a profile, and a home-service snippet that sets
+   `ZEFR_HOME` and the `homebase` Shepherd timer). Nobody else sees it.
+3. **No Guix-specific defaults in the core.** The `orb-guix` default host
+   (`.tasks.zsh:868`) and the `~/.guix-profile/bin` / `~/.guix-home/profile/bin`
+   PATH entries (`:1601`) become configuration under `ZEFR_CONFIG_DIR`, set by
+   dot_files; the core ships empty defaults.
+4. **No FHS assumptions.** Shebangs of the files that move are already
+   portable (18 `env python3`, 6 `/bin/sh`, 6 env-based `bash`/`sh`, 1
+   `env -S zsh -l`; `/bin/sh` exists on Guix System); step 0 fixes the
+   exceptions: one `#!/bin/zsh` script (find it and use `env`) and
+   `bin/agent-sessions` (`/usr/bin/stat`, `/usr/bin/trash` are macOS paths:
+   look the tools up on `PATH` and fall back).
+5. **Two gates.** Run zefr's suites with no `guix`, `~/.guix-home` or
+   `orb-guix` present (the model is `tests/tasks/no-herdr-smoke.sh`), and run
+   them again inside the real orb-guix container as the Guix gate.
+6. **Foreign-distro guards stay in dot_files.** For example `bin/mr-clone`'s
+   refusal to run `setup-non-guix-links` when `~/.guix-home` exists.
+
 ## 9. Simplifications (Fable, 2026-12-17)
 
 Before the move, so less code moves (quick wins marked QW):
