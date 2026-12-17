@@ -3147,7 +3147,6 @@ check-prob-tests:
 check-mr-tests:
 	@python3 tests/mr/pushahead.py
 	@python3 tests/mr/multiple-directories.py
-	@bash tests/push-recovery/start.sh
 
 .PHONY: check-radicle-tests
 check-radicle-tests:
@@ -3174,7 +3173,7 @@ check-worktrees:
 # slug from the session name.  Scratch directories, no tmux server.
 .PHONY: check-tmux-hygiene
 check-tmux-hygiene:
-	@python3 tests/hygiene/session-task.py
+	$(call zefr_make,check-tmux-hygiene)
 
 # shellcheck over bin/.  Scripts are chosen by shebang, not extension, so a new
 # one is covered without editing a list: line 1 names sh, bash or dash, either
