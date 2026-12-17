@@ -4,8 +4,9 @@
 # Usage: ssh-copy [-n] [-y] [-u USER] [-k KEY.pub] HOST
 #   HOST   a hostname, Host alias or Tailscale name; user@host overrides USER
 #   -u     remote user (default durant)
-#   -k     public key to send (default ~/.ssh/id_ed25519_ds.pub, the key
-#          the remote machine already knows)
+#   -k     public key to send. Default: the ssh-ed25519 ~/.ssh/*.pub whose
+#          comment starts with this machine's $USER@ (the first, if several),
+#          else ~/.ssh/id_ed25519_ds.pub
 #   -y     do not ask; go with the settings as given
 #   -n     print the ssh command instead of running it
 # On a terminal it shows the settings and asks by number whether to change one.
@@ -14,7 +15,16 @@
 set -eu
 
 user=durant
-key=$HOME/.ssh/id_ed25519_ds.pub
+# Public keys here that are Ed25519 and signed (commented) with the local user,
+# e.g. "durant@minius": the like of `grep $USER ~/.ssh/*.pub`, but matching the
+# comment field only so key bytes never match by accident.
+candidates=$(for f in "$HOME"/.ssh/*.pub; do
+    [ -f "$f" ] && awk -v u="${USER:-$(id -un)}" -v f="$f" \
+        '$1 == "ssh-ed25519" && index($NF, u "@") == 1 { print f; exit }' "$f"
+done)
+key=${candidates%%
+*}
+[ -n "$key" ] || key=$HOME/.ssh/id_ed25519_ds.pub
 dry=0
 ask=1
 while getopts nyu:k: opt; do
@@ -44,7 +54,14 @@ if [ "$ask" = 1 ] && [ -t 0 ] && [ -t 1 ]; then
         case $choice in
             '') break ;;
             1) printf 'user [%s]: ' "$user"; read -r v || v=; [ -z "$v" ] || user=$v ;;
-            2) printf 'key [%s]: ' "$key"; read -r v || v=; [ -z "$v" ] || key=$v ;;
+            2) n=0
+               for c in $candidates; do n=$((n + 1)); printf '   %s) %s\n' "$n" "$c"; done
+               printf 'key: number above or a path [%s]: ' "$key"; read -r v || v=
+               case $v in
+                   '') ;;
+                   *[!0-9]*) key=$v ;;
+                   *) pick=$(printf '%s\n' "$candidates" | sed -n "${v}p"); [ -z "$pick" ] || key=$pick ;;
+               esac ;;
             *) echo "Enter 1, 2 or nothing." ;;
         esac
     done
