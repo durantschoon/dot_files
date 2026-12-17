@@ -4,14 +4,14 @@ bin/termux-tailscale	termux/termux-tailscale	1	forward	reads ~/dot_files/termux/
 bin/patch-font-glyphs.py	termux/patch-font-glyphs.py	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
 termux/termux.properties	termux/termux.properties	1	no	DONE 2026-12-17: moved and deleted from dot_files; 
 system/fonts/CascadiaMonoNF-Regular-patched.ttf	termux/CascadiaMonoNF-Regular-patched.ttf	1	no	font rebuilt by patch-font-glyphs.py
-bin/mr-agents	bin/mr-agents	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-agents	bin/mr-agents	2	forward	moves with the runner (agent-relaunch calls it beside .agent-tasks.zsh); baked into .mrconfig/plists: check before removing old path
 bin/mr-clone	bin/mr-clone	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/mr-deregister	bin/mr-deregister	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
-bin/mr-hygiene	bin/mr-hygiene	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-hygiene	bin/mr-hygiene	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/mr-register-worktree	bin/mr-register-worktree	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/mr-worktree-add	bin/mr-worktree-add	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/pushahead-private	bin/pushahead-private	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
-bin/push-recovery	bin/push-recovery	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/push-recovery	bin/push-recovery	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/homebase	bin/homebase	2	forward	baked into .mrconfig/plists: check before removing old path
 bin/shared-dirs	bin/shared-dirs	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
 bin/git-worktree-prune-safe	bin/git-worktree-prune-safe	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
@@ -25,7 +25,7 @@ bin/job-ids	bin/job-ids	3	forward	stub; read by prob-tree and prob-format-migrat
 bin/job-id-prefixes	bin/job-id-prefixes	3	forward	stub; read by prob-tree and prob-format-migrate
 bin/launchd-login-ls	bin/launchd-login-ls	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
 bin/tmux-up	bin/tmux-up	3	no	
-bin/tmux-hygiene	bin/tmux-hygiene	3	no	
+bin/tmux-hygiene	bin/tmux-hygiene	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
 bin/tmux-detach-log	bin/tmux-detach-log	3	no	
 bin/agent-login-check	bin/agent-login-check	3	forward	agent-login-check path baked in every plist and relaunch definition
 bin/agent-notify	bin/agent-notify	3	no	
