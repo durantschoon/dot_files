@@ -17,6 +17,16 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 zefr=$here/zefr
 show=0; [ "${1:-}" = --show ] && show=1
 
+# Never write settings that point into a linked worktree: this repo's main checkout
+# is the one the machine uses (a worktree is deleted when its branch ships).
+if [ "$show" != 1 ]; then
+    _top=$(cd "$here/.." && pwd -P)
+    if [ "$(git -C "$_top" rev-parse --git-dir 2>/dev/null)" != "$(git -C "$_top" rev-parse --git-common-dir 2>/dev/null)" ]; then
+        echo "zefr-owner-config: $_top is a linked worktree; run it from the main checkout" >&2
+        exit 64
+    fi
+fi
+
 central=""
 for d in central-command media-announce; do
     if [ -d "$HOME/Repos/ds/$d/.git" ]; then central=$HOME/Repos/ds/$d; break; fi
@@ -34,6 +44,12 @@ else
     echo "zefr-owner-config: no central repo under ~/Repos/ds (central-command or media-announce); stacks, reports and the queue keep their defaults" >&2
 fi
 set_kv ZEFR_RECORDS_DIR "\$HOME/Repos/AGENTS/push-recovery"
+# The two mrconfig files this owner keeps in this repo: the committed one (public
+# repos) and the private submodule's list of private repos.
+_df=$(cd "$here/.." && pwd -P)
+_dfr=\$HOME/${_df#"$HOME"/}
+[ -f "$_df/.mrconfig" ] && set_kv ZEFR_MR_PUBLIC "$_dfr/.mrconfig"
+[ -f "$_df/private/mrconfig" ] && set_kv ZEFR_MR_PRIVATE "$_dfr/private/mrconfig"
 # Settings an earlier version wrote that nothing reads any more (the loose-ends queue and the
 # autosave are hooks now): drop them from the config file.
 if [ "$show" != 1 ] && [ -r "${ZEFR_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/zefr}/config" ]; then
