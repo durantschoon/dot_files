@@ -134,4 +134,31 @@ command rm -f "$T/home/.config/zefr/config"
 out=$(run env ZEFR_REPOS_DIR="$T/nowhere" sh "$T/c/bin/check-zefr"); rc=$?
 case $out in *SKIP*) [ $rc -eq 0 ] && ok "8 no zefr: SKIP, exit 0" || bad "8 skip rc" ;; *) bad "8 skip: $out" ;; esac
 
+# 9. zefr set, the queue and autosave settings, and the owner's config script
+command rm -f "$T/home/.config/zefr/config"
+out=$(run sh "$Z" set ZEFR_STACK_DIR='$HOME/s/stack' 2>&1); rc=$?
+[ $rc -eq 0 ] && [ "$(run sh "$Z" where stack)" = "$T/home/s/stack" ] && ok "9 set writes a setting that where reads (\$HOME/ expands)" || bad "9 set rc=$rc: $out"
+run sh "$Z" set ZEFR_STACK_DIR="$T/other/stack" >/dev/null 2>&1
+[ "$(grep -c '^ZEFR_STACK_DIR=' "$T/home/.config/zefr/config")" = 1 ] && [ "$(run sh "$Z" where stack)" = "$T/other/stack" ] && ok "9 set replaces the same key, never duplicates it" || bad "9 set replace"
+for bad_kv in 'ZEFR_STACK_DIR=relative/path' 'ZEFR_STACK_DIR=~/x' 'ZEFR_CONFIG_DIR=/x' 'PATH=/x' 'noequals'; do
+    run sh "$Z" set "$bad_kv" >/dev/null 2>&1; [ $? -eq 64 ] && ok "9 set refuses $bad_kv" || bad "9 set accepted $bad_kv"
+done
+[ "$(run sh "$Z" where queue)" = "$T/home/.local/state/zefr/queue" ] && ok "9 queue defaults under the state dir" || bad "9 queue default"
+run sh "$Z" where autosave >/dev/null 2>&1; [ $? -eq 1 ] && ok "9 autosave is unset until configured" || bad "9 autosave default"
+run sh "$Z" set ZEFR_AUTOSAVE_CMD="$T/auto.sh" >/dev/null 2>&1
+[ "$(run sh "$Z" where autosave)" = "$T/auto.sh" ] && ok "9 autosave reads back" || bad "9 autosave"
+# the owner config: whichever central repo exists, and the records directory
+command rm -f "$T/home/.config/zefr/config"
+mkdir -p "$T/home/Repos/ds/media-announce/.git" "$T/home/Repos/ds/media-announce/scripts"
+: > "$T/home/Repos/ds/media-announce/scripts/autosave.sh"
+mkdir -p "$T/oc/bin"; cp "$Z" "$REPO/bin/zefr-owner-config" "$T/oc/bin/"
+out=$(run sh "$T/oc/bin/zefr-owner-config" --show)
+case $out in *'ZEFR_STACK_DIR=$HOME/Repos/ds/media-announce/docs/problem-stack'*'ZEFR_AUTOSAVE_CMD=$HOME/Repos/ds/media-announce/scripts/autosave.sh'*'ZEFR_RECORDS_DIR=$HOME/Repos/AGENTS/push-recovery'*) ok "9 owner config finds media-announce and the old autosave name" ;; *) bad "9 owner --show: $out" ;; esac
+[ ! -e "$T/home/.config/zefr/config" ] && ok "9 --show writes nothing" || bad "9 --show wrote"
+run sh "$T/oc/bin/zefr-owner-config" >/dev/null 2>&1
+[ "$(run sh "$Z" where stack)" = "$T/home/Repos/ds/media-announce/docs/problem-stack" ] && [ "$(run sh "$Z" where records)" = "$T/home/Repos/AGENTS/push-recovery" ] \
+  && ok "9 owner config writes, and where reads it back" || bad "9 owner write"
+run sh "$T/oc/bin/zefr-owner-config" >/dev/null 2>&1
+[ "$(grep -c '^ZEFR_STACK_DIR=' "$T/home/.config/zefr/config")" = 1 ] && ok "9 owner config is idempotent" || bad "9 owner idempotence"
+
 exit $fail

@@ -1,0 +1,42 @@
+#!/usr/bin/env sh
+# zefr-owner-config -- write this owner's zefr settings into the config file.
+#
+# The scripts in zefr no longer know where the author keeps the "central"
+# repository (problem stacks, hygiene reports, the loose-ends queue, the
+# autosave script) or the push-recovery records. They ask `zefr where ...`, and
+# this script is what answers for this owner: it finds whichever of
+# ~/Repos/ds/central-command or ~/Repos/ds/media-announce exists (the rename is
+# still open) and records the paths with `zefr set`. Idempotent; run by the
+# fixups line of the zefr section in private/mrconfig, and by hand:
+#
+#   bin/zefr-owner-config           write the settings
+#   bin/zefr-owner-config --show    print what it would write, change nothing
+#
+# This is the owner's data, so it lives here, not in zefr.
+here=$(cd "$(dirname "$0")" && pwd -P)
+zefr=$here/zefr
+show=0; [ "${1:-}" = --show ] && show=1
+
+central=""
+for d in central-command media-announce; do
+    if [ -d "$HOME/Repos/ds/$d/.git" ]; then central=$HOME/Repos/ds/$d; break; fi
+done
+
+set_kv() {
+    if [ "$show" = 1 ]; then echo "$1=$2"; else "$zefr" set "$1=$2" >/dev/null; fi
+}
+
+if [ -n "$central" ]; then
+    set_kv ZEFR_STACK_DIR  "\$HOME/${central#"$HOME"/}/docs/problem-stack"
+    set_kv ZEFR_REPORT_DIR "\$HOME/${central#"$HOME"/}/docs"
+    set_kv ZEFR_QUEUE_DIR  "\$HOME/${central#"$HOME"/}/logs/loose-ends-queue"
+    for s in autosave-worktrees.sh autosave.sh; do
+        if [ -e "$central/scripts/$s" ]; then
+            set_kv ZEFR_AUTOSAVE_CMD "\$HOME/${central#"$HOME"/}/scripts/$s"; break
+        fi
+    done
+else
+    echo "zefr-owner-config: no central repo under ~/Repos/ds (central-command or media-announce); stacks, reports and the queue keep their defaults" >&2
+fi
+set_kv ZEFR_RECORDS_DIR "\$HOME/Repos/AGENTS/push-recovery"
+[ "$show" = 1 ] || echo "zefr-owner-config: settings written (zefr where --all shows them)"
