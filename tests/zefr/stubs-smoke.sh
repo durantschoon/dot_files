@@ -14,7 +14,7 @@ trap 'command rm -rf "$T"' EXIT
 fail=0
 ok()  { printf 'ok   %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fail=1; }
-STUBS="git-worktree-prune-safe mr-deregister pushahead-private launchd-login-ls shared-dirs mr-register-worktree mr-worktree-add mr-hygiene tmux-hygiene push-recovery agent-repo-rename agent-resume prep-overnight priority_roll.py git-safe-to-delete"
+STUBS="git-worktree-prune-safe mr-deregister pushahead-private launchd-login-ls shared-dirs mr-register-worktree mr-hygiene tmux-hygiene push-recovery agent-repo-rename agent-resume prep-overnight priority_roll.py git-safe-to-delete"
 
 mkdir -p "$T/df/bin" "$T/home" "$T/zefr/bin"
 cp "$REPO/bin/zefr" "$T/df/bin/"

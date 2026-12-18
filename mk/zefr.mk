@@ -102,3 +102,10 @@ check-zefr-leaves:
 .PHONY: check-zefr-hooks
 check-zefr-hooks:
 	@./tests/zefr-hooks/hooks-smoke.sh
+
+# How far dot_files' live copies of the not-yet-moved scripts have drifted from zefr's
+# (a warning, never a failure; SKIP without a zefr checkout). Part of `check'.
+.PHONY: check-zefr-drift
+check-zefr-drift:
+	@./bin/check-zefr-drift
+

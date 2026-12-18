@@ -212,13 +212,14 @@ run_mr_hygiene() {
   command -v python3 >/dev/null 2>&1 || { log "mr-hygiene: no python3 on PATH; skipped"; return 1; }
   command -v mr >/dev/null 2>&1 || { log "mr-hygiene: no mr on PATH; skipped"; return 1; }
   # The mr-hygiene shipped beside this script, so the pair always matches.
-  if "$(dirname "$0")/mr-hygiene" --quiet >>"$state_dir/mr-hygiene.out" 2>&1; then
-    touch "$hygiene_stamp"
-    log "mr-hygiene: ok"
-  else
-    log "mr-hygiene: FAILED (see $state_dir/mr-hygiene.out)"
-    return 1
-  fi
+  "$(dirname "$0")/mr-hygiene" --quiet >>"$state_dir/mr-hygiene.out" 2>&1
+  case $? in
+    0) touch "$hygiene_stamp"; log "mr-hygiene: ok" ;;
+    # 69: bin/mr-hygiene is a forwarding stub and this machine has no zefr checkout
+    # (mr-clone zefr). Say so once an hour, as skipped, instead of a failure.
+    69) log "mr-hygiene: skipped, no zefr checkout here (mr-clone zefr)" ;;
+    *) log "mr-hygiene: FAILED (see $state_dir/mr-hygiene.out)"; return 1 ;;
+  esac
 }
 
 # The queue's applier is the only writer of LOOSE-ENDS.md; this only asks it to

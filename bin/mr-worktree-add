@@ -1,5 +1,94 @@
-#!/usr/bin/env sh
-# mr-worktree-add -- moved to zefr (bin/mr-worktree-add there); `zefr mr-worktree-add` is the same command.
-# This stub keeps the old path working for callers that name it
-# (docs/zefr-manifest.tsv). With no zefr checkout it says how to get one (exit 69).
-exec "$(cd "$(dirname "$0")" && pwd -P)/zefr" mr-worktree-add "$@"
+#!/bin/sh
+# mr-worktree-add -- the `git worktree add' step of an envelope worktree's mr checkout line.
+#
+#   mr-worktree-add PRIMARY PATH BRANCH
+#
+# PRIMARY  the checkout that holds the real .git (…/ENVELOPE_MAIN)
+# PATH     where the worktree goes ("$MR_REPO" in a checkout line)
+# BRANCH   the branch it checks out
+#
+# A bare `git worktree add' fails when PATH already holds something, and
+# something often does: an agent registered with its root in PATH writes
+# PATH/logs/<name>.task before the worktree exists, and mr creates the directory.
+# This helper makes the add succeed without deleting anything:
+#
+#   PATH is already a worktree of PRIMARY   nothing to do (safe to repeat)
+#   PATH missing or empty                   git worktree add
+#   PATH holds files                        set them aside, add the worktree, then
+#                                           move each back unless the worktree has
+#                                           the same name; those stay in
+#                                           PATH.collision-<stamp>/, named on stderr
+#   BRANCH is only on the remote            fetched first, so the add can track it
+#
+# Nothing is overwritten or removed.  If the add fails, what was set aside goes
+# back where it was.  Tests: tests/mr/worktree-add.py (make check-mr-tests).
+set -eu
+
+if [ "$#" -ne 3 ]; then
+  echo "usage: mr-worktree-add PRIMARY PATH BRANCH" >&2
+  exit 2
+fi
+target=$2
+branch=$3
+# PRIMARY is usually "$MR_REPO/../ENVELOPE_MAIN", a path through PATH itself, which
+# is set aside below: resolve it while PATH is still there.
+primary=$(cd "$1" && pwd -P) || {
+  echo "mr-worktree-add: no primary checkout at $1" >&2
+  exit 1
+}
+
+common_dir() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
+
+# Already a worktree of this primary: nothing to do.
+if [ -e "$target/.git" ]; then
+  here=$(common_dir "$target" || true)
+  there=$(common_dir "$primary" || true)
+  if [ -n "$here" ] && [ "$here" = "$there" ]; then
+    echo "mr-worktree-add: $target is already a worktree of $primary"
+    exit 0
+  fi
+fi
+
+# A branch that exists only on the remote is fetched so the add can track it.
+if ! git -C "$primary" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null \
+  && ! git -C "$primary" rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
+  git -C "$primary" fetch --quiet origin "$branch" 2>/dev/null || true
+fi
+
+# Something in the way: set it aside under a name next to PATH.
+aside=
+if [ -d "$target" ] && [ -n "$(ls -A "$target")" ]; then
+  aside="$target.aside.$$"
+  mv "$target" "$aside"
+fi
+
+if ! git -C "$primary" worktree add "$target" "$branch"; then
+  if [ -n "$aside" ]; then
+    # The add may have left an empty directory behind; the original goes back.
+    rmdir "$target" 2>/dev/null || true
+    mv "$aside" "$target"
+    echo "mr-worktree-add: add failed; $target is back as it was" >&2
+  fi
+  exit 1
+fi
+
+[ -n "$aside" ] || exit 0
+
+# Move back what does not collide with the worktree's own files.
+for entry in "$aside"/* "$aside"/.[!.]* "$aside"/..?*; do
+  [ -e "$entry" ] || [ -L "$entry" ] || continue
+  name=${entry##*/}
+  if [ -e "$target/$name" ] || [ -L "$target/$name" ]; then
+    continue
+  fi
+  mv "$entry" "$target/$name"
+done
+
+if [ -z "$(ls -A "$aside")" ]; then
+  rmdir "$aside"
+else
+  kept="$target.collision-$(date +%Y%m%d-%H%M%S)"
+  mv "$aside" "$kept"
+  echo "mr-worktree-add: these had the same name as files in the worktree and stay in $kept:" >&2
+  ls -A "$kept" >&2
+fi
