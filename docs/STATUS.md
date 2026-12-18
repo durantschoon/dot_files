@@ -66,3 +66,31 @@ run one by one.
 | `tests/tasks/no-job-word.zsh` | 1 hit: `.shared.zshenv:195` (stops `make check-tasks-tests`) |
 
 Manifest of what moves where: `docs/zefr-manifest.tsv`. Plan: `docs/ZEFR_INVENTORY.md`.
+
+## zefr extraction: PAUSED 2026-12-17 (a safe stopping point)
+
+Stopped on purpose, on Fable's advice, after the first flips showed that moving the
+leaves while the trunk stays live creates mixed pairs. State:
+
+- **Flipped to forwarding stubs in `bin/` (run zefr's copy):** git-worktree-prune-safe,
+  shared-dirs, mr-deregister, pushahead-private, launchd-login-ls, mr-register-worktree,
+  mr-hygiene, tmux-hygiene, push-recovery, agent-repo-rename, agent-resume, prep-overnight,
+  priority_roll.py, git-safe-to-delete. (`mr-worktree-add` was moved back to a real file:
+  every `mr update` of an envelope repo runs it.) Termux files live only in zefr.
+- **Still the live copies in dot_files:** `.tasks.zsh`, `.agent-tasks.zsh`, `.jobs.zsh`,
+  `.agent-jobs.zsh`, `herdr.zsh`, `mr.zsh`, `homebase`, `task-tee`, `agent-login-check`,
+  `agent-watchdog`, `mr-agents`, `claude-launch`, `agent-state-*`, `prob-*`,
+  `worktree_hygiene.py`. zefr holds converted copies of these (hooks and settings
+  instead of the owner's paths); `make check-zefr-drift` says how far they differ.
+- **Rule until they move:** edit dot_files first, mirror into zefr the same session. The
+  runner closure (everything in that list, with `agent-login-check` and the `.aliases`
+  loaders) moves **in one step on a branch**, tested in both repos, not piecemeal.
+- **Last known good with every script a real file:** `af0fa02`. Each flip is its own
+  merge commit and can be reverted one at a time (`git revert -m 1 <merge>`).
+- **Before more work, on every machine:** `cd ~/dot_files && git pull`, make sure zefr is
+  cloned (`mr-clone zefr`, then `bin/zefr link <path>`), and `bin/zefr where --all` shows
+  the settings. A machine that pulled dot_files without zefr gets exit 69 and a hint from
+  the stubs; the homebase tick logs "mr-hygiene: skipped" instead of failing.
+- **Not touched on purpose:** `agent-repair` (38 stored definitions have unrelated pending
+  repairs; the stored `agent-login-check` path stays valid because it is still a real file).
+

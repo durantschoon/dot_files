@@ -1,0 +1,31 @@
+#!/usr/bin/env sh
+# check-zefr-drift -- how far dot_files' live copies have drifted from zefr's.
+#
+# Until the runner closure moves in one step, the scripts that are NOT forwarding stubs
+# exist twice (dot_files runs its own; zefr holds the extracted, converted copy). The
+# rule: edits land in dot_files first and are mirrored to zefr in the same session.
+# This lists each file that differs and by how many diff lines. A warning, never a
+# failure; SKIP where there is no zefr checkout. `make check-zefr-drift`.
+here=$(cd "$(dirname "$0")/.." && pwd -P)
+zefr="$here/bin/zefr"
+home=$("$zefr" where home 2>/dev/null) || { echo "check-zefr-drift: SKIP -- no zefr checkout on this machine (mr-clone zefr)"; exit 0; }
+n=0; total=0
+for f in .tasks.zsh .agent-tasks.zsh .jobs.zsh .agent-jobs.zsh herdr.zsh mr.zsh bin/*; do
+    [ -f "$here/$f" ] && [ -f "$home/$f" ] || continue
+    # a forwarding stub is not a copy
+    if grep -q 'zefr" [a-z]' "$here/$f" 2>/dev/null && head -c 2 "$here/$f" | grep -q '#!'; then
+        grep -q '^exec ".*/zefr" ' "$here/$f" 2>/dev/null && continue
+    fi
+    [ -L "$here/$f" ] && continue
+    d=$(diff "$here/$f" "$home/$f" 2>/dev/null | grep -c '^[<>]')
+    if [ "$d" -gt 0 ]; then
+        printf 'check-zefr-drift: %-28s differs (%s lines)\n' "$f" "$d"
+        n=$((n + 1)); total=$((total + d))
+    fi
+done
+if [ "$n" -eq 0 ]; then
+    echo "check-zefr-drift: ok -- no live copy differs from zefr's"
+else
+    echo "check-zefr-drift: $n file(s) differ ($total diff lines): mirror edits into zefr until the runner closure flips"
+fi
+exit 0
