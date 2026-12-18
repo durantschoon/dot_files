@@ -152,6 +152,14 @@ if [ -t 0 ]; then
     echo "         fix: sudo chown $USER $GPG_TTY   (Tailscale SSH leaves its ptys owned by root; openssh does not)"
     exit 1
   fi
+  # A pinentry that is already open holds the agent's one prompt slot, so the
+  # test signing below would queue behind it with nothing on this terminal.
+  open_pins=$(pgrep -x pinentry-mac 2>/dev/null | tr '\n' ' ')
+  if [ -n "$open_pins" ]; then
+    echo "    [--] pinentry : a passphrase dialog is already open (pid ${open_pins%% *}), probably on this Mac's own screen; signing would queue behind it"
+    echo "         fix: answer or cancel that window, or: gpgconf --kill gpg-agent; pkill -x pinentry-mac"
+    exit 1
+  fi
   echo "    signing a test message through the agent (may prompt for the passphrase)..."
   tmpdir=${TMPDIR:-/tmp}
   if [ "$FLAVOR" = "$FLAVOR_TERMUX" ] && [ -z "${TMPDIR:-}" ]; then
