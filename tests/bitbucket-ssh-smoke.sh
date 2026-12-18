@@ -71,4 +71,34 @@ ssh -G -F "$HOME/.ssh/config" git@ssh.bitbucket.org > "$tmp/alternate" 2>/dev/nu
 grep -qx 'hostname altssh.bitbucket.org' "$tmp/alternate"
 grep -qx 'port 443' "$tmp/alternate"
 grep -qx 'identityfile ~/.ssh/alternate' "$tmp/alternate"
+
+# Where gpg-agent is the ssh agent, Bitbucket blocks get pinned to it (once);
+# a block that already names an IdentityAgent keeps it, other hosts are
+# untouched, and BITBUCKET_IDENTITY_AGENT=none skips the pin.
+export HOME="$tmp/agent"
+mkdir -p "$HOME/.ssh" "$HOME/.gnupg"
+printf 'enable-ssh-support\n' > "$HOME/.gnupg/gpg-agent.conf"
+cat > "$HOME/.ssh/config" <<'EOF'
+Host bitbucket.org ssh.bitbucket.org bitbucket.org-si
+  User git
+  IdentityFile ~/.ssh/si
+Host bitbucket.org-kept ssh.bitbucket.org
+  IdentityAgent /kept.sock
+Host other.example
+  HostName other.example
+EOF
+cp "$HOME/.ssh/config" "$tmp/agent-before"
+BITBUCKET_IDENTITY_AGENT='~/agent.sock' sh "$root/bin/setup-bitbucket-ssh"
+ssh -G -F "$HOME/.ssh/config" git@ssh.bitbucket.org > "$tmp/pinned" 2>/dev/null
+grep -q "^identityagent .*/agent.sock$" "$tmp/pinned"   # ssh expands ~ from passwd, not $HOME
+test "$(grep -c 'agent.sock' "$HOME/.ssh/config")" = 1
+grep -qx '  IdentityAgent /kept.sock' "$HOME/.ssh/config"
+ssh -G -F "$HOME/.ssh/config" other.example > "$tmp/other" 2>/dev/null
+! grep -q 'agent.sock' "$tmp/other"
+cp "$HOME/.ssh/config" "$tmp/pinned-once"
+BITBUCKET_IDENTITY_AGENT='~/agent.sock' sh "$root/bin/setup-bitbucket-ssh"
+cmp "$tmp/pinned-once" "$HOME/.ssh/config"
+cat "$tmp/agent-before" > "$HOME/.ssh/config"
+BITBUCKET_IDENTITY_AGENT=none sh "$root/bin/setup-bitbucket-ssh"
+cmp "$tmp/agent-before" "$HOME/.ssh/config"
 echo 'Bitbucket SSH smoke checks passed.'

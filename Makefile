@@ -1620,10 +1620,20 @@ check-ssh-with-gpg-for-egress:
 	if [ "$$SSH_AUTH_SOCK" = "$$sock" ]; then \
 	  echo "    [ok] this shell: SSH_AUTH_SOCK -> gpg-agent"; \
 	else \
-	  rc=1; \
-	  echo "    [--] this shell: SSH_AUTH_SOCK=$${SSH_AUTH_SOCK:-<unset>}"; \
-	  echo "         fix: export SSH_AUTH_SOCK=\"\$$(gpgconf --list-dirs agent-ssh-socket)\"; unset SSH_AGENT_PID"; \
-	  echo "              (or open a new terminal; never 'eval \$$(ssh-agent -s)')"; \
+	  unpinned=""; \
+	  for h in github.com ssh.bitbucket.org; do \
+	    ia=$$(ssh -G "git@$$h" 2>/dev/null | sed -n 's/^identityagent //p'); \
+	    case $$ia in "$$sock") ;; *) unpinned="$$unpinned $$h" ;; esac; \
+	  done; \
+	  if [ -z "$$unpinned" ]; then \
+	    echo "    [ok] forges   : github.com, ssh.bitbucket.org pin gpg-agent (IdentityAgent in ~/.ssh/config);"; \
+	    echo "                    this shell's SSH_AUTH_SOCK=$${SSH_AUTH_SOCK:-<unset>} does not matter for them"; \
+	  else \
+	    rc=1; \
+	    echo "    [--] this shell: SSH_AUTH_SOCK=$${SSH_AUTH_SOCK:-<unset>}, and$$unpinned do not pin gpg-agent"; \
+	    echo "         fix: make setup-bitbucket-ssh   (pins the Bitbucket blocks), or IdentityAgent in each Host block;"; \
+	    echo "              for this shell only: export SSH_AUTH_SOCK=\"\$$(gpgconf --list-dirs agent-ssh-socket)\"; unset SSH_AGENT_PID"; \
+	  fi; \
 	fi; \
 	keys=$$(gpg-connect-agent 'keyinfo --ssh-list --ssh-fpr' /bye 2>/dev/null | grep '^S KEYINFO'); \
 	if [ -z "$$keys" ]; then \
