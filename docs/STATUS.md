@@ -69,6 +69,8 @@ Manifest of what moves where: `docs/zefr-manifest.tsv`. Plan: `docs/ZEFR_INVENTO
 
 ## zefr extraction: PAUSED 2026-12-17 (a safe stopping point)
 
+**To resume, read [`docs/ZEFR_RESUME.md`](ZEFR_RESUME.md) first.**
+
 Stopped on purpose, on Fable's advice, after the first flips showed that moving the
 leaves while the trunk stays live creates mixed pairs. State:
 
