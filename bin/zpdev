@@ -1,16 +1,19 @@
 #!/bin/sh
-# fpdev -- launch the dev Freeplane build (clojure-plugin fork) in the background.
+# zpdev -- launch ZPlane, the Freeplane build of Durant's fork (clojure plugin),
+# in the background.
 #
-# Usage: fpdev [map.mm ...]     (default map: ~/MindMaps/proton_era/ProtonMetaMap.mm)
-# Log:   /tmp/fp.log            (look there for "Clojure nREPL server on 127.0.0.1:<port>")
+# Usage: zpdev [map.mm ...]     (default map: ~/MindMaps/proton_era/ProtonMetaMap.mm)
+# Log:   /tmp/fp.log            (ZPDEV_LOG; look there for "Clojure nREPL server on 127.0.0.1:<port>")
 # Profile: ~/.config/freeplane/1.12.x (NOT the installed app's ~/.freeplane/1.12.x).
 #          A shell that sets XDG_CONFIG_HOME moves it to $XDG_CONFIG_HOME/freeplane/1.12.x;
 #          the Dock and Spotlight launcher has no shell environment, so it uses ~/.config.
+#          Which program uses which profile, and why ZPlane has exactly one:
+#          docs/FREEPLANE_PROFILES.md.
 # Needs a built tree: cd ~/Repos/others/freeplane && ./gradlew build -x test
-# JAVA_HOME is set here because the Spotlight launcher (fpdev-make-launcher)
+# JAVA_HOME is set here because the Spotlight launcher (zpdev-make-launcher)
 # starts with no shell environment.
 #
-# With FP_CUSTOMIZATIONS_DIR in fpdev.rc the start is `bb metamap` there (see the
+# With FP_CUSTOMIZATIONS_DIR in zpdev.rc the start is `bb metamap` there (see the
 # block before the final start); the options below then describe the fallback.
 #
 # Edit-state hooks (red X on the first edit, "done editing?" on save), optional:
@@ -34,32 +37,52 @@
 #                       macOS notification.  Unset or 0 changes nothing; it
 #                       does not turn the switch off again.
 #
+# Icon, optional:
+#   ZPDEV_ICON_STYLE    which ZPlane mark bin/zpdev-make-icon paints (tile, the
+#                       default; badge; overprint).  See ~/Repos/AGENTS/zplane-icon/.
+#
 # The launcher has no environment to set these in, so this script first reads
-# ~/dot_files/private/fpdev.rc when it exists (plain sh, e.g. one line
+# ~/dot_files/private/zpdev.rc when it exists (plain sh, e.g. one line
 # `FP_EDIT_STATE_DIR=...').  The path lives there because this repo is public.
 FP_HOME="${FP_HOME:-$HOME/Repos/others/freeplane}"
-FPDEV_RC="${FPDEV_RC:-$HOME/dot_files/private/fpdev.rc}"
+ZPDEV_RC="${ZPDEV_RC:-${FPDEV_RC:-}}"  # fallback: FPDEV_RC is the old name
+if [ -z "$ZPDEV_RC" ]; then
+    ZPDEV_RC="$HOME/dot_files/private/zpdev.rc"
+    [ -f "$ZPDEV_RC" ] || ZPDEV_RC="$HOME/dot_files/private/fpdev.rc"  # fallback: the rc's old name
+fi
+ZPDEV_LOG="${ZPDEV_LOG:-${FPDEV_LOG:-/tmp/fp.log}}"  # fallback: FPDEV_LOG is the old name
 # shellcheck source=/dev/null
-[ -f "$FPDEV_RC" ] && . "$FPDEV_RC"
+[ -f "$ZPDEV_RC" ] && . "$ZPDEV_RC"
 export JAVA_HOME="${JAVA_HOME:-$HOME/.sdkman/candidates/java/current}"
 # freeplane.sh passes -Xdock:icon=BIN/freeplane256.png, which macOS upscales
 # blurrily in the cmd-tab switcher. freeplane.sh puts the caller's JAVA_OPTS
 # after its own flags, so this 512px icon (from the source tree) wins.
 FP_ICON="$FP_HOME/freeplane/src/editor/resources/images/Freeplane_frame_icon_512x512.png"
-# The same icon with a DEV banner, so the dev build and the installed
+# The ZPlane icon (that icon with a ZPlane mark), so ZPlane and the installed
 # Freeplane can be told apart in the Dock and the cmd-tab switcher.  Made
-# once by fpdev-make-icon and kept in ~/.cache; remade when the source icon
-# is newer.  If it cannot be made, the plain icon is used.
-FP_DEV_ICON="$HOME/.cache/fpdev/freeplane-dev-512.png"
+# once by zpdev-make-icon and kept in ~/.cache/zpdev; remade when the source
+# icon is newer or ZPDEV_ICON_STYLE changed.  If it cannot be made, the plain
+# icon is used.
+ZP_ICON="$HOME/.cache/zpdev/zplane-512.png"
+ZP_ICON_STYLE="${ZPDEV_ICON_STYLE:-default}"
+# Legacy copy: freeplane-customizations' bb.edn still reads the icon from the
+# old fpdev path; keep writing it until that product stage switches bb.edn to
+# ~/.cache/zpdev/zplane-512.png, then drop these lines.
+ZP_LEGACY_ICON="$HOME/.cache/fpdev/freeplane-dev-512.png"
 if [ -f "$FP_ICON" ]; then
     # find -newer because POSIX test has no -nt.
-    if [ ! -f "$FP_DEV_ICON" ] || [ -n "$(find "$FP_ICON" -newer "$FP_DEV_ICON" 2>/dev/null)" ]; then
-        mkdir -p "${FP_DEV_ICON%/*}"
-        if ! PATH="$PATH:/usr/bin" python3 "$(dirname "$0")/fpdev-make-icon" "$FP_ICON" "$FP_DEV_ICON" 2>/dev/null; then
-            rm -f "$FP_DEV_ICON"
+    if [ ! -f "$ZP_ICON" ] || [ -n "$(find "$FP_ICON" -newer "$ZP_ICON" 2>/dev/null)" ] \
+        || [ "$(cat "$ZP_ICON.style" 2>/dev/null)" != "$ZP_ICON_STYLE" ]; then
+        mkdir -p "${ZP_ICON%/*}" "${ZP_LEGACY_ICON%/*}"
+        if PATH="$PATH:/usr/bin" python3 "$(dirname "$0")/zpdev-make-icon" ${ZPDEV_ICON_STYLE:+--style "$ZPDEV_ICON_STYLE"} \
+            "$FP_ICON" "$ZP_ICON" 2>/dev/null; then
+            echo "$ZP_ICON_STYLE" > "$ZP_ICON.style"
+            cp "$ZP_ICON" "$ZP_LEGACY_ICON"
+        else
+            rm -f "$ZP_ICON" "$ZP_ICON.style" "$ZP_LEGACY_ICON"
         fi
     fi
-    [ -f "$FP_DEV_ICON" ] && FP_ICON=$FP_DEV_ICON
+    [ -f "$ZP_ICON" ] && FP_ICON=$ZP_ICON
     export JAVA_OPTS="-Xdock:icon=$FP_ICON ${JAVA_OPTS:-}"
 fi
 FP_MAP_ARG=${1:-}   # what the user asked for, before the default and the hooks are added
@@ -77,11 +100,11 @@ if [ "${FP_EDIT_STATE:-1}" = 1 ] && [ -n "${FP_EDIT_STATE_DIR:-}" ] && [ -f "$FP
     fi
 fi
 # fp_notice TEXT: tell the user something they should not miss, wherever
-# fpdev was started from: stderr for a terminal, a notification for the Dock.
+# zpdev was started from: stderr for a terminal, a notification for the Dock.
 fp_notice() {
-    echo "fpdev: $1" >&2
+    echo "zpdev: $1" >&2
     if command -v osascript >/dev/null 2>&1; then
-        osascript -e "display notification \"$1\" with title \"Freeplane Dev\"" >/dev/null 2>&1 || true
+        osascript -e "display notification \"$1\" with title \"ZPlane\"" >/dev/null 2>&1 || true
     fi
 }
 if [ "${FP_ALLOW_SCRIPT_EXEC:-0}" = 1 ]; then
@@ -93,13 +116,13 @@ if [ "${FP_ALLOW_SCRIPT_EXEC:-0}" = 1 ]; then
         # Freeplane reads this file at start and writes it back at exit, so
         # the line has to be in place before the start.  Other lines are kept.
         mkdir -p "${FP_PROPS%/*}"
-        { grep -vs "^$FP_EXEC_KEY *=" "$FP_PROPS"; echo "$FP_EXEC_KEY=true"; } > "$FP_PROPS.fpdev" \
-            && mv "$FP_PROPS.fpdev" "$FP_PROPS"
-        FP_EXEC_NOTE="was just turned on by fpdev"
+        { grep -vs "^$FP_EXEC_KEY *=" "$FP_PROPS"; echo "$FP_EXEC_KEY=true"; } > "$FP_PROPS.zpdev" \
+            && mv "$FP_PROPS.zpdev" "$FP_PROPS"
+        FP_EXEC_NOTE="was just turned on by zpdev"
     fi
-    fp_notice "Scripts in the dev Freeplane may run other programs: Permit to execute other applications $FP_EXEC_NOTE (FP_ALLOW_SCRIPT_EXEC in fpdev.rc)."
+    fp_notice "Scripts in ZPlane may run other programs: Permit to execute other applications $FP_EXEC_NOTE (FP_ALLOW_SCRIPT_EXEC in zpdev.rc)."
 fi
-# With FP_CUSTOMIZATIONS_DIR set (fpdev.rc), start exactly what `just metamap`
+# With FP_CUSTOMIZATIONS_DIR set (zpdev.rc), start exactly what `just metamap`
 # starts: `bb metamap` there adds the edit-state hooks, the split warning and
 # the icon.  So the Dock and Spotlight launcher and the terminal do the same.
 # Falls back to the direct start below when the directory or bb is missing,
@@ -111,10 +134,10 @@ if [ "${FP_EDIT_STATE:-1}" = 1 ] && [ -f "${FP_CUSTOMIZATIONS_DIR:-/nonexistent}
         export FREEPLANE_ROOT="$FP_HOME"
         cd "$FP_CUSTOMIZATIONS_DIR" || exit 1
         # shellcheck disable=SC2086  # FP_MAP_ARG is empty or one path
-        nohup bb metamap ${FP_MAP_ARG:+"$FP_MAP_ARG"} > "${FPDEV_LOG:-/tmp/fp.log}" 2>&1 &
+        nohup bb metamap ${FP_MAP_ARG:+"$FP_MAP_ARG"} > "$ZPDEV_LOG" 2>&1 &
         exit 0
     fi
-    echo "fpdev: bb not found; starting without the split warning" >&2
+    echo "zpdev: bb not found; starting without the split warning" >&2
 fi
-cd "$FP_HOME/BIN" || { echo "fpdev: no build at $FP_HOME/BIN" >&2; exit 1; }
-nohup ./freeplane.sh "$@" > "${FPDEV_LOG:-/tmp/fp.log}" 2>&1 &
+cd "$FP_HOME/BIN" || { echo "zpdev: no build at $FP_HOME/BIN" >&2; exit 1; }
+nohup ./freeplane.sh "$@" > "$ZPDEV_LOG" 2>&1 &

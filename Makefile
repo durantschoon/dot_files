@@ -3171,10 +3171,12 @@ check-mr-tests:
 check-radicle-tests:
 	@sh tests/radicle-smoke.sh
 
-.PHONY: check-fpdev
-check-fpdev:
-	@sh tests/fpdev/hooks.sh
-	@sh tests/fpdev/stop.sh
+.PHONY: check-zpdev check-fpdev
+check-zpdev:
+	@sh tests/zpdev/hooks.sh
+	@sh tests/zpdev/stop.sh
+# check-fpdev: the pre-stage-48 name, kept as an alias.
+check-fpdev: check-zpdev
 
 .PHONY: check-homebase
 check-homebase:

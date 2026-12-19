@@ -149,7 +149,7 @@ but outside the stated scope; the earlier plan excluded git tools. Default:
 
 Guix and machines: `home/`, `system/`, `channels.scm`, `manifests/`,
 `guix-install.sh`, `compose.guix.yaml`, `machines.toml`, `build-aux/`,
-`bin/{guix-clean,register-machine,seed-linux,check-*,sshd-setup,ssh-*,setup-*ssh*,setup-identity,setup-login-shell,gpg-*,pinentry-auto,cloud-*,protondrive-*,ensure-proton*,fpdev*,radicle-*,xdg-unsplit,swap-ctrl-caps.zsh}`,
+`bin/{guix-clean,register-machine,seed-linux,check-*,sshd-setup,ssh-*,setup-*ssh*,setup-identity,setup-login-shell,gpg-*,pinentry-auto,cloud-*,protondrive-*,ensure-proton*,zpdev*,radicle-*,xdg-unsplit,swap-ctrl-caps.zsh}`,
 `gnupg/`, `espanso/`, `ghostty/`, `yazi/`, `direnv/`, `keyd.*`, `private/`,
 `remindme/private`, `Makefile` (4448 lines; keeps dot_files targets and gains
 a thin include of zefr's), `AGENTS.md`, `README.md` (shrinks), `docs/GPG.md`,

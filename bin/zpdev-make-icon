@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""zpdev-make-icon [--style STYLE] SOURCE.png DEST.png -- the ZPlane icon.
+
+ZPlane (the Freeplane fork build) and the installed Freeplane otherwise look
+the same in the Dock and the cmd-tab switcher.  This paints a ZPlane mark,
+a bold "Z" in the Broadsheet ink-and-paper palette, onto SOURCE (Freeplane's
+frame icon) and writes DEST.  bin/zpdev and bin/zpdev-make-launcher call it
+and fall back to the plain icon if it fails.
+
+Styles (--style, else $ZPDEV_ICON_STYLE, else the default "tile"):
+  tile       an ink rounded square with a paper "Z" and a vermilion rule;
+             the stock bird is not drawn.  Most legible at 32 px.
+  badge      the stock bird, with a vermilion-ringed ink disc carrying a
+             paper "Z" over its lower right.
+  overprint  the stock bird, with a large ink "Z" outlined in paper across it.
+Candidates and their 32 px previews: ~/Repos/AGENTS/zplane-icon/README.md.
+
+Standard library only, so it runs on the Mac's stock python3 with nothing
+installed.  SOURCE must be an 8-bit RGBA or RGB PNG that is not interlaced
+(Freeplane's 512px frame icon is); anything else is refused with exit 1.
+"""
+import math
+import os
+import struct
+import sys
+import zlib
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# The Broadsheet palette (freeplane-customizations): ink, paper, vermilion.
+INK = (0x21, 0x1E, 0x1A, 255)
+PAPER = (0xF6, 0xF1, 0xE7, 255)
+VERMILION = (0xB0, 0x34, 0x1C, 255)
+STYLES = ("tile", "badge", "overprint")
+DEFAULT_STYLE = "tile"
+SUBSAMPLES = 4  # sub-scanlines per pixel row, for anti-aliased edges
+
+
+def read_chunks(data):
+    """Yield (kind, payload) for each chunk of a PNG byte string."""
+    position = len(PNG_SIGNATURE)
+    while position < len(data):
+        length, kind = struct.unpack(">I4s", data[position:position + 8])
+        yield kind, data[position + 8:position + 8 + length]
+        position += 12 + length
+
+
+def paeth(left, up, up_left):
+    """The PNG Paeth predictor for one byte."""
+    estimate = left + up - up_left
+    d_left, d_up, d_corner = abs(estimate - left), abs(estimate - up), abs(estimate - up_left)
+    if d_left <= d_up and d_left <= d_corner:
+        return left
+    return up if d_up <= d_corner else up_left
+
+
+def unfilter(raw, width, height, channels):
+    """Undo PNG scanline filtering; return one bytearray of pixel bytes per row."""
+    stride = width * channels
+    rows, previous = [], bytearray(stride)
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, line = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        for i in range(stride):
+            left = line[i - channels] if i >= channels else 0
+            up = previous[i]
+            up_left = previous[i - channels] if i >= channels else 0
+            if kind == 1:
+                line[i] = (line[i] + left) & 255
+            elif kind == 2:
+                line[i] = (line[i] + up) & 255
+            elif kind == 3:
+                line[i] = (line[i] + (left + up) // 2) & 255
+            elif kind == 4:
+                line[i] = (line[i] + paeth(left, up, up_left)) & 255
+        rows.append(line)
+        previous = line
+    return rows
+
+
+def read_png(path):
+    """Return (width, height, rows) with rows as RGBA bytearrays."""
+    data = open(path, "rb").read()
+    if not data.startswith(PNG_SIGNATURE):
+        raise ValueError("not a PNG file")
+    chunks = list(read_chunks(data))
+    width, height, depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunks[0][1])
+    if depth != 8 or color_type not in (2, 6) or interlace:
+        raise ValueError("only 8-bit RGB or RGBA PNGs that are not interlaced are handled")
+    channels = 4 if color_type == 6 else 3
+    raw = zlib.decompress(b"".join(payload for kind, payload in chunks if kind == b"IDAT"))
+    rows = unfilter(raw, width, height, channels)
+    if channels == 3:
+        rows = [bytearray(b"".join(bytes(row[i:i + 3]) + b"\xff" for i in range(0, len(row), 3))) for row in rows]
+    return width, height, rows
+
+
+def write_png(path, width, height, rows):
+    """Write RGBA rows as an 8-bit PNG."""
+    def chunk(kind, payload):
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+    raw = b"".join(b"\x00" + bytes(row) for row in rows)
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    with open(path, "wb") as out:
+        out.write(PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def blend(rows, x, y, rgba, coverage=1.0):
+    """Paint one pixel of colour rgba, scaled by coverage, over rows[y][x] (source-over)."""
+    red, green, blue, alpha = rgba
+    alpha = int(round(alpha * coverage))
+    if alpha <= 0:
+        return
+    i = x * 4
+    row = rows[y]
+    under_alpha = row[i + 3]
+    out_alpha = alpha + under_alpha * (255 - alpha) // 255
+    if out_alpha == 0:
+        return
+    for offset, value in enumerate((red, green, blue)):
+        row[i + offset] = (value * alpha + row[i + offset] * under_alpha * (255 - alpha) // 255) // out_alpha
+    row[i + 3] = out_alpha
+
+
+def span(polygon, y):
+    """The (left, right) x interval of convex polygon at height y, or None."""
+    crossings = []
+    count = len(polygon)
+    for index in range(count):
+        (x0, y0), (x1, y1) = polygon[index], polygon[(index + 1) % count]
+        if (y0 <= y < y1) or (y1 <= y < y0):
+            crossings.append(x0 + (y - y0) * (x1 - x0) / (y1 - y0))
+    return (min(crossings), max(crossings)) if len(crossings) >= 2 else None
+
+
+def coverage_rows(width, height, polygons):
+    """Yield (y, {x: coverage}) for the union of convex polygons, anti-aliased."""
+    top = max(0, int(min(py for polygon in polygons for _, py in polygon)))
+    bottom = min(height, int(math.ceil(max(py for polygon in polygons for _, py in polygon))))
+    for y in range(top, bottom):
+        cover = {}
+        for sub in range(SUBSAMPLES):
+            sample_y = y + (sub + 0.5) / SUBSAMPLES
+            intervals = sorted(filter(None, (span(polygon, sample_y) for polygon in polygons)))
+            merged = []
+            for left, right in intervals:
+                if merged and left <= merged[-1][1]:
+                    merged[-1][1] = max(merged[-1][1], right)
+                else:
+                    merged.append([left, right])
+            for left, right in merged:
+                left, right = max(0.0, left), min(float(width), right)
+                for x in range(int(left), int(math.ceil(right))):
+                    share = min(right, x + 1) - max(left, x)
+                    if share > 0:
+                        cover[x] = cover.get(x, 0.0) + share / SUBSAMPLES
+        yield y, cover
+
+
+def fill(rows, width, height, polygons, rgba):
+    """Paint the union of convex polygons in rgba."""
+    for y, cover in coverage_rows(width, height, polygons):
+        for x, amount in cover.items():
+            blend(rows, x, y, rgba, min(1.0, amount))
+
+
+def disc(center_x, center_y, radius, points=96):
+    """A circle as a convex polygon."""
+    return [(center_x + radius * math.cos(2 * math.pi * k / points),
+             center_y + radius * math.sin(2 * math.pi * k / points)) for k in range(points)]
+
+
+def rounded_box(left, top, right, bottom, radius, points_per_corner=16):
+    """A rectangle with rounded corners as a convex polygon."""
+    corners = ((right - radius, bottom - radius, 0), (left + radius, bottom - radius, 90),
+               (left + radius, top + radius, 180), (right - radius, top + radius, 270))
+    outline = []
+    for center_x, center_y, start in corners:
+        for k in range(points_per_corner + 1):
+            angle = math.radians(start + 90 * k / points_per_corner)
+            outline.append((center_x + radius * math.cos(angle), center_y + radius * math.sin(angle)))
+    return outline
+
+
+def letter_z(left, top, right, bottom, stroke, grow=0.0):
+    """A bold "Z" in the box as three convex polygons, grown outward by grow."""
+    bar_top = [(left - grow, top - grow), (right + grow, top - grow),
+               (right + grow, top + stroke + grow), (left - grow, top + stroke + grow)]
+    bar_bottom = [(left - grow, bottom - stroke - grow), (right + grow, bottom - stroke - grow),
+                  (right + grow, bottom + grow), (left - grow, bottom + grow)]
+    # The diagonal runs from the top bar's right end to the bottom bar's left
+    # end; its horizontal width keeps the stroke weight along the slant.
+    slant = math.atan2(bottom - top - 2 * stroke, right - left)
+    across = stroke / math.cos(slant) * 0.85 + 2 * grow / math.cos(slant)
+    diagonal = [(right - across + grow, top + stroke - 1), (right + grow, top + stroke - 1),
+                (left + across - grow, bottom - stroke + 1), (left - grow, bottom - stroke + 1)]
+    return [bar_top, bar_bottom, diagonal]
+
+
+def blank_rows(width, height):
+    """Fully transparent RGBA rows."""
+    return [bytearray(width * 4) for _ in range(height)]
+
+
+def paint_tile(width, height, rows):
+    """Ink rounded square, paper Z, vermilion rule; the source is not drawn."""
+    rows[:] = blank_rows(width, height)
+    margin = width * 0.06
+    fill(rows, width, height, [rounded_box(margin, margin, width - margin, height - margin, width * 0.2)], INK)
+    unit = width / 512.0
+    z_left, z_right, z_top, z_bottom = 132 * unit, 380 * unit, 104 * unit, 352 * unit
+    fill(rows, width, height, letter_z(z_left, z_top, z_right, z_bottom, 58 * unit), PAPER)
+    fill(rows, width, height, [rounded_box(z_left, 382 * unit, z_right, 414 * unit, 6 * unit)], VERMILION)
+
+
+def paint_badge(width, height, rows):
+    """Stock bird; an ink disc with a vermilion ring and a paper Z at the lower right."""
+    unit = width / 512.0
+    center, radius = 352 * unit, 152 * unit
+    fill(rows, width, height, [disc(center, center, radius + 16 * unit)], VERMILION)
+    fill(rows, width, height, [disc(center, center, radius)], INK)
+    half = radius * 0.56
+    fill(rows, width, height, letter_z(center - half, center - half, center + half, center + half, 46 * unit), PAPER)
+
+
+def paint_overprint(width, height, rows):
+    """Stock bird with a large ink Z outlined in paper across it."""
+    unit = width / 512.0
+    box = (70 * unit, 76 * unit, 442 * unit, 436 * unit)
+    stroke = 82 * unit
+    fill(rows, width, height, letter_z(*box, stroke, grow=16 * unit), PAPER)
+    fill(rows, width, height, letter_z(*box, stroke), INK)
+
+
+PAINTERS = {"tile": paint_tile, "badge": paint_badge, "overprint": paint_overprint}
+
+
+def main(arguments):
+    style = os.environ.get("ZPDEV_ICON_STYLE") or DEFAULT_STYLE
+    if len(arguments) >= 2 and arguments[0] == "--style":
+        style, arguments = arguments[1], arguments[2:]
+    if len(arguments) != 2:
+        sys.stderr.write(__doc__)
+        return 2
+    if style not in PAINTERS:
+        sys.stderr.write("zpdev-make-icon: unknown style %r (one of %s)\n" % (style, ", ".join(STYLES)))
+        return 2
+    source, destination = arguments
+    try:
+        width, height, rows = read_png(source)
+    except (OSError, ValueError, zlib.error, struct.error) as problem:
+        sys.stderr.write("zpdev-make-icon: %s: %s\n" % (source, problem))
+        return 1
+    PAINTERS[style](width, height, rows)
+    write_png(destination, width, height, rows)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
