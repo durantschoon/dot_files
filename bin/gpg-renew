@@ -1,0 +1,82 @@
+#!/bin/sh
+# bin/gpg-renew -- the body of `make gpg-renew'.
+#
+# Renew gpg-agent's passphrase cache once a day, so agents can sign commits
+# and push over ssh unattended until the next renewal:
+#   1. empty the agent's cache (`reloadagent'), which restarts the
+#      max-cache-ttl clock (24 h here) instead of letting it run out mid-task;
+#   2. sign a throwaway line with git's user.signingkey, prompting for the
+#      passphrase IN THIS TERMINAL (pinentry-auto's USE_TTY=1 mode), not in a
+#      pinentry-mac window: that window can open without keyboard focus, so
+#      typing lands in the terminal instead (2026-12-18);
+#   3. unless SSH=0, ssh to each forge so gpg-agent asks here for the ssh
+#      keys the reload also locked;
+#   4. check the signing key is cached, record when (for the stage-pipeline
+#      skill's signing-window check) and print when the window closes.
+#
+# Run it from a terminal you can type in.  DRY=1 prints the plan only.
+# SSH_HOSTS overrides the forges (default: github.com ssh.bitbucket.org).
+set -eu
+
+say() { printf '%s\n' "$*"; }
+
+key=$(git config user.signingkey 2>/dev/null | tr -d '!' || true)
+[ -n "$key" ] || { say "gpg-renew: git has no user.signingkey; see make check-gpg"; exit 1; }
+tty=$(tty 2>/dev/null) || { say "gpg-renew: run this in a terminal (stdin is not a tty)"; exit 1; }
+
+conf="$HOME/.gnupg/gpg-agent.conf"
+max=$(sed -n 's/^[[:space:]]*max-cache-ttl[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1/p' "$conf" 2>/dev/null | head -n 1)
+max=${max:-7200}   # gpg-agent's built-in default when the conf names none
+hosts=${SSH_HOSTS:-github.com ssh.bitbucket.org}
+
+# The keygrip of the signing (sub)key, to ask the agent whether it is cached.
+grip=$(gpg --with-colons --with-keygrip -K "$key" 2>/dev/null | awk -F: -v k="$key" '
+    $1 == "fpr" { f = $10 }
+    $1 == "grp" && toupper(f) == toupper(k) { print $10; exit }')
+
+closes_at() {  # epoch seconds -> local time, on macOS (BSD date) or GNU
+    date -r "$1" '+%Y-%m-%d %H:%M %Z' 2>/dev/null || date -d "@$1" '+%Y-%m-%d %H:%M %Z'
+}
+
+if [ "${DRY:-}" = 1 ]; then
+    say "gpg-renew (dry run): key $key, keygrip ${grip:-<not found>}, terminal $tty"
+    say "  would: reloadagent; sign one line here; ssh -T to: ${SSH:+(SSH=$SSH) }$hosts"
+    say "  window after renewal: max-cache-ttl ${max}s, closes about $(closes_at $(( $(date +%s) + max )))"
+    exit 0
+fi
+
+# Prompts go to this terminal: gpg passes GPG_TTY and PINENTRY_USER_DATA on
+# to pinentry-auto; updatestartuptty hands the same to the agent for ssh.
+export GPG_TTY="$tty" PINENTRY_USER_DATA=USE_TTY=1
+
+say "==> emptying gpg-agent's cache (the 24 h window restarts at your passphrase)"
+gpg-connect-agent reloadagent /bye >/dev/null
+gpg-connect-agent updatestartuptty /bye >/dev/null
+
+say "==> signing key $key: type your passphrase below"
+if ! printf 'gpg-renew\n' | gpg --clearsign -u "$key" >/dev/null; then
+    say "    signing failed; nothing cached.  A stale pinentry-mac may hold the agent's"
+    say "    one prompt slot: ps -eo pid,etime,command | grep pinentry"
+    exit 1
+fi
+
+if [ "${SSH:-1}" != 0 ]; then
+    for h in $hosts; do
+        say "==> ssh git@$h (asks for that key's passphrase here if locked)"
+        out=$(ssh -o ConnectTimeout=15 -T "git@$h" 2>&1 || true)
+        case $out in
+            *uccessfully\ authenticated*|*authenticated\ via*|*logged\ in\ as*) say "    ok" ;;
+            *) say "    not confirmed: $(printf '%s' "$out" | head -n 1)" ;;
+        esac
+    done
+fi
+
+cached=$(gpg-connect-agent "keyinfo $grip" /bye 2>/dev/null | awk '$1 == "S" { print $7 }')
+if [ "$cached" != 1 ]; then
+    say "gpg-renew: signed, but the agent does not report the key as cached"
+    exit 1
+fi
+now=$(date +%s)
+state="$HOME/.cache/gpg-renew"
+mkdir -p "$state" && printf '%s\n' "$now" > "$state/last"
+say "==> cached.  Signing and pushes work until about $(closes_at $(( now + max ))) (renew before then: make gpg-renew)"

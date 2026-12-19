@@ -367,6 +367,7 @@ help-text:
 	@echo "  make check-sshd-for-ingress - Check the incoming SSH server (distinct from check-ssh-with-gpg-for-egress)"
 	@echo "                       (not part of 'make check': may prompt for sudo)"
 	@echo "  make check-sshd-for-ingress-tests - Run the ingress SSH unit tests without changing the host"
+	@echo "  make gpg-renew      - Renew the gpg passphrase cache once a day (signing + ssh keys), prompting in this terminal"
 	@echo "  make check-ssh-with-gpg-for-egress - Check gpg-agent is serving ssh keys to this shell"
 	@echo "                       (not part of 'make check': depends on the calling shell and the passphrase cache)"
 	@echo "  make setup-bitbucket-ssh - Migrate this user's Bitbucket SSH host trust and Host blocks"
@@ -1406,6 +1407,13 @@ emacs-env:
 # Not fatal if it fails: shepherd is not running during a first-time install
 # or a reconfigure from a bare TTY, and neither is a reason to fail the build.
 .PHONY: restart-gpg-agent
+# Renew gpg-agent's passphrase cache (signing + the ssh keys it serves),
+# prompting in this terminal; see bin/gpg-renew.  DRY=1 plans only, SSH=0
+# skips the ssh keys.
+.PHONY: gpg-renew
+gpg-renew:
+	@sh bin/gpg-renew
+
 restart-gpg-agent:
 	@echo "==> restarting gpg-agent onto the new config"
 	@herd restart gpg-agent 2>/dev/null \
