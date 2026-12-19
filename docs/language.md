@@ -5,6 +5,8 @@ The term in **Use** is the one to write now. A later row may replace it again.
 
 | Since | Commit | Use | Instead of | Why |
 | --- | --- | --- | --- | --- |
+| 2026-12-17 | `ecfa1f62cb956365c176b64efff709fcd5b1e1d9` | `bin/zefr termux-tailscale` (`make setup-tailscale`, `make check-tailscale-status`) | `bin/termux-tailscale` | The Termux files moved into the private zefr repo (`termux/`); the dispatcher `bin/zefr` finds the checkout and runs the script, so nothing in dot_files names a path inside it. |
+| 2026-12-17 | `ecfa1f62cb956365c176b64efff709fcd5b1e1d9` | `bin/zefr patch-font-glyphs.py` (the file is `termux/patch-font-glyphs.py` in zefr) | `bin/patch-font-glyphs.py` | Same move: the patched font and the script that built it live together in zefr. `bin/termux-setup` keeps its name and now runs zefr's copy. |
 | 2026-12-14 | `3ae3c2846ec539dffebfec12da71931e86d0822b` | `apply-guix-desktop-gnome` | `apply-guix-desktop` | EWM is becoming the default Guix desktop (`home/ewm.scm`), so the GNOME desktop (`home/wayland.scm`) takes the `-gnome` suffix; `dot-apply-guix-desktop-gnome` (`daw`, `dagdg`) matches it. |
 | 2026-12-14 | `3ae3c2846ec539dffebfec12da71931e86d0822b` | `apply-guix-desktop` | `apply-ewm` | `apply-guix-desktop` now deploys the EWM desktop (`home/ewm.scm`) as the intended default desktop target; `apply-ewm` is removed, not aliased, and `dot-apply-guix-desktop` (`dae`, `dagd`) matches it. |
 | 2026-12-14 | `5570d33047443c87422c848107a3578c1d105110` | `apply-guix-packages` | `apply` | Guix is now the primary environment, and the bare name `apply` did not distinguish deploying Guix Home packages/dotfiles on a foreign distro from deploying the Guix System desktop; `apply` is removed, not aliased. |

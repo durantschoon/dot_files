@@ -339,6 +339,12 @@ messages behind the usual failures:
   `gpgconf --kill gpg-agent` to dismiss it, then open a new shell (or
   `export PINENTRY_USER_DATA=USE_TTY=1`) and retry. `make check-gpg` now
   checks for this before signing.
+  The same hang happens locally with no ssh: one old pinentry-mac window
+  (a request from a shell without `PINENTRY_USER_DATA`, often an agent
+  session) holds the agent's single prompt slot, and every later signing
+  queues behind it with nothing on screen. `pgrep -lf pinentry` shows it;
+  `make check-gpg` stops with a `[--] pinentry` line when one is open.
+  Answer the window, or `gpgconf --kill gpg-agent; pkill -x pinentry-mac`.
 - **`sign_and_send_pubkey: signing failed ... agent refused operation`** on
   `git push` or `ssh`, while `ssh-add -l` lists the key. The key is locked
   and the agent could not ask for its passphrase. `make check-ssh-with-gpg-for-egress` says why:

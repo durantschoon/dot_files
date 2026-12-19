@@ -132,6 +132,7 @@ else
     note shell "ok ${shell:-unknown}"
 fi
 
+note ssh-mesh 'after the cloud dirs: make setup-ssh-mesh (passwordless ssh both ways with the other machines; DRY=1 only looks)'
 note repos 'clone named repos with mr-clone NAME. Do not clone every live repo onto a small disk.'
 echo
 case $role in

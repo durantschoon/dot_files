@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# 20-loose-ends-drain -- each homebase tick: ask the central repo's applier to
+# drain the loose-ends queue into LOOSE-ENDS.md. A quiet queue prints nothing, so
+# the tick log shows only the drains that did something.
+here=$(cd "$(dirname "$0")/.." && pwd -P)
+. "$here/central.sh"
+central=$(central_repo) || exit 0
+applier=$central/scripts/priorities_server.py
+[ -f "$applier" ] || { echo "drain: $applier missing; skipped"; exit 0; }
+command -v python3 >/dev/null 2>&1 || { echo "drain: no python3 on PATH; skipped"; exit 1; }
+state=${HOMEBASE_STATE:-$HOME/.local/state/homebase}
+mkdir -p "$state"
+if ! output=$(python3 "$applier" --drain 2>&1); then
+    echo "drain: FAILED: $(printf '%s' "$output" | tail -n 1)"
+    exit 1
+fi
+printf '%s\n' "$output" >>"$state/drain.out"
+# Anything beyond the plain counts, such as a commit that failed after applying.
+notable=$(printf '%s\n' "$output" | grep -v -e '^applied 0, rejected 0$' -e '^rejected pile:')
+[ -z "$notable" ] || echo "drain: $(printf '%s' "$notable" | tr '\n' ' ')"
+exit 0

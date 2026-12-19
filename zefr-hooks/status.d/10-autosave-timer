@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# 10-autosave-timer -- `homebase status': say so when the autosave script's own
+# LaunchAgent is still installed alongside the homebase tick. macOS only.
+here=$(cd "$(dirname "$0")/.." && pwd -P)
+. "$here/central.sh"
+[ "$(uname -s)" = Darwin ] || exit 0
+central=$(central_repo) || exit 0
+label=com.durantschoon.autosave.$(basename "$central")
+[ -f "$HOME/Library/LaunchAgents/$label.plist" ] && echo "note:      $label is still installed on its own"
+exit 0

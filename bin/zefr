@@ -1,0 +1,185 @@
+#!/usr/bin/env sh
+# zefr -- find the zefr checkout and run what is in it.
+#
+#   zefr where home|config|data|state|stack|reports|records|notices|hooks|mr-public|mr-private|repos
+#   zefr where repo NAME          where the repo NAME is checked out
+#   zefr where --all              every setting and where its value came from
+#   zefr link PATH                make PATH the zefr checkout on this machine
+#                                 (writes ZEFR_HOME= into the config file)
+#   zefr set KEY=VALUE            write one setting into the config file (a ZEFR_*
+#                                 name or repo.NAME; an absolute path or $HOME/...)
+#   zefr SCRIPT [ARGS...]         run SCRIPT from the checkout: bin/zefr-SCRIPT,
+#                                 bin/SCRIPT, termux/SCRIPT, mr/SCRIPT,
+#                                 tasks/bin/SCRIPT or agent/bin/SCRIPT
+#
+# zefr itself is private; this dispatcher is not, and needs nothing but sh, so
+# it works on a machine that has no zefr (it says how to get it) and on the
+# Termux phone before the clone. Exit 69 means "zefr is not here".
+#
+# Every setting: the ZEFR_* environment variable, then the line in
+# $ZEFR_CONFIG_DIR/config, then the XDG variable, then the default. The config
+# file is read, never executed: KEY=VALUE lines whose value is an absolute path
+# or starts with $HOME/ (a ~ is refused, not guessed). docs/ZEFR_INVENTORY.md
+# section 11.
+
+set -u
+
+[ -n "${HOME:-}" ] || { echo "zefr: HOME is not set" >&2; exit 64; }
+
+# The config directory is the one setting the file cannot name itself.
+CONFIG_DIR=${ZEFR_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/zefr}
+CONFIG_FILE=$CONFIG_DIR/config
+SRC=""          # where the last value came from
+
+# cfg KEY: the last valid KEY=VALUE line of the config file, or nothing.
+cfg() {
+    [ -r "$CONFIG_FILE" ] || return 1
+    _v=$(sed -n "s/^$1=//p" "$CONFIG_FILE" | tail -n 1)
+    [ -n "$_v" ] || return 1
+    case $_v in
+        /*) ;;
+        '$HOME/'*) _v=$HOME/${_v#\$HOME/} ;;
+        '~'*) echo "zefr: $CONFIG_FILE: $1 starts with ~; use \$HOME/ or an absolute path (ignored)" >&2; return 1 ;;
+        *) echo "zefr: $CONFIG_FILE: $1 is not an absolute path (ignored)" >&2; return 1 ;;
+    esac
+    printf '%s\n' "$_v"
+}
+
+# setting NAME DEFAULT: env, then config, then DEFAULT. Sets RESULT and SRC
+# (env, config or default); never run in a subshell, or SRC is lost.
+setting() {
+    _name=$1; _default=$2
+    eval "_env=\${$_name:-}"
+    if [ -n "$_env" ]; then SRC='env'; RESULT=$_env; return 0; fi
+    if _c=$(cfg "$_name"); then SRC='config'; RESULT=$_c; return 0; fi
+    SRC='default'; RESULT=$_default
+}
+
+data_default=${XDG_DATA_HOME:-$HOME/.local/share}/zefr
+state_default=${XDG_STATE_HOME:-$HOME/.local/state}/zefr
+
+# get KEY: sets RESULT and SRC. Returns 1 when there is no value.
+get() {
+    RESULT=""
+    case $1 in
+        home)    setting ZEFR_HOME "" ;;
+        config)  RESULT=$CONFIG_DIR; SRC='default'; [ -z "${ZEFR_CONFIG_DIR:-}" ] || SRC='env' ;;
+        data)    setting ZEFR_DATA_DIR "$data_default" ;;
+        state)   setting ZEFR_STATE_DIR "$state_default" ;;
+        stack)   setting ZEFR_DATA_DIR "$data_default"; setting ZEFR_STACK_DIR "$RESULT/problem-stack" ;;
+        reports) setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_REPORT_DIR "$RESULT/reports" ;;
+        records) setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_RECORDS_DIR "$RESULT/records" ;;
+        notices) setting ZEFR_STATE_DIR "$state_default"; setting ZEFR_NOTICE_DIR "$RESULT/prob-notices" ;;
+        hooks)   setting ZEFR_HOOKS_DIR "$CONFIG_DIR/hooks" ;;
+        mr-public)  setting ZEFR_MR_PUBLIC "" ;;
+        mr-private) setting ZEFR_MR_PRIVATE "" ;;
+        repos)   repos_dir ;;
+        *) return 2 ;;
+    esac
+    [ -n "$RESULT" ]
+}
+
+repos_dir() {
+    setting ZEFR_REPOS_DIR ""
+    [ -z "$RESULT" ] || return 0
+    for _d in "$HOME/Repos" "$HOME/src" "$HOME/code" "$HOME/projects"; do
+        if [ -d "$_d" ]; then RESULT=$_d; SRC='default'; return 0; fi
+    done
+    return 1
+}
+
+# find_repo NAME: explicit repo.NAME line, then a search two levels down.
+find_repo() {
+    _n=$1
+    if _p=$(cfg "repo.$_n") && [ -d "$_p" ]; then printf '%s\n' "$_p"; return 0; fi
+    repos_dir || return 1
+    _root=$RESULT
+    for _p in "$_root/$_n" "$_root"/*/"$_n"; do
+        [ -d "$_p/.git" ] || [ -f "$_p/.git" ] && { printf '%s\n' "$_p"; return 0; }
+    done
+    return 1
+}
+
+# home: the zefr checkout, or nothing (exit 1).
+find_home() {
+    get home
+    if [ -n "$RESULT" ] && [ -d "$RESULT" ]; then printf '%s\n' "$RESULT"; return 0; fi
+    find_repo zefr
+}
+
+hint() {
+    echo "zefr: no zefr checkout found." >&2
+    echo "  clone zefr: mr-clone zefr  (private; or set ZEFR_HOME, or: zefr link PATH)" >&2
+}
+
+cmd=${1:-}
+case $cmd in
+    ""|-h|--help|help)
+        sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    where)
+        shift
+        case ${1:-} in
+            --all)
+                for k in home config data state stack reports records notices hooks mr-public mr-private repos; do
+                    get $k; _src=$SRC; v=$RESULT
+                    if [ "$k" = home ]; then
+                        if h=$(find_home); then v=$h; [ "$h" = "$RESULT" ] || _src='search'; else v=""; _src='none'; fi
+                    fi
+                    case $k in
+                        home) _nm=ZEFR_HOME ;; config) _nm=ZEFR_CONFIG_DIR ;; data) _nm=ZEFR_DATA_DIR ;;
+                        state) _nm=ZEFR_STATE_DIR ;; stack) _nm=ZEFR_STACK_DIR ;; reports) _nm=ZEFR_REPORT_DIR ;;
+                        records) _nm=ZEFR_RECORDS_DIR ;; notices) _nm=ZEFR_NOTICE_DIR ;; hooks) _nm=ZEFR_HOOKS_DIR ;; mr-public) _nm=ZEFR_MR_PUBLIC ;; mr-private) _nm=ZEFR_MR_PRIVATE ;; repos) _nm=ZEFR_REPOS_DIR ;;
+                    esac
+                    [ -n "$v" ] || _src='none'
+                    printf '%-17s %s  (%s)\n' "$_nm" "${v:-(none)}" "$_src"
+                done; exit 0 ;;
+            repo)
+                [ -n "${2:-}" ] || { echo "usage: zefr where repo NAME" >&2; exit 64; }
+                find_repo "$2" || exit 1 ;;
+            home) find_home || exit 1 ;;
+            config|data|state|stack|reports|records|notices|hooks|mr-public|mr-private|repos)
+                get "$1" || exit 1
+                printf '%s\n' "$RESULT" ;;
+            *) echo "usage: zefr where home|config|data|state|stack|reports|records|notices|hooks|mr-public|mr-private|repos|repo NAME|--all" >&2; exit 64 ;;
+        esac ;;
+    link)
+        _p=${2:-}
+        [ -d "$_p" ] || { echo "usage: zefr link PATH   (an existing directory)" >&2; exit 64; }
+        _p=$(cd "$_p" && pwd -P) || exit 1
+        mkdir -p "$CONFIG_DIR" || exit 1
+        _tmp=$CONFIG_FILE.$$
+        { [ -r "$CONFIG_FILE" ] && grep -v '^ZEFR_HOME=' "$CONFIG_FILE"; printf 'ZEFR_HOME=%s\n' "$_p"; } > "$_tmp" 2>/dev/null \
+            || { printf 'ZEFR_HOME=%s\n' "$_p" > "$_tmp"; }
+        mv -f "$_tmp" "$CONFIG_FILE" && echo "zefr: ZEFR_HOME=$_p in $CONFIG_FILE" ;;
+    set)
+        _kv=${2:-}
+        _k=${_kv%%=*}; _v=${_kv#*=}
+        case $_kv in *=*) ;; *) echo "usage: zefr set KEY=VALUE" >&2; exit 64 ;; esac
+        case $_k in
+            ZEFR_CONFIG_DIR) echo "zefr: ZEFR_CONFIG_DIR cannot be set in the config file it names" >&2; exit 64 ;;
+            ZEFR_*|repo.[A-Za-z0-9]*) ;;
+            *) echo "zefr: set takes a ZEFR_* name or repo.NAME, not '$_k'" >&2; exit 64 ;;
+        esac
+        case $_k in *[!A-Za-z0-9_.-]*) echo "zefr: bad name '$_k'" >&2; exit 64 ;; esac
+        case $_v in
+            /*|'$HOME/'*) ;;
+            *) echo "zefr: the value must be an absolute path or start with \$HOME/ (got '$_v')" >&2; exit 64 ;;
+        esac
+        mkdir -p "$CONFIG_DIR" || exit 1
+        _tmp=$CONFIG_FILE.$$
+        { [ -r "$CONFIG_FILE" ] && grep -v "^$_k=" "$CONFIG_FILE"; printf '%s=%s\n' "$_k" "$_v"; } > "$_tmp" 2>/dev/null \
+            || printf '%s=%s\n' "$_k" "$_v" > "$_tmp"
+        mv -f "$_tmp" "$CONFIG_FILE" && echo "zefr: $_k=$_v in $CONFIG_FILE" ;;
+    *)
+        shift
+        home=$(find_home) || { hint; exit 69; }
+        for d in bin/zefr- bin/ termux/ mr/ tasks/bin/ agent/bin/; do
+            f=$home/$d$cmd
+            if [ -f "$f" ] && [ -x "$f" ]; then
+                ZEFR_HOME=$home; export ZEFR_HOME
+                ZEFR_BIN=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0"); export ZEFR_BIN
+                exec "$f" "$@"
+            fi
+        done
+        echo "zefr: no such command '$cmd' in $home" >&2; exit 127 ;;
+esac

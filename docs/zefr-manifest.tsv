@@ -1,0 +1,71 @@
+old_path	new_path	step	stub_needed	note
+bin/termux-setup	termux/termux-setup	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
+bin/termux-tailscale	termux/termux-tailscale	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
+bin/patch-font-glyphs.py	termux/patch-font-glyphs.py	1	forward	reads ~/dot_files/termux/... and system/fonts: switch to ZEFR_HOME
+termux/termux.properties	termux/termux.properties	1	no	DONE 2026-12-17: moved and deleted from dot_files; 
+system/fonts/CascadiaMonoNF-Regular-patched.ttf	termux/CascadiaMonoNF-Regular-patched.ttf	1	no	font rebuilt by patch-font-glyphs.py
+bin/mr-agents	bin/mr-agents	2	forward	moves with the runner (agent-relaunch calls it beside .agent-tasks.zsh); baked into .mrconfig/plists: check before removing old path
+bin/mr-clone	bin/mr-clone	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/mr-deregister	bin/mr-deregister	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
+bin/mr-hygiene	bin/mr-hygiene	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
+bin/mr-register-worktree	bin/mr-register-worktree	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
+bin/mr-worktree-add	bin/mr-worktree-add	2	forward	REVERTED to a real file 2026-12-17: every mr update of an envelope repo runs it, so a machine without zefr must not lose it; baked into .mrconfig/plists: check before removing old path
+bin/pushahead-private	bin/pushahead-private	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
+bin/push-recovery	bin/push-recovery	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
+bin/homebase	bin/homebase	2	forward	baked into .mrconfig/plists: check before removing old path
+bin/shared-dirs	bin/shared-dirs	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
+bin/git-worktree-prune-safe	bin/git-worktree-prune-safe	2	forward	DONE 2026-12-17 (forwarding stub in dot_files); baked into .mrconfig/plists: check before removing old path
+bin/worktree_hygiene.py	bin/worktree_hygiene.py	2	forward	baked into .mrconfig/plists: check before removing old path
+mr.zsh	mr.zsh	2	no	mr(), mr-register, mr-all, mr-help, mr-push-ahead, mr-brief; sourced from .aliases via ZEFR_HOME or ~/dot_files
+.mrconfig	mr/mrconfig.example (template)	2	no	real .mrconfig stays in dot_files
+bin/task-tee	bin/task-tee	3	forward	path baked in launchd plists
+bin/session-ids	bin/session-ids	3	no	
+bin/session-id-prefixes	bin/session-id-prefixes	3	no	
+bin/job-ids	bin/job-ids	3	forward	stub; read by prob-tree and prob-format-migrate
+bin/job-id-prefixes	bin/job-id-prefixes	3	forward	stub; read by prob-tree and prob-format-migrate
+bin/launchd-login-ls	bin/launchd-login-ls	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
+bin/tmux-up	bin/tmux-up	3	no	
+bin/tmux-hygiene	bin/tmux-hygiene	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
+bin/tmux-detach-log	bin/tmux-detach-log	3	no	
+bin/agent-login-check	bin/agent-login-check	3	forward	agent-login-check path baked in every plist and relaunch definition
+bin/agent-notify	bin/agent-notify	3	no	
+bin/agent-permissions	bin/agent-permissions	3	no	
+bin/agent-repo-rename	bin/agent-repo-rename	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
+bin/agent-resume	bin/agent-resume	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
+bin/agent-state-probe	bin/agent-state-probe	3	no	
+bin/agent-state-write	bin/agent-state-write	3	no	
+bin/agent-watchdog	bin/agent-watchdog	3	no	
+bin/codex-defaults	bin/codex-defaults	3	no	
+bin/claude-launch	bin/claude-launch	3	no	
+bin/check-claude-launcher	bin/check-claude-launcher	3	no	
+bin/prep-overnight	bin/prep-overnight	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
+bin/prob-tree	bin/prob-tree	3	no	
+bin/prob-mark	bin/prob-mark	3	no	
+bin/prob-notice-drain	bin/prob-notice-drain	3	no	
+bin/prob-repo	bin/prob-repo	3	no	
+bin/prob-repo-aliases	bin/prob-repo-aliases	3	no	
+bin/prob-format-migrate	bin/prob-format-migrate	3	no	
+bin/priority_roll.py	bin/priority_roll.py	3	no	DONE 2026-12-17 (forwarding stub in dot_files); 
+.tasks.zsh	.tasks.zsh	3	forward (.jobs.zsh stays too)	sourced by .aliases:1570; remote strings
+.agent-tasks.zsh	.agent-tasks.zsh	3	forward (.agent-jobs.zsh stays too)	sourced by .aliases:1572, agent-login-check:19, orb-guix revive
+.agents/hooks/claude-hooks.json	.agents/hooks/claude-hooks.json	3	no	10 uses of $HOME/dot_files/bin/agent-state-write
+herdr.zsh	herdr/herdr.zsh	4	no	Herdr functions lifted out of .tasks.zsh/.agent-tasks.zsh in step 0c (herdr-notes-sync, agent-herdr, herdr-revive, ...)
+herdr/config.toml	herdr/config.toml	4	no	
+bin/install-herdr.sh	herdr/install-herdr.sh	4	no	
+skills/herdr-notify	herdr/skills/herdr-notify	4	no	
+docs/HERDR_CONTRACT.md	herdr/HERDR_CONTRACT.md	4	no	
+.zshrc	zsh/zshrc	5	forward	read by home/common.scm local-file or linked by setup-non-guix-links
+.zprofile	zsh/zprofile	5	forward	read by home/common.scm local-file or linked by setup-non-guix-links
+.shared.zshrc	zsh/shared.zshrc	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.shared.zshenv	zsh/shared.zshenv	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.mac.zshenv	zsh/mac.zshenv	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.linux.zshenv	zsh/linux.zshenv	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.zshrc.starship	zsh/zshrc.starship	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.tmux.conf	zsh/tmux.conf	5	no	read by home/common.scm local-file or linked by setup-non-guix-links
+.aliases	zsh/aliases (split first)	5	no	mr block lifted to mr.zsh in step 0c; Guix block stays
+mk/zefr.mk	mk/zefr.mk	3	no	task-runner and agent test targets; included by the root Makefile (first mk/ include, 0c)
+bin/zefr	bin/zefr (stays in dot_files)	1	no	the dispatcher and resolver (section 11.4); needs no zefr checkout
+bin/check-zefr	bin/check-zefr (stays in dot_files)	1	no	zefr.lock vs the checkout; warning only
+zefr.lock	zefr.lock (stays in dot_files)	1	no	commit zefr was tested with
+bin/zefr-owner-config	bin/zefr-owner-config (stays in dot_files)	2	no	the owner's zefr settings (central repo, records); run by the zefr fixups in private/mrconfig
+zefr-hooks/	zefr-hooks/ (stays in dot_files)	2	no	the owner's hooks for zefr: autosave, loose-end, tick.d, on.d/off.d/status.d (central-command specifics)

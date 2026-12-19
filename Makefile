@@ -373,6 +373,8 @@ help-text:
 	@echo "  make check-bitbucket-ssh - Test the Bitbucket SSH migration without network access"
 	@echo "  make setup-github-ssh - Ensure the Host github.com and github.com-ds blocks in ~/.ssh/config"
 	@echo "  make check-github-ssh - Test the GitHub SSH Host blocks without network access"
+	@echo "  make setup-ssh-mesh [HOSTS=\"a b\"] [SSH_USER=durant] - Passwordless ssh both ways with every machine in machines.toml (run once on a new machine, after cloud dirs; asks first; YES=1, DRY=1)"
+	@echo "  make check-ssh-mesh-tests - Run the ssh-mesh tests with a fake ssh (no network)"
 	@echo "  make ssh-copy HOST=hostname [SSH_USER=durant] [KEY=path.pub] - Append a public key to the remote ~/.ssh/authorized_keys; default key is the ~/.ssh/*.pub commented with your $$USER; asks by number to change user or key (YES=1 skips, DRY=1 prints the command)"
 	@echo "  make check-ssh-github - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@github.com' with triage hints"
 	@echo "                       (needs the network, may prompt; SSH_TEST_HOST=git@other.host to test elsewhere)"
@@ -1032,18 +1034,20 @@ ifeq ("$(os)","$(OS_LINUX)")
 	@$(CURDIR)/bin/link-dotfile ~/dot_files/.wayland.zshenv ~/.wayland.zshenv
 ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@mkdir -p ~/.termux
-	@if [ -f ~/dot_files/termux/termux.properties ]; then \
-		cmp -s ~/dot_files/termux/termux.properties ~/.termux/termux.properties 2>/dev/null || { \
-			cp -f ~/dot_files/termux/termux.properties ~/.termux/termux.properties; \
+	@z=$$($(CURDIR)/bin/zefr where home 2>/dev/null); \
+	if [ -n "$$z" ] && [ -f "$$z/termux/termux.properties" ]; then \
+		cmp -s "$$z/termux/termux.properties" ~/.termux/termux.properties 2>/dev/null || { \
+			cp -f "$$z/termux/termux.properties" ~/.termux/termux.properties; \
 			echo "installed ~/.termux/termux.properties"; \
 		}; \
-	fi
-	@if [ -f ~/dot_files/system/fonts/CascadiaMonoNF-Regular-patched.ttf ]; then \
-		cmp -s ~/dot_files/system/fonts/CascadiaMonoNF-Regular-patched.ttf ~/.termux/font.ttf 2>/dev/null || { \
-			cp -f ~/dot_files/system/fonts/CascadiaMonoNF-Regular-patched.ttf ~/.termux/font.ttf; \
+	fi; \
+	if [ -n "$$z" ] && [ -f "$$z/termux/CascadiaMonoNF-Regular-patched.ttf" ]; then \
+		cmp -s "$$z/termux/CascadiaMonoNF-Regular-patched.ttf" ~/.termux/font.ttf 2>/dev/null || { \
+			cp -f "$$z/termux/CascadiaMonoNF-Regular-patched.ttf" ~/.termux/font.ttf; \
 			echo "installed ~/.termux/font.ttf (Cascadia Mono NF + mode line glyphs)"; \
 		}; \
-	fi
+	fi; \
+	[ -n "$$z" ] || echo "no zefr checkout: the Termux font and extra keys come from it (mr-clone zefr; bin/zefr link)"
 	@command -v termux-reload-settings >/dev/null 2>&1 && termux-reload-settings || true
 endif
 endif
@@ -1616,10 +1620,20 @@ check-ssh-with-gpg-for-egress:
 	if [ "$$SSH_AUTH_SOCK" = "$$sock" ]; then \
 	  echo "    [ok] this shell: SSH_AUTH_SOCK -> gpg-agent"; \
 	else \
-	  rc=1; \
-	  echo "    [--] this shell: SSH_AUTH_SOCK=$${SSH_AUTH_SOCK:-<unset>}"; \
-	  echo "         fix: export SSH_AUTH_SOCK=\"\$$(gpgconf --list-dirs agent-ssh-socket)\"; unset SSH_AGENT_PID"; \
-	  echo "              (or open a new terminal; never 'eval \$$(ssh-agent -s)')"; \
+	  unpinned=""; \
+	  for h in github.com ssh.bitbucket.org; do \
+	    ia=$$(ssh -G "git@$$h" 2>/dev/null | sed -n 's/^identityagent //p'); \
+	    case $$ia in "$$sock") ;; *) unpinned="$$unpinned $$h" ;; esac; \
+	  done; \
+	  if [ -z "$$unpinned" ]; then \
+	    echo "    [ok] forges   : github.com, ssh.bitbucket.org pin gpg-agent (IdentityAgent in ~/.ssh/config);"; \
+	    echo "                    this shell's SSH_AUTH_SOCK=$${SSH_AUTH_SOCK:-<unset>} does not matter for them"; \
+	  else \
+	    rc=1; \
+	    echo "    [--] this shell: SSH_AUTH_SOCK=$${SSH_AUTH_SOCK:-<unset>}, and$$unpinned do not pin gpg-agent"; \
+	    echo "         fix: make setup-bitbucket-ssh   (pins the Bitbucket blocks), or IdentityAgent in each Host block;"; \
+	    echo "              for this shell only: export SSH_AUTH_SOCK=\"\$$(gpgconf --list-dirs agent-ssh-socket)\"; unset SSH_AGENT_PID"; \
+	  fi; \
 	fi; \
 	keys=$$(gpg-connect-agent 'keyinfo --ssh-list --ssh-fpr' /bye 2>/dev/null | grep '^S KEYINFO'); \
 	if [ -z "$$keys" ]; then \
@@ -3141,13 +3155,9 @@ check-prob-tests:
 # no network), and the `mr' wrapper in .aliases.
 .PHONY: check-mr-tests
 check-mr-tests:
+	@python3 tests/mr/worktree-add.py
 	@python3 tests/mr/pushahead.py
 	@python3 tests/mr/multiple-directories.py
-	@python3 tests/mr/deregister.py
-	@python3 tests/mr/register-worktree.py
-	@python3 tests/mr/worktree-add.py
-	@bash tests/mr/pushahead-private.sh
-	@bash tests/push-recovery/start.sh
 
 .PHONY: check-radicle-tests
 check-radicle-tests:
@@ -3169,13 +3179,12 @@ check-worktrees:
 	@python3 tests/hygiene/worktrees.py
 	@python3 tests/hygiene/unlisted.py
 	@python3 tests/hygiene/list-smoke.py
-	@sh tests/hygiene/prune-safe-smoke.sh
 
 # tmux-hygiene reads a session's task from JOB_TASK, else by cutting the repo
 # slug from the session name.  Scratch directories, no tmux server.
 .PHONY: check-tmux-hygiene
 check-tmux-hygiene:
-	@python3 tests/hygiene/session-task.py
+	$(call zefr_make,check-tmux-hygiene)
 
 # shellcheck over bin/.  Scripts are chosen by shebang, not extension, so a new
 # one is covered without editing a list: line 1 names sh, bash or dash, either
@@ -3337,7 +3346,7 @@ TAILSCALE_BIN        := /opt/homebrew/bin/tailscale
 
 setup-tailscale:
 ifeq ($(flavor),$(FLAVOR_TERMUX))
-	@sh bin/termux-tailscale setup
+	@sh bin/zefr termux-tailscale setup
 else
 ifneq ("$(os)","$(OS_MAC)")
 	@echo ""
@@ -3469,20 +3478,20 @@ check-grok-install-tests:
 
 .PHONY: check-agent-resume-tests
 check-agent-resume-tests:
-	@"$(CURDIR)/tests/agent-resume/smoke.sh"
+	$(call zefr_make,check-agent-resume-tests)
 
 .PHONY: check-agent-repo-rename-tests
 check-agent-repo-rename-tests:
-	@"$(CURDIR)/tests/agent-repo-rename/smoke.sh"
+	$(call zefr_make,check-agent-repo-rename-tests)
 
 .PHONY: check-launchd-login-ls-tests
 check-launchd-login-ls-tests:
-	@"$(CURDIR)/tests/launchd-login-ls/smoke.sh"
+	$(call zefr_make,check-launchd-login-ls-tests)
 
 # The aggregate check only reads state, including on Termux.
 .PHONY: check-tailscale-status
 check-tailscale-status:
-	@sh bin/termux-tailscale status
+	@sh bin/zefr termux-tailscale status
 
 update: warn-dotfiles-home
 	@echo "==> guix pull"
@@ -3812,7 +3821,7 @@ check-home-ownership-tests:
 # check-agent-permissions reads the grant files and runs a scratch-HOME smoke
 # test; it writes nothing.  check-worktrees classifies scratch git repos.
 # check-shell runs shellcheck over bin/ and writes nothing.
-check: check-link-dotfile check-gemini-links check-claude-skill-links check-radicle-tests check-timezone check-system check-session-coupling check-shellcheck $(if $(filter $(FLAVOR_TERMUX),$(flavor)),check-tailscale-status,check-tailscale) check-orbstack check-protondrive check-espanso-windows check-home-ownership check-cloud-dirs check-radicle check-agent-permissions check-worktrees check-tmux-hygiene check-homebase check-shell
+check: check-link-dotfile check-gemini-links check-claude-skill-links check-radicle-tests check-timezone check-system check-session-coupling check-shellcheck $(if $(filter $(FLAVOR_TERMUX),$(flavor)),check-tailscale-status,check-tailscale) check-orbstack check-protondrive check-espanso-windows check-home-ownership check-cloud-dirs check-radicle check-agent-permissions check-worktrees check-tmux-hygiene check-homebase check-shell check-zefr check-zefr-tests check-zefr-leaves check-zefr-hooks check-zefr-drift
 	@echo "==> all checks passed"
 
 check-system: check-system-hosts check-keyd-sync check-channels-sync check-system-secrets
@@ -3845,71 +3854,18 @@ ssh-copy:
 check-ssh-copy-tests:
 	@sh "$(CURDIR)/tests/ssh-copy-smoke.sh"
 
-# The end-to-end gate for .tasks.zsh and bin/task-tee.  Deliberately NOT a
-# prerequisite of `check': every other check above only reads files, while this
-# one starts two tmux servers, a container and a launchd agent (all under a
-# per-run scratch $TMPDIR that its EXIT trap removes).  `check' must stay
-# something you can run on any machine at any time without side effects.
-# tee-smoke.zsh goes first because it is the only one of the three that runs
-# ANYWHERE: bin/task-tee needs a scratch directory, a real /bin/sh and a signal,
-# none of which are a machine's to refuse, while the two below need tmux and
-# launchd. It is also the layer underneath them, so a failure there explains
-# failures in the others rather than being explained by them. It runs twice:
-# the second time against bin/job-tee, the old name launchd plists written
-# before 2026-12-06 still run, which must behave exactly like bin/task-tee.
-# compat-smoke.zsh proves the other old names (files, commands, variables,
-# live state) still work, with a scratch HOME and a private tmux server, and
-# no-job-word.zsh that no `job' is left outside its allowlist.
-#
-# check-jobs-tests and check-jobs-live-tests are the targets' names before the
-# rename, kept as aliases.
-.PHONY: check-tasks-tests check-jobs-tests
-check-tasks-tests:
-	@python3 tests/tasks/mr-agents.py
-	@./tests/tasks/tee-smoke.zsh
-	@TEE_SMOKE_TEE=bin/job-tee ./tests/tasks/tee-smoke.zsh
-	@./tests/tasks/compat-smoke.zsh
-	@./tests/tasks/no-job-word.zsh
-	@./tests/tasks/smoke.zsh
-	@./tests/tasks/claude-smoke.zsh
-	@./tests/tasks/hibernate-smoke.zsh
-	@./tests/tasks/watchdog-smoke.zsh
-check-jobs-tests: check-tasks-tests
+# Passwordless ssh in both directions with the other machines in machines.toml.
+# A machine whose account has another name sets `user = "..."` in its table.
+.PHONY: setup-ssh-mesh check-ssh-mesh-tests
+setup-ssh-mesh:
+	@python3 "$(CURDIR)/bin/ssh-mesh" $(if $(DRY),-n) $(if $(YES),-y) $(if $(SSH_USER),-u "$(SSH_USER)") $(HOSTS)
+check-ssh-mesh-tests:
+	@python3 "$(CURDIR)/tests/ssh/mesh.py"
 
-# bin/agent-state-probe against fake agents on a private tmux server (through
-# tests/tasks/private-tmux) and a stub herdr, then the state files
-# (bin/agent-state-write in panes of a private server, bin/claude-launch and
-# bin/check-claude-launcher against stubs and fixtures). Like check-tasks-tests,
-# kept out of `check': it starts tmux servers and burns CPU for a few seconds.
-# Then the reader (stage 45): the probe reading state records from a scratch
-# --state-dir, against fake agents and the real writer in private panes.
-.PHONY: check-agent-state-tests
-check-agent-state-tests:
-	@./tests/agent-state/smoke.zsh
-	@./tests/agent-state/state-smoke.zsh
-	@./tests/agent-state/reader-smoke.zsh
-
-# Read-only watcher for "every Claude launch goes through the wrapper": exit 0
-# when ~/.claude/local/claude execs bin/claude-launch, 1 for the stock wrapper
-# (the agent-state hooks are not injected), 2 when it is missing or something
-# else; a second install at ~/.local/bin/claude is a warning. Not part of
-# `check': the answer is machine-specific.
-.PHONY: check-claude-launcher
-check-claude-launcher:
-	@./bin/check-claude-launcher
-
-# The container half of .tasks.zsh against a REAL engine -- the one thing
-# check-tasks-tests above cannot do, because its `docker' and `podman' are scratch-dir
-# scripts that record argv and so can only prove what was ASKED, never what was
-# ANSWERED.  Needs a live container engine (podman or docker); without one the
-# script prints one SKIP line and exits 0, so it is safe to invoke anywhere.
-# Like check-tasks-tests, deliberately NOT a prerequisite of `check': it starts real
-# containers, and `check' must stay something you can run on any machine at any
-# time without side effects.
-.PHONY: check-tasks-live-tests check-jobs-live-tests
-check-tasks-live-tests:
-	@./tests/tasks/podman-live.zsh
-check-jobs-live-tests: check-tasks-live-tests
+# Task-runner and agent test targets: mk/zefr.mk (included here, in the place they sat).
+# The path is relative to THIS Makefile, so `make -f /abs/Makefile` from another
+# directory finds it too; the root Makefile stays first in MAKEFILE_LIST.
+include $(dir $(abspath $(firstword $(MAKEFILE_LIST))))mk/zefr.mk
 
 # bin/submodule-publish and the rewritten submodule-pull, against scratch repos
 # built in a `mktemp -d' area the test removes again: a bare "remote", a clone

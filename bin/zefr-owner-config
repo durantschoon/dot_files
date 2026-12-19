@@ -1,0 +1,72 @@
+#!/usr/bin/env sh
+# zefr-owner-config -- write this owner's zefr settings into the config file.
+#
+# The scripts in zefr no longer know where the author keeps the "central"
+# repository (problem stacks, hygiene reports, the loose-ends queue, the
+# autosave script) or the push-recovery records. They ask `zefr where ...`, and
+# this script is what answers for this owner: it finds whichever of
+# ~/Repos/ds/central-command or ~/Repos/ds/media-announce exists (the rename is
+# still open) and records the paths with `zefr set`. Idempotent; run by the
+# fixups line of the zefr section in private/mrconfig, and by hand:
+#
+#   bin/zefr-owner-config           write the settings
+#   bin/zefr-owner-config --show    print what it would write, change nothing
+#
+# This is the owner's data, so it lives here, not in zefr.
+here=$(cd "$(dirname "$0")" && pwd -P)
+zefr=$here/zefr
+show=0; [ "${1:-}" = --show ] && show=1
+
+# Never write settings that point into a linked worktree: this repo's main checkout
+# is the one the machine uses (a worktree is deleted when its branch ships).
+if [ "$show" != 1 ]; then
+    _top=$(cd "$here/.." && pwd -P)
+    if [ "$(git -C "$_top" rev-parse --git-dir 2>/dev/null)" != "$(git -C "$_top" rev-parse --git-common-dir 2>/dev/null)" ]; then
+        echo "zefr-owner-config: $_top is a linked worktree; run it from the main checkout" >&2
+        exit 64
+    fi
+fi
+
+central=""
+for d in central-command media-announce; do
+    if [ -d "$HOME/Repos/ds/$d/.git" ]; then central=$HOME/Repos/ds/$d; break; fi
+done
+
+set_kv() {
+    if [ "$show" = 1 ]; then echo "$1=$2"; else "$zefr" set "$1=$2" >/dev/null; fi
+}
+
+if [ -n "$central" ]; then
+    set_kv ZEFR_STACK_DIR  "\$HOME/${central#"$HOME"/}/docs/problem-stack"
+    set_kv ZEFR_REPORT_DIR "\$HOME/${central#"$HOME"/}/docs"
+    set_kv ZEFR_NOTICE_DIR "\$HOME/${central#"$HOME"/}/logs/prob-notices"
+else
+    echo "zefr-owner-config: no central repo under ~/Repos/ds (central-command or media-announce); stacks, reports and the queue keep their defaults" >&2
+fi
+set_kv ZEFR_RECORDS_DIR "\$HOME/Repos/AGENTS/push-recovery"
+# The two mrconfig files this owner keeps in this repo: the committed one (public
+# repos) and the private submodule's list of private repos.
+_df=$(cd "$here/.." && pwd -P)
+_dfr=\$HOME/${_df#"$HOME"/}
+[ -f "$_df/.mrconfig" ] && set_kv ZEFR_MR_PUBLIC "$_dfr/.mrconfig"
+[ -f "$_df/private/mrconfig" ] && set_kv ZEFR_MR_PRIVATE "$_dfr/private/mrconfig"
+# Settings an earlier version wrote that nothing reads any more (the loose-ends queue and the
+# autosave are hooks now): drop them from the config file.
+if [ "$show" != 1 ] && [ -r "${ZEFR_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/zefr}/config" ]; then
+    _cf=${ZEFR_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/zefr}/config
+    grep -v -e '^ZEFR_QUEUE_DIR=' -e '^ZEFR_AUTOSAVE_CMD=' "$_cf" > "$_cf.tmp.$$" && mv -f "$_cf.tmp.$$" "$_cf"
+fi
+# The owner's hooks (autosave, the loose-ends queue, the tick's drain) live in this
+# repo's zefr-hooks/; the hooks directory zefr reads is a link to it. A real
+# directory already there is never replaced.
+if [ "$show" = 1 ]; then
+    echo "hooks: ${ZEFR_HOOKS_DIR:-\$ZEFR_CONFIG_DIR/hooks} -> $here/../zefr-hooks"
+else
+    hooks=$("$zefr" where hooks)
+    if [ -L "$hooks" ] || [ ! -e "$hooks" ]; then
+        mkdir -p "$(dirname "$hooks")" && ln -sfn "$(cd "$here/.." && pwd -P)/zefr-hooks" "$hooks"
+    else
+        echo "zefr-owner-config: $hooks is a real directory; left alone" >&2
+    fi
+fi
+[ "$show" = 1 ] || echo "zefr-owner-config: settings written (zefr where --all shows them)"

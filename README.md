@@ -763,8 +763,12 @@ says attached or detached), read.
 Termux setup (phone side):
 
 ```sh
-pkg install git
+pkg install git openssh
 git clone https://github.com/durantschoon/dot_files ~/dot_files
+~/dot_files/bin/termux-setup   # first run prints how to get zefr (the Termux setup lives in the private zefr repo)
+# with an SSH key GitHub accepts:
+mr-clone zefr                  # or: git clone git@github.com:durantschoon/zefr.git <your repos dir>/zefr
+                               #     ~/dot_files/bin/zefr link <your repos dir>/zefr
 ~/dot_files/bin/termux-setup   # installs packages (including python3), Tailscale CLI, Cascadia Mono NF font, extra-keys, and links dotfiles
 tailscale-cli up               # authenticate Tailscale in Termux (starts tailscaled if needed)
 mkdir -p ~/Repos && git clone <your repo> ~/Repos/myproj   # same path under $HOME as on the Mac

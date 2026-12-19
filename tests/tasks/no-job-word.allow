@@ -36,7 +36,6 @@ bin/cloud-sync.sh:job and exits  # an rclone run (rclone's word), not ours
 .zshrc.starship:does this job  # plain English
 handoff.md:the daily job  # plain English
 system/README.md:two jobs|its job is  # plain English
-system/fonts/CascadiaMonoNF-Regular-patched.ttf:<binary>  # font binary; bytes, not a word
 docs/EWM_PRE_SWITCH_EVALUATION.md:cron jobs  # cron's word
 docs/MOREUTILS.md:jobs that are either silent|job control  # cron jobs and shell job control
 docs/learning/radicle-identity-quorum-namespaces.md:the job needs|this job  # plain English
@@ -136,3 +135,9 @@ system/launchd/*:.*  # 40b (named by the prompt; the only hits are launchd's own
 tests/tasks/smoke.zsh:label=job\.repo  # docker-ls's second query, for containers labelled before the rename
 tests/tasks/podman-live.zsh:JOB_[A-Z_]+  # old variable names unset, since they are read as fallbacks
 tests/tasks/smoke.zsh:^unset JOB_  # old variable names unset, since they are read as fallbacks
+bin/agent-notify:.*agent-jobs.*  # the existing ~/.local/state/agent-jobs state directory
+skills/herdr-notify/SKILL.md:.*agent-jobs.*  # same state directory
+docs/zefr-manifest.tsv:.*  # the manifest names the old job-* files and stubs it moves
+herdr.zsh:jobs-notes|agent-jobs|@agent-job-engine|JOB_TASK  # moved from .tasks.zsh/.agent-tasks.zsh unchanged: the Herdr source tag live workspaces carry, the registry/report-source tag, and the old tmux option and variable read as fallbacks
+mr.zsh:agent job|jobs note  # moved from .aliases unchanged: prose in the mr-push-ahead help and a comment about the jobs note
+mk/zefr.mk:.*  # moved from the Makefile unchanged (step 0c): the comments name the old job-* targets, bin/job-tee and no-job-word itself

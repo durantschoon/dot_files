@@ -145,6 +145,15 @@ FAKE
   chmod +x "$fake_path"
 done
 
+# bin/shared-dirs, bin/git-worktree-prune-safe (and others) are forwarding stubs that run
+# zefr's copy: find the real checkout before HOME becomes a scratch directory, and hand it over.
+typeset -g REAL_ZEFR; REAL_ZEFR=$("${0:A:h:h:h}/bin/zefr" where home 2>/dev/null)
+# Only the dispatcher is told (a config file in a scratch config dir): ZEFR_HOME in the
+# environment would also redirect .tasks.zsh's own lookups away from the code under test.
+if [[ -n $REAL_ZEFR ]]; then
+  mkdir -p -- "$BASE/zefrconf" && print -r -- "ZEFR_HOME=$REAL_ZEFR" > "$BASE/zefrconf/config"
+  export ZEFR_CONFIG_DIR=$BASE/zefrconf
+fi
 export HOME=$HOME_LOCAL
 # The registry is ${XDG_DATA_HOME:-$HOME/.local/share}/agent-tasks (agent-jobs before 2026-12-06), so
 # redirecting HOME alone does NOT contain it: on any host where XDG_DATA_HOME
@@ -742,7 +751,7 @@ command rm -f -- "$FAKEBIN/herdr"; rehash
 unset AGENT_HOMEBASE_BIN
 
 # 5. make wiring.
-assert "make check-tasks-tests runs this file" grep -q "claude-smoke.zsh" "$WT/Makefile"
+assert "make check-tasks-tests runs this file" grep -q "claude-smoke.zsh" "$WT/Makefile" "$WT"/mk/*.mk
 
 # 6. agent-prune. Fixtures, all claude, with labels pinned like the rest:
 #   p1  missing, checkout deleted             -> orphaned

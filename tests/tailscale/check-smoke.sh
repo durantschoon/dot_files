@@ -3,7 +3,7 @@
 #
 # Drives every OS/flavor branch by passing the make context as environment
 # variables, with tailscale, tailscaled, sysctl, scutil, launchctl, make and
-# bin/termux-tailscale replaced by stubs inside a mktemp -d.  The private PATH
+# bin/zefr (which runs termux-tailscale) replaced by stubs inside a mktemp -d.  The private PATH
 # is the stub dir plus /usr/bin:/bin, so no real tailscale is ever run: nothing
 # here touches the network, the tailnet, ~/.ssh or ~/.gnupg, and nothing is
 # written outside the temp dir.
@@ -62,8 +62,10 @@ cat > "$stubs/make" <<EOF
 echo "make-stub \$*" >> "$tmp/make.log"
 exit \${STUB_MAKE_RC:-0}
 EOF
-# bin/termux-tailscale, relative to the repo root the script runs from.
-cat > "$root/bin/termux-tailscale" <<'EOF'
+# bin/zefr termux-tailscale, relative to the repo root the script runs from.
+cat > "$root/bin/zefr" <<'EOF'
+[ "$1" = termux-tailscale ] || exit 64
+shift
 echo "termux-stub $*"
 exit "${STUB_TERMUX_RC:-0}"
 EOF
@@ -128,7 +130,7 @@ run OS=linux
 expect "linux: skipped" 0 "==> tailscaled system daemon" "    skipped: mac-only (detected linux)"
 if [ "$(wc -l < "$tmp/out")" -eq 2 ]; then ok "linux: exactly two lines"; else bad "linux: exactly two lines"; fi
 
-# 3. Termux, tailscale on PATH: no recursion, termux-tailscale's status wins.
+# 3. Termux, tailscale on PATH: no recursion, zefr termux-tailscale's status wins.
 run FLAVOR=termux OS=linux
 expect "termux: runs termux-tailscale check" 0 "termux-stub check"
 if [ -s "$tmp/make.log" ]; then bad "termux: make not called"; else ok "termux: make not called"; fi

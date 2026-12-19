@@ -17,7 +17,7 @@
 #   TAILSCALE_FWD_LABEL  $(TAILSCALE_FWD_LABEL)  label of the ip-forwarding daemon
 #
 # Like the recipe it came from, it runs from the repository root (make's
-# CURDIR): system/launchd/<label>.plist and bin/termux-tailscale are relative.
+# CURDIR): system/launchd/<label>.plist and bin/zefr (for termux-tailscale) are relative.
 #
 # Unquoted expansions stay unquoted, as they were in the recipe (where make
 # substituted its own variables textually); hence the shellcheck directives,
@@ -59,7 +59,7 @@ done
 # ifeq ($(flavor),$(FLAVOR_TERMUX))
 if [ "$FLAVOR" = "$FLAVOR_TERMUX" ]; then
 if ! command -v tailscale >/dev/null 2>&1; then $MAKE setup-tailscale || exit 1; fi
-sh bin/termux-tailscale check
+sh bin/zefr termux-tailscale check
 exit
 fi
 

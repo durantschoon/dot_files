@@ -15,6 +15,12 @@
 # user brings it back with `agent-relaunch ENGINE TASK`.
 emulate -L zsh
 here=${${(%):-%x}:A:h:h}
+# ZEFR_HOME, when it names a checkout holding the functions, wins; a bare or
+# stale value must never leave the login gate unable to load them (it exits 0
+# on failure and every agent would stay down), so it falls back to where this
+# script lives, as it always did. Children see the resolved checkout.
+[[ -n ${ZEFR_HOME-} && -r ${ZEFR_HOME}/.jobs.zsh && -r ${ZEFR_HOME}/.agent-jobs.zsh ]] && here=${ZEFR_HOME:A}
+export ZEFR_HOME=$here
 [[ $# -eq 2 ]] || { print -u2 "usage: agent-login-check ENGINE TASK"; exit 64 }
 source "$here/.jobs.zsh" && source "$here/.agent-jobs.zsh" || { print -u2 "agent-login-check: cannot load the job functions from $here"; exit 2 }
 agent-relaunch "$1" --check "$2"

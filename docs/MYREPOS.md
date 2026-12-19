@@ -427,7 +427,7 @@ jobs (`--keep-homebase` for a stash that is only a backup).
 above the current directory and resolves section names against that file's
 directory. Inside `~/dot_files` that is the repo's own `.mrconfig`, so
 `mr --force checkout` clones everything under `~/dot_files/Repos` and
-`~/dot_files/dot_files`. The `mr` function in `.aliases` refuses a checkout
+`~/dot_files/dot_files`. The `mr` function in `mr.zsh` (sourced from `.aliases`) refuses a checkout
 there and says so (`MR_CHECKOUT_ANYWHERE=1` overrides; tests in
 `tests/mr/multiple-directories.py`).
 
@@ -478,7 +478,7 @@ clone it.
 
   ```sh
   cd ~/src/scratch-thing
-  mr-register            # .aliases: mr -c ~/.mrconfig.local register
+  mr-register            # mr.zsh: mr -c ~/.mrconfig.local register
   ```
 
 **A git worktree** (the `e<branch>` directories under `~/Repos/enveloped`) is
@@ -493,7 +493,13 @@ the worktree exists: it sets them aside, adds the worktree, and moves each back
 unless the worktree has a file of that name (those stay in
 `<dir>.collision-<stamp>/`, named on stderr). It never deletes or overwrites,
 fetches a branch that exists only on the remote, and does nothing for a path
-that is already the primary's worktree (tests in `tests/mr/worktree-add.py`). When the primary checkout is listed in
+that is already the primary's worktree (tests in `tests/mr/worktree-add.py`).
+`mr checkout` skips any target directory that exists, even one holding only an
+agent's `logs/`, so the line is also written as `update` (the helper, then
+`git pull`, which a defined update replaces): run `mr update` on that
+directory (`mr -d <dir> update`, or `mr-all update`) to turn it into the
+worktree. Re-running `mr-register` upgrades a section that has only the old
+checkout line. When the primary checkout is listed in
 `private/mrconfig` the worktree is written there too, so every machine
 rebuilds it (commit and push that submodule); `--local` keeps it host-only.
 It replaces a wrong `git clone` entry from an earlier plain `mr register`

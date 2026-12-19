@@ -32,6 +32,7 @@ signing_subkey = "DD103590321AD89AB34594F04590F1E74850B09D"
 # Long key id                             4590 F1E7 4850 B09D
 
 [machines.popowl]
+user = "durants"   # account name here differs from the default (ssh-mesh)
 signing_subkey = "64AAF1BB5EC0BF9B436148807F7DCDEA5B9E20C1"
 #       subkey = "64AAF1BB5EC0BF9B436148807F7D-CDEA-5B9E-20C1"
 # Long key id                             7F7D CDEA 5B9E 20C1

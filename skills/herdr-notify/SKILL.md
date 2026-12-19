@@ -9,18 +9,20 @@ When you need to alert the user, ask for their attention, report a blocker (like
 
 ## Command
 
-Use the `herdr` CLI to trigger a notification:
+Use `agent-notify` (`bin/agent-notify`, on PATH after `make setup-non-guix-links`). It shows a Herdr toast when a Herdr server is running, a tmux status-line message when a tmux client exists (so an ssh login sees it too), and always appends to `~/.local/state/agent-jobs/notify.log`. Herdr is optional: with none installed it still exits 0.
 
 ```bash
-herdr notification show "<Short Title>" --body "<Detailed message explaining what you need>"
+agent-notify "<Short Title>" "<Detailed message explaining what you need>" [none|done|request]
 ```
 
+Use `request` (the default) when you need the user's attention to proceed, `done` when only reporting completion.
+
 **Examples:**
-*   `herdr notification show "Merge Conflict" --body "I hit a conflict in main.py. Please review."`
-*   `herdr notification show "Task Complete" --body "The model training loop has finished."`
+*   `agent-notify "Merge Conflict" "I hit a conflict in main.py. Please review."`
+*   `agent-notify "Task Complete" "The model training loop has finished." done`
 
-**Flags available:**
-*   `--position <top-left|top-right|bottom-left|bottom-right>`
-*   `--sound <none|done|request>` (Use `request` if you need the user's attention to proceed, use `done` if you are just reporting completion).
+## Guarding other Herdr calls
 
-Do not wait for another agent to relay this for you. You have direct access to the `herdr` CLI.
+Do not gate Herdr use on `HERDR_ENV=1`: agents here run inside tmux sessions attached from a Herdr pane, and the tmux server's environment predates Herdr, so the variable is usually unset. Guard with `command -v herdr >/dev/null && herdr status 2>/dev/null | grep -q 'status: running'`, and use `$HERDR_PANE_ID` only for calls that target your own pane (`--current`, `pane move`). Pass `--no-focus` to anything that creates a pane, tab or workspace unless the user asked to switch. If Herdr is absent, say so and carry on; never make tmux-only work depend on it.
+
+Do not wait for another agent to relay a notification for you.
