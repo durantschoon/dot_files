@@ -26,8 +26,10 @@ alias cs_size='claude-sessions --sort=size --desc'
 alias cx='chmod +x'
 alias dfh='df -h .'
 alias dm='docker-machine'
-alias fpdev='$HOME/dot_files/bin/fpdev' # dev Freeplane build; see the script header
-alias fpdev-stop='$HOME/dot_files/bin/fpdev-stop' # quit the dev Freeplane and its whole launch chain
+alias zpdev='$HOME/dot_files/bin/zpdev' # ZPlane, the Freeplane fork build; see the script header
+alias zpdev-stop='$HOME/dot_files/bin/zpdev-stop' # quit ZPlane and its whole launch chain
+alias fpdev='echo "fpdev is now zpdev" >&2; $HOME/dot_files/bin/zpdev' # old name (stage 48)
+alias fpdev-stop='echo "fpdev-stop is now zpdev-stop" >&2; $HOME/dot_files/bin/zpdev-stop' # old name (stage 48)
 alias dot='cd ~/dot_files/'
 alias ds='echo -e "\e[3mExample: use +2 to switch to the directory 2 down\e[0m"; dirs -v'
 alias dush="\

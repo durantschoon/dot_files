@@ -8,7 +8,8 @@
 # and agent sessions (no .aliases) used ~/.config/<tool>. Found 2026-12-04
 # when the Freeplane source build picked a different profile from the terminal
 # than from an agent session; the same split explains a gh login that works
-# in one and not the other.
+# in one and not the other.  Which Freeplane uses which profile, and why the
+# source build (ZPlane) keeps exactly one: docs/FREEPLANE_PROFILES.md.
 #
 # What it does, for each tool in TOOLS (default: the ones found split):
 #   1. compares the newest file time under the two copies;
@@ -28,7 +29,11 @@
 # variable says), herdr (both copies of config.toml are identical; its
 # sockets and logs under Application Support are runtime state), git (the
 # live copy is already ~/.config), and the shipped Freeplane.app's own
-# profile (~/Library/Application Support/Freeplane, capital F).
+# profile, which is ~/.freeplane (a link into ProtonDrive), not anything
+# under Application Support.  (Corrected in stage 48: this line used to call
+# ~/Library/Application Support/Freeplane the shipped app's profile.  macOS
+# paths are case-insensitive, so that directory IS .../freeplane, the one the
+# source build wrote while XDG_CONFIG_HOME pointed at Application Support.)
 set -eu
 
 DOTFILES=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)

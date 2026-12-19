@@ -1,0 +1,50 @@
+#!/bin/sh
+# zpdev-make-launcher -- build ~/Applications/ZPlane.app (ZPDEV_APP overrides)
+# so Spotlight and the Dock can start ZPlane, the fork build. The app just
+# runs bin/zpdev; rerun after moving dot_files (remove the app first: it holds
+# the old path).
+#
+# The app gets Freeplane's 512px icon from the fork tree with the ZPlane mark
+# painted on (bin/zpdev-make-icon; ZPDEV_ICON_STYLE picks the style) when that
+# file is there, otherwise the plain script-applet icon.  Run on an app that
+# already exists, this only sets the icon.  To keep it in the Dock, drag
+# ~/Applications/ZPlane.app there once.  While ZPlane runs, the Dock shows a
+# second icon for the Java process itself; that is normal.
+#
+# The app before stage 48 was ~/Applications/"Freeplane Dev.app"; this script
+# only says so when it is there and never removes it.
+set -eu
+app="${ZPDEV_APP:-${FPDEV_APP:-$HOME/Applications/ZPlane.app}}"  # fallback: FPDEV_APP is the old name
+old_app="$HOME/Applications/Freeplane Dev.app"  # the pre-stage-48 launcher, reported only
+FP_HOME="${FP_HOME:-$HOME/Repos/others/freeplane}"
+icon="$FP_HOME/freeplane/src/editor/resources/images/Freeplane_frame_icon_512x512.png"
+if [ -e "$app" ]; then
+    echo "exists: $app (kept; remove it first to rebuild)" >&2
+else
+    osacompile -o "$app" -e "do shell script \"$HOME/dot_files/bin/zpdev\""
+    echo "built $app"
+fi
+# Prefer the ZPlane icon; the plain one is used when it cannot be made.
+zp_icon="$HOME/.cache/zpdev/zplane-512.png"
+# Legacy copy: freeplane-customizations' bb.edn still reads the old fpdev
+# path; keep writing it until that product stage switches bb.edn over.
+legacy_icon="$HOME/.cache/fpdev/freeplane-dev-512.png"
+if [ -f "$icon" ] && mkdir -p "${zp_icon%/*}" "${legacy_icon%/*}" \
+    && PATH="$PATH:/usr/bin" python3 "$(dirname "$0")/zpdev-make-icon" ${ZPDEV_ICON_STYLE:+--style "$ZPDEV_ICON_STYLE"} \
+        "$icon" "$zp_icon" 2>/dev/null; then
+    echo "${ZPDEV_ICON_STYLE:-default}" > "$zp_icon.style"
+    cp "$zp_icon" "$legacy_icon"
+    icon=$zp_icon
+fi
+if [ -f "$icon" ]; then
+    # A script applet shows Contents/Resources/applet.icns.  Changing a file
+    # in the bundle breaks its ad-hoc signature, so sign it again.
+    sips -s format icns "$icon" --out "$app/Contents/Resources/applet.icns" >/dev/null
+    codesign --force --sign - "$app" 2>/dev/null || true
+    touch "$app"
+    echo "icon set from $icon"
+fi
+if [ -e "$old_app" ] && [ "$old_app" != "$app" ]; then
+    echo "note: the old launcher is still there and can be removed (Dock entry too):" >&2
+    echo "    rm -rf \"$old_app\"" >&2
+fi

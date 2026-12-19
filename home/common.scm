@@ -287,7 +287,11 @@ releases and other GitHub features to the terminal.")
 ;; ~/.config/freeplane/1.12.x/auto.properties -- 1.13 keeps using the 1.12.x
 ;; profile deliberately, see the README.txt it drops in 1.13.x.  UITools scales
 ;; by user_defined_screen_resolution * display_scale / 7200, so one number moves
-;; node text, icons, map and chrome together.
+;; node text, icons, map and chrome together.  (~/.config/freeplane is where
+;; freeplane.sh puts the profile, for this package and for ZPlane, the fork
+;; build, on the Mac.  The stock Freeplane.app on the Mac uses ~/.freeplane
+;; instead -- not ~/Library/Application Support/freeplane, which only the
+;; source build ever wrote; see docs/FREEPLANE_PROFILES.md.)
 ;;
 ;; `defaultfontsize' LOOKS like the knob and is not: NodeStyleController falls
 ;; back to it only when no style names a size, and both the stock

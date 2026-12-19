@@ -144,6 +144,8 @@ link_table() {
     local loc=$1
     [[ -n "$loc" ]] && printf 'Org/%s|Location/%s/org\n' "$loc" "$loc"
     printf 'MindMaps|MindMaps\n'
+    # ~/.freeplane is the stock Freeplane.app's profile only; ZPlane (the
+    # source build) uses ~/.config/freeplane.  See docs/FREEPLANE_PROFILES.md.
     printf '.freeplane|dot_freeplane\n'
 }
 

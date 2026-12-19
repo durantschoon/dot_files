@@ -1,20 +1,20 @@
 #!/bin/sh
-# fpdev-stop -- quit the dev Freeplane and every process that started it.
+# zpdev-stop -- quit ZPlane (the fork build) and every process that started it.
 #
-# Usage: fpdev-stop [-f] [-n]
+# Usage: zpdev-stop [-f] [-n]
 #   (none)  SIGTERM to the chain, wait up to 10 s, report what is left.
 #   -f      SIGKILL the chain at once (and whatever SIGTERM left).
 #   -n      only list the chain.
 # Neither signal gives Freeplane the chance to ask about unsaved changes:
 # save first, or quit from Freeplane itself.
 #
-# One launch is a chain: bb metamap (or osascript / fpdev's nohup), then
+# One launch is a chain: bb metamap (or osascript / zpdev's nohup), then
 # freeplane.sh, then the java process.  Killing only the java process, or
 # only the window you can see, can leave the others behind.  This stops the
 # whole chain and prints what it matched so a leftover is visible.
 #
-# FPDEV_STOP_MATCH replaces the match (an extended regex over the full
-# command line) and FPDEV_STOP_TRIES the 0.2 s waits (default 50); tests/fpdev/stop.sh
+# ZPDEV_STOP_MATCH replaces the match (an extended regex over the full
+# command line) and ZPDEV_STOP_TRIES the 0.2 s waits (default 50); tests/zpdev/stop.sh
 # uses both with a stub.
 set -eu
 force=0 list_only=0
@@ -22,10 +22,11 @@ while getopts fn opt; do
     case $opt in
         f) force=1 ;;
         n) list_only=1 ;;
-        *) echo "usage: fpdev-stop [-f] [-n]" >&2; exit 2 ;;
+        *) echo "usage: zpdev-stop [-f] [-n]" >&2; exit 2 ;;
     esac
 done
-match=${FPDEV_STOP_MATCH:-'^bb metamap|(^|/)freeplane\.sh|java.*org\.freeplane'}
+match=${ZPDEV_STOP_MATCH:-${FPDEV_STOP_MATCH:-'^bb metamap|(^|/)freeplane\.sh|java.*org\.freeplane'}}  # fallback: FPDEV_STOP_MATCH is the old name
+tries_max=${ZPDEV_STOP_TRIES:-${FPDEV_STOP_TRIES:-50}}  # fallback: FPDEV_STOP_TRIES is the old name
 
 # chain: the pids of the matching processes, never this script or its parent.
 chain() {
@@ -38,7 +39,7 @@ show() {
 }
 
 pids=$(chain)
-if [ -z "$pids" ]; then echo "fpdev-stop: no dev Freeplane running"; exit 0; fi
+if [ -z "$pids" ]; then echo "zpdev-stop: no ZPlane running"; exit 0; fi
 # shellcheck disable=SC2086  # a list of pids
 show $pids
 [ "$list_only" = 1 ] && exit 0
@@ -50,16 +51,16 @@ else
     # shellcheck disable=SC2086
     kill $pids 2>/dev/null || true
     tries=0
-    while [ -n "$(chain)" ] && [ "$tries" -lt "${FPDEV_STOP_TRIES:-50}" ]; do
+    while [ -n "$(chain)" ] && [ "$tries" -lt "$tries_max" ]; do
         tries=$((tries + 1)); sleep 0.2
     done
 fi
 sleep 0.5
 left=$(chain)
 if [ -n "$left" ]; then
-    echo "fpdev-stop: still running (try fpdev-stop -f):" >&2
+    echo "zpdev-stop: still running (try zpdev-stop -f):" >&2
     # shellcheck disable=SC2086
     show $left >&2
     exit 1
 fi
-echo "fpdev-stop: stopped"
+echo "zpdev-stop: stopped"
