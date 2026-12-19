@@ -3498,7 +3498,15 @@ grok-run()   { agent-run grok "$@" }
 # The rest of each engine's verbs are one line apiece, so they are generated:
 # <engine>-{status,relaunch,unattended,herdr,rm,adopt,conversations,help} call
 # agent-<verb> <engine>. (grok had none before 2026-12-17.)
-{
+#
+# A real function, not a bare { }: `local' only scopes inside a function, so
+# a bare block leaks _e/_v as globals. On a second sourcing of this file
+# (this file is in fact sourced twice per shell -- Guix Home's generated
+# .zshrc both does and then re-includes .zshrc.starship's own ~/.aliases
+# source), `local' on an already-set global falls back to typeset's report
+# form and PRINTS "_e=grok" / "_v=help" to the terminal instead of resetting
+# them.
+_agent_define_engine_verb_wrappers() {
   local _e _v
   for _e in claude agy codex grok; do
     for _v in status relaunch unattended herdr rm adopt conversations help; do
@@ -3506,6 +3514,8 @@ grok-run()   { agent-run grok "$@" }
     done
   done
 }
+_agent_define_engine_verb_wrappers
+unset -f _agent_define_engine_verb_wrappers
 
 agent-help() {
   local engine=${1:-agent}
