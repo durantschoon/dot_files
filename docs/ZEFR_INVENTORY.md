@@ -558,7 +558,7 @@ repo), not a vendored tarball.
    already mounts `~/Repos:/root/Repos`; set `ZEFR_HOME=/root/Repos/ds/zefr` in
    its `environment:` block.
 3. **Dispatcher** `bin/zefr` (11.4): resolution chain env, config line, `zefr
-   where repo zefr`; if none, print `clone zefr: mr-clone zefr  (private; or set
+   where repo zefr`; if none, print `clone zefr: mr-clone --canonical zefr  (private; or set
    ZEFR_HOME)` and exit 69. Old-name stubs become `exec zefr NAME "$@"` and
    exist only where `docs/zefr-manifest.tsv` says `forward` (baked relaunch
    commands, plists, `.mrconfig`).
@@ -587,7 +587,7 @@ for that name); dot_files gets `bin/zefr`, `zefr.lock`, `make check-zefr` and
 no `/bin/sh` without termux-exec); `.shared.zshrc:271,278` read
 `$ZEFR_HOME/termux/` first and the old path for one release; the mrconfig step
 writes the pointer; then the phone follows `pkg install git openssh`, clone
-dot_files, `bin/termux-setup` (prints the hint), `mr-clone zefr`, rerun. Only
+dot_files, `bin/termux-setup` (prints the hint), `mr-clone --canonical zefr`, rerun. Only
 after the phone works are `termux/` and `system/fonts/` deleted from dot_files,
 with a `docs/language.md` row and a `zefr.lock` bump.
 

@@ -109,7 +109,7 @@ find_home() {
 
 hint() {
     echo "zefr: no zefr checkout found." >&2
-    echo "  clone zefr: mr-clone zefr  (private; or set ZEFR_HOME, or: zefr link PATH)" >&2
+    echo "  clone zefr: mr-clone --canonical zefr  (private; or set ZEFR_HOME, or: zefr link PATH)" >&2
 }
 
 cmd=${1:-}

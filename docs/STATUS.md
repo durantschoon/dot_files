@@ -90,7 +90,7 @@ leaves while the trunk stays live creates mixed pairs. State:
 - **Last known good with every script a real file:** `af0fa02`. Each flip is its own
   merge commit and can be reverted one at a time (`git revert -m 1 <merge>`).
 - **Before more work, on every machine:** `cd ~/dot_files && git pull`, make sure zefr is
-  cloned (`mr-clone zefr`, then `bin/zefr link <path>`), and `bin/zefr where --all` shows
+  cloned (`mr-clone --canonical zefr`, then `bin/zefr link <path>`), and `bin/zefr where --all` shows
   the settings. A machine that pulled dot_files without zefr gets exit 69 and a hint from
   the stubs; the homebase tick logs "mr-hygiene: skipped" instead of failing.
 - **Not touched on purpose:** `agent-repair` (38 stored definitions have unrelated pending

@@ -58,7 +58,7 @@ machine (geeeks, framepop, barnowl, popowl, razrfold, orb-guix, the Termux phone
 
 ```
 cd ~/dot_files && git pull
-mr-clone zefr            # if <repos>/ds/zefr is missing (private; needs a GitHub key)
+mr-clone --canonical zefr  # if <repos>/ds/zefr is missing (private; needs a GitHub key)
 bin/zefr link <path>     # or let the zefr fixups line do it on the next mr update
 bin/zefr where --all     # ZEFR_HOME ... (config), and the settings
 make check-zefr          # "ok -- zefr at ..., as tested"
