@@ -20,11 +20,13 @@ PROB_HOST overrides this machine's name (tests).
 
 Stack format, per root, by a `- Format: N` line in the root's field block
 (absent means 1).  Format 1: `Session:` is the conversation uuid and an
-optional `job:` line holds the session id.  Format 2: `Session:` is the session
+optional `task:` line holds the session id (legacy roots carry `job:`
+instead; read the same way).  Format 2: `Session:` is the session
 id (`t-xxxx`, optionally `HOST/t-xxxx`) and `Conversation:` lists the
 conversation uuids, comma separated, newest last.  Any other value is shown
 as-is with a warning on stderr; nothing is guessed from it.  The id prefixes
-are read from bin/job-id-prefixes.
+are read from bin/job-id-prefixes (now bin/session-id-prefixes; the old name
+is kept as a symlink).
 """
 import glob
 import json
@@ -46,14 +48,17 @@ def warn(text):
 
 
 def id_prefixes():
-    """The session id prefixes of bin/job-id-prefixes (PREFIX<TAB>VERSION<TAB>NOTE).
+    """The session id prefixes of bin/session-id-prefixes (PREFIX<TAB>VERSION<TAB>NOTE;
+    bin/job-id-prefixes is kept as a symlink to it).
 
     The one list; this script keeps no copy.  A line that does not parse is
     reported on stderr and skipped; an unreadable file gives [] (no ids are
     recognised) and a warning.
     """
     here = os.path.dirname(os.path.realpath(__file__))
-    for path in (os.path.join(here, "job-id-prefixes"),
+    for path in (os.path.join(here, "session-id-prefixes"),
+                 os.path.join(HOME, "dot_files", "bin", "session-id-prefixes"),
+                 os.path.join(here, "job-id-prefixes"),
                  os.path.join(HOME, "dot_files", "bin", "job-id-prefixes")):
         try:
             lines = open(path, encoding="utf-8").read().splitlines()
@@ -182,7 +187,8 @@ def root_identity(root, path):
 
     -> {"format": 1 | 2 | the raw text, "session_id": the session id ('' when
     none), "conversations": [conversation uuids, newest last]}.  The rest of
-    this script reads these keys, never `Session:`, `Conversation:` or `job:`.
+    this script reads these keys, never `Session:`, `Conversation:`, `task:`
+    or `job:`.
     """
     fields = root["fields"]
     raw = first(fields, "Format").strip().strip("`").strip()
@@ -190,7 +196,7 @@ def root_identity(root, path):
     if raw == "":
         fmt = 1
     if fmt == 1:
-        m = ID_RE.search(first(fields, "job"))
+        m = ID_RE.search(first(fields, "task") or first(fields, "job"))
         session = first(fields, "Session").strip("`").strip()
         return {"format": 1, "session_id": m.group("id") if m else "",
                 "conversations": [session] if session else []}
@@ -288,14 +294,19 @@ def liveness(root):
 
 
 def job_table():
-    """This machine's jobs by id: {id: {"name", "task", "root"}}.
+    """This machine's registered tasks by id: {id: {"name", "task", "root"}}.
 
-    The id (`t-xxxx`, legacy `jb-xxxx`) is the fixed half of a job and the name
-    the changeable half (.agent-jobs.zsh, "Job ids"; job-rename).  A root holds
-    the id (format 1: its `job:` line; format 2: its `Session:` line), so the
-    name shown for it is looked up here, never read from the
-    stack file, where it goes stale at the first rename.  Registry records
-    first; a live session that carries an id no record holds is added by name.
+    The id (`t-xxxx`, legacy `jb-xxxx`) is the fixed half of a task and the
+    name the changeable half (.agent-tasks.zsh, "Task ids"; task-rename).  A
+    root holds the id (format 1: its `task:` line, legacy `job:`; format 2:
+    its `Session:` line), so the name shown for it is looked up here, never
+    read from the stack file, where it goes stale at the first rename.
+    Registry records first; a live session that carries an id no record
+    holds is added by name.  NOTE: the dict's own `"task"` key is the
+    registry record's pre-rename NAME field (what `agent-run <name>` was
+    called before "job" was dropped), a different thing from the id this
+    function is keyed by -- not renamed here to avoid widening this change
+    into the registry's own field names.
     """
     table = {}
     registry = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"),
@@ -308,24 +319,26 @@ def job_table():
         record = dict(line.split("=", 1) for line in lines if "=" in line)
         if record.get("id"):
             table[record["id"]] = {key: record.get(key, "") for key in ("name", "task", "root")}
-    for line in run(["tmux", "list-sessions", "-F", "#{@job-id}\t#{session_name}"]).splitlines():
-        job_id, _, name = line.partition("\t")
+    for line in run(["tmux", "list-sessions", "-F", "#{@session-id}\t#{@job-id}\t#{session_name}"]).splitlines():
+        session_id, job_id, name = (line.split("\t", 2) + ["", "", ""])[:3]
+        job_id = session_id or job_id   # @session-id current; @job-id only on a pre-rename session
         if job_id and job_id not in table:
             table[job_id] = {"name": name, "task": "", "root": ""}
     return table
 
 
 def job_id_of(root):
-    """A root's session id without HOST/ (format 1: from its `job:` line;
-    format 2: its `Session:` line), or ''.  Parsed in root_identity()."""
+    """A root's session id without HOST/ (format 1: from its `task:` line,
+    legacy `job:`; format 2: its `Session:` line), or ''.  Parsed in
+    root_identity()."""
     return root["session_id"]
 
 
 def notes_status(root, repo_cwd, job=None):
     """The user's own one-line status from <cwd>/logs/<task>.notes.md, or ''.
 
-    `job` is the root's row of job_table() when its `job:` line resolved: the
-    task then comes from the job's record, which follows a rename.
+    `job` is the root's row of job_table() when its `task:`/`job:` line
+    resolved: the task then comes from the record, which follows a rename.
     """
     tmux = first(root["fields"], "tmux")
     m = re.match(r"`?([\w.-]+?)(?::\d+(?:\.\d+)?)?`?(?:\s|$)", tmux.split("pane")[0].strip()) if tmux and "pane" not in tmux[:6] else None
@@ -584,8 +597,8 @@ def main():
             tmux = first(r["fields"], "tmux")
             tm = re.search(r"`([^`]+)`", tmux)
             tmx = f"tmux {tm.group(1)}" if tm else ""
-            # A root names the job by its id (format 1: `job:`; format 2:
-            # `Session:`).  On this machine the id is looked up, so the name
+            # A root names the task by its id (format 1: `task:`, legacy
+            # `job:`; format 2: `Session:`).  On this machine the id is looked up, so the name
             # shown is today's, whatever the `tmux:` line recorded; elsewhere
             # the id is shown beside what was recorded.
             job_id = job_id_of(r)
