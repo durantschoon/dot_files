@@ -40,6 +40,20 @@ machines. Relaunch preserves a registered ID; a task registered before IDs
 existed can lack one until touched by the launcher. Plain, unregistered, and
 older tmux sessions may also lack an ID or engine.
 
+The stored `root` is captured once, at registration; it is never
+re-resolved. If the checkout is later moved behind a symlink (for example a
+`~/Repos/...` path replaced by a symlink onto `/data/...`), `task-root`
+(`git rev-parse --show-toplevel`) always resolves to the physical path, so it
+stops matching the registry's stored (pre-move) root. `agent-relaunch`'s
+owner check then refuses with "conflicts with ... checkout ..." for that
+task specifically, even though `--all` relaunches (which skip that check)
+and a fresh `agent-run` in the same checkout are unaffected. Fix by editing
+the conf's `root=` line to the resolved path (`git -C CHECKOUT rev-parse
+--show-toplevel`); nothing else in the stored relaunch command needs to
+change, since the old path still resolves through the symlink. Found
+2026-12-18 on `ebdlinks-viz-rpt` after `~/Repos/enveloped` became a symlink
+to `/data/durant/Repos/enveloped`.
+
 The reader supports the legacy `@job-id` and `@agent-job-engine` options and
 legacy registry location. `TASK_NAME` and `TASK_REPO` are session environment
 values for sessions created by the task runner, with compatibility for older
