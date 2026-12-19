@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env zsh
 # agent-login-check ENGINE TASK
 #
 # The gate every agent's login command runs before it starts a session.
