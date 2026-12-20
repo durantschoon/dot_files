@@ -53,7 +53,7 @@
 
 (use-modules (gnu)
              (gnu packages base)       ;glibc, for the ld.so compatibility symlink
-             (gnu packages linux)      ;linux-firmware, keyd, iptables, iproute2
+             (gnu packages linux)      ;alsa-lib, keyd, iptables, iproute2
              (gnu packages shells)     ;zsh, for the declared login shell
              (gnu packages ssh)        ;openssh
              (gnu packages version-control) ;git
@@ -879,7 +879,31 @@ leftcontrol = capslock
          ;;       rewrites the binary in place, so Claude Code's auto-updater
          ;;       silently un-patches it on the next release
          (extra-special-file "/lib64/ld-linux-x86-64.so.2"
-                             (file-append glibc "/lib/ld-linux-x86-64.so.2")))
+                             (file-append glibc "/lib/ld-linux-x86-64.so.2"))
+
+         ;; The FHS ALSA config tree, for generic Linux binaries with a
+         ;; statically linked libasound.
+         ;;
+         ;; Codex CLI's bundled voice helper (codex-voice-host) links alsa-lib
+         ;; statically with its default /usr/share/alsa path baked in, and
+         ;; Codex scrubs the helper's environment to a fixed allowlist in
+         ;; child_environment() -- stripping ALSA_CONFIG_DIR -- so setting it
+         ;; in .linux.zshenv cannot reach the helper.  Without /usr/share/alsa,
+         ;; libasound fails to read alsa.conf (and therefore never reaches
+         ;; /etc/asound.conf), enumerating 0 microphones and 0 speakers and
+         ;; failing /voice with "voice audio devices could not open".
+         ;;
+         ;; Only /usr/share/alsa needs the symlink.  Guix's alsa-service
+         ;; writes /etc/asound.conf with explicit /gnu/store paths for
+         ;; libasound_module_{pcm,ctl}_pulse.so (whose RUNPATH resolves
+         ;; libpulse out of the store), so once alsa.conf loads
+         ;; /etc/asound.conf the PulseAudio plugin works without a
+         ;; /usr/lib/alsa-lib shim.
+         ;;
+         ;; Same category as the /lib64 loader shim above: a narrow FHS
+         ;; compatibility symlink for prebuilt Linux binaries.
+         (extra-special-file "/usr/share/alsa"
+                             (file-append alsa-lib "/share/alsa")))
    (modify-services %desktop-services                               ;[session]
      ;; elogind: do not suspend on a lid close while plugged in, and never
      ;; act on idle.
