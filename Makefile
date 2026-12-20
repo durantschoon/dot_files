@@ -425,6 +425,7 @@ help-text:
 	@echo "                       disables Colima startup and selects the orbstack context)"
 	@echo "  make check-orbstack - Verify startup ownership, CLI, context, and Docker engine"
 	@echo "  make check-orbstack-tests - Run the bin/check-orbstack smoke test (stubs; the mac branch)"
+	@echo "  make check-espanso-supervisor-tests - Run the bin/ensure-proton-and-espanso.sh smoke test (stubs; mac supervisor)"
 	@echo "  make setup-timezone - Point /etc/localtime at TIMEZONE (default America/New_York;"
 	@echo "                       foreign distros such as orb-guix; needs root)"
 	@echo "  make check-timezone - Verify /etc/localtime matches TIMEZONE"
@@ -3334,6 +3335,10 @@ check-orbstack:
 .PHONY: check-orbstack-tests
 check-orbstack-tests:
 	@"$(CURDIR)/tests/orbstack/check-smoke.sh"
+
+.PHONY: check-espanso-supervisor-tests
+check-espanso-supervisor-tests:
+	@"$(CURDIR)/tests/espanso/supervisor-smoke.sh"
 
 # Tailscale, as a system daemon rather than a menu-bar app.
 #
