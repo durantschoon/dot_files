@@ -54,7 +54,11 @@ gpg-connect-agent reloadagent /bye >/dev/null
 gpg-connect-agent updatestartuptty /bye >/dev/null
 
 say "==> signing key $key: type your passphrase below"
-if ! printf 'gpg-renew\n' | gpg --clearsign -u "$key" >/dev/null; then
+# "$key!" signs with exactly that subkey, as git does.  Without the "!",
+# gpg picks the newest signing subkey of the primary key (framepop's, on
+# minius's hub agent), caches that one, and the check below fails
+# (2026-12-19).
+if ! printf 'gpg-renew\n' | gpg --clearsign -u "$key!" >/dev/null; then
     say "    signing failed; nothing cached.  A stale pinentry-mac may hold the agent's"
     say "    one prompt slot: ps -eo pid,etime,command | grep pinentry"
     exit 1
