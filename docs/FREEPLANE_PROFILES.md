@@ -50,6 +50,19 @@ writes `~/.freeplane`.
 | the product's `just dev` / `just open` / `just zplane` | `~/Library/Application Support/freeplane/1.12.x` **today** | its `justfile` exports `XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/Library/Application Support}"`; to be changed (below) |
 | the Guix package `freeplane` (Linux) | `${XDG_CONFIG_HOME:-~/.config}/freeplane/1.12.x` | `freeplane.sh`, see `home/common.scm` |
 
+## The merge and the `zplane` link (2026-12-19, done)
+
+With both ZPlanes closed, the Application Support profile was merged into `~/.config/freeplane/1.12.x` (per file, the
+newer copy won; "permit scripts to run other programs" kept off). Backups of both:
+`~/Repos/AGENTS/SAVED/freeplane-profiles-merge-2026-12-19/`. The Application Support copy is left in place, unused
+once the product's `justfile` stops pointing at it.
+
+`~/.config/freeplane/zplane` is a link to `1.12.x`, so the profile can be called "zplane" without renaming it.
+Freeplane itself only reads `1.12.x`: the name is the constant `Compat.CURRENT_VERSION_DIR` and names the settings
+format, not the program version (1.13 keeps it and writes a `1.13.x/README.txt` saying so). Renaming the folder was
+rejected: a new empty version folder makes Freeplane copy the "previous" one from `org.freeplane.old_userfpdir`, which
+`freeplane.sh` sets to `~/.freeplane`, the stock app's ProtonDrive profile (`UserPropertiesUpdater`).
+
 ## How to check
 
 ```sh
