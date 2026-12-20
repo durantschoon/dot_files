@@ -13,11 +13,16 @@
 # installed, it is not reinstalled (pass --force to update it anyway).
 #
 # Every run also sets the user Flatpak override that keeps 1Password on
-# XWayland (no Wayland socket, X11 socket, Electron ozone hint x11).  Under
-# native Wayland, text copied in 1Password does not paste into other apps
-# (seen on popowl: COSMIC, cosmic-term).  Putting it in the override instead
-# of a shell alias means the app launcher, autostart and `flatpak run` all get
-# it, not only the `1p` alias.  On an X11 session it changes nothing.
+# XWayland (no Wayland socket, X11 socket, XDG_SESSION_TYPE=x11, and
+# ELECTRON_OZONE_PLATFORM_HINT=x11).  Under native Wayland, text copied in
+# 1Password does not paste into other apps (seen on popowl: COSMIC,
+# cosmic-term).  Electron 38+ / Chromium 140+ ignores
+# ELECTRON_OZONE_PLATFORM_HINT and still tries Wayland when
+# XDG_SESSION_TYPE=wayland leaks into the sandbox, crashing because the
+# Wayland socket is disabled; setting XDG_SESSION_TYPE=x11 forces Ozone onto
+# X11.  Putting it in the override instead of a shell alias means the app
+# launcher, autostart and `flatpak run` all get it, not only the `1p` alias.
+# On an X11 session it changes nothing.
 
 set -euo pipefail
 
@@ -30,6 +35,7 @@ log() { printf '==> %s\n' "$*" >&2; }
 # `flatpak override` rewrites the same keys each time.
 apply_xwayland_override() {
     flatpak override --user --nosocket=wayland --socket=x11 \
+        --env=XDG_SESSION_TYPE=x11 \
         --env=ELECTRON_OZONE_PLATFORM_HINT=x11 "$APP_ID"
     log "1Password Flatpak override: XWayland only (restart 1Password to apply)"
 }
