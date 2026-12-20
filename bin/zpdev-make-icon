@@ -7,12 +7,13 @@ a bold "Z" in the Broadsheet ink-and-paper palette, onto SOURCE (Freeplane's
 frame icon) and writes DEST.  bin/zpdev and bin/zpdev-make-launcher call it
 and fall back to the plain icon if it fails.
 
-Styles (--style, else $ZPDEV_ICON_STYLE, else the default "tile"):
+Styles (--style, else $ZPDEV_ICON_STYLE, else the default "ruled"):
   tile       an ink rounded square with a paper "Z" and a vermilion rule;
              the stock bird is not drawn.  Most legible at 32 px.
   badge      the stock bird, with a vermilion-ringed ink disc carrying a
              paper "Z" over its lower right.
   overprint  the stock bird, with a large ink "Z" outlined in paper across it.
+  ruled      (default) overprint's "Z" with an ink rule under it, like tile's.
 Candidates and their 32 px previews: ~/Repos/AGENTS/zplane-icon/README.md.
 
 Standard library only, so it runs on the Mac's stock python3 with nothing
@@ -30,8 +31,8 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 INK = (0x21, 0x1E, 0x1A, 255)
 PAPER = (0xF6, 0xF1, 0xE7, 255)
 VERMILION = (0xB0, 0x34, 0x1C, 255)
-STYLES = ("tile", "badge", "overprint")
-DEFAULT_STYLE = "tile"
+STYLES = ("ruled", "tile", "badge", "overprint")
+DEFAULT_STYLE = "ruled"
 SUBSAMPLES = 4  # sub-scanlines per pixel row, for anti-aliased edges
 
 
@@ -231,7 +232,21 @@ def paint_overprint(width, height, rows):
     fill(rows, width, height, letter_z(*box, stroke), INK)
 
 
-PAINTERS = {"tile": paint_tile, "badge": paint_badge, "overprint": paint_overprint}
+def paint_ruled(width, height, rows):
+    """Stock bird with a large ink Z and an ink rule under it, both outlined in paper (Durant's pick, 2026-12-19:
+    the overprint Z with the tile's rule)."""
+    unit = width / 512.0
+    box = (70 * unit, 40 * unit, 442 * unit, 352 * unit)
+    stroke = 78 * unit
+    rule = (box[0], 400 * unit, box[2], 444 * unit)
+    grow = 16 * unit
+    fill(rows, width, height, letter_z(*box, stroke, grow=grow), PAPER)
+    fill(rows, width, height, [rounded_box(rule[0] - grow, rule[1] - grow, rule[2] + grow, rule[3] + grow, 10 * unit)], PAPER)
+    fill(rows, width, height, letter_z(*box, stroke), INK)
+    fill(rows, width, height, [rounded_box(*rule, 6 * unit)], INK)
+
+
+PAINTERS = {"tile": paint_tile, "badge": paint_badge, "overprint": paint_overprint, "ruled": paint_ruled}
 
 
 def main(arguments):
