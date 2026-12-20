@@ -174,6 +174,7 @@ For standard shell setup not related to the background job runners:
 
 ## 7. Text Expansion (Espanso)
 *   **Configs:** `espanso/` directory (contains `match/`, `config/`, `private/`)
+*   **macOS keepalive supervisor:** `bin/ensure-proton-and-espanso.sh` (run by `~/Library/LaunchAgents/com.user.proton-espanso-supervisor.plist` via `~/bin` symlink). Detects and restarts Espanso when it predates the current GUI session (`WindowServer`/`loginwindow`/`MenuBarAgent`) or loses its daemon/worker, scopes process checks to the current UID, and warns-but-still-launches `Espanso.app` when `/bin/bash` under `launchd` hits TCC `Operation not permitted` on Proton Drive's `base.yml`. Tests: `tests/espanso/supervisor-smoke.sh` (`make check-espanso-supervisor-tests`; stubs, not part of `make check`).
 
 ## 8. Cloud-Backed Directories (Proton Drive)
 *   **Scripts:** `bin/cloud-dirs.sh`, `bin/cloud-sync.sh` (Linux only), `bin/cloud-creds.sh`
