@@ -337,14 +337,13 @@ and `HOMEBASE_PUSH_PRIVATE=0` turns the job off. Tests: `make check-homebase`.
   support dry runs.
 
 The push is a plain `git push`; it needs `radicle-node` running to announce
-it to the seeds. Every machine gets the tools: `make install-radicle` (Homebrew
+it to the seeds. `make setup-radicle` installs missing tools (`bin/install-radicle.sh`: Homebrew
 on macOS, the official installer into `~/.local/bin` on native Linux, and the
-`radicle` Guix Home layer on Guix). `make setup-radicle` configures and starts
-the node: as a LaunchAgent on macOS (`com.durantschoon.radicle-node`), a
-systemd user service on native Linux (`radicle-node.service`), and a Shepherd
-service on Guix hosts. All three survive reboots once `rad auth` has created
-the identity (once per machine, interactively). `make setup-radicle` also
-installs missing tools and runs `rad auth` when the identity is missing.
+`radicle` Guix Home layer on Guix), runs `rad auth` when the identity is missing,
+and configures and starts the node: as a LaunchAgent on macOS
+(`com.durantschoon.radicle-node`), a systemd user service on native Linux
+(`radicle-node.service`), and a Shepherd service on Guix hosts. All three survive
+reboots once `rad auth` has created the identity (once per machine, interactively).
 `make check-radicle` (also part of `make check`) only reads: it checks rad,
 `git-remote-rad`, the identity, the service and the node, and changes nothing.
 Every new zsh prints a one-line warning while the node is down
@@ -353,7 +352,7 @@ Every new zsh prints a one-line warning while the node is down
 **Not on orb-guix.** The OrbStack container runs no Radicle; minius, the Mac
 hosting it, does all of it. There the Guix Home `radicle` layer is inactive
 (`%orb-guix-session` sets `radicle? #f`), so neither the tools nor a
-`radicle-node` service are deployed, and `install-radicle`, `setup-radicle`
+`radicle-node` service are deployed, and `setup-radicle`
 and `check-radicle` each print one "skipped on orb-guix" line and succeed
 (`RADICLE_SKIP` in the Makefile). Fetch and push `rad://` remotes from minius.
 

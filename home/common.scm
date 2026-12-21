@@ -828,7 +828,7 @@ socket alone, which any Linux X session has."
     "bat"
     ;; uv: the Python package/venv manager the mkvirtualenv-style wrappers in
     ;; .aliases call.  Packaged in Guix proper (rust-apps) with substitutes,
-    ;; so no Rust build.  Non-Guix hosts get it from `make install-uv'.
+    ;; so no Rust build.  Non-Guix hosts get it from `make setup-uv'.
     "uv"
     ;; node: `make update-codex' installs Codex with npm, and npm's codex
     ;; launcher is a node script that execs the bundled native binary.
@@ -1218,7 +1218,7 @@ call, so extensions never collide; only genuine double ownership does."
                      `(".config/herdr/config.toml"
                        ,(local-file "../herdr/config.toml" "herdr-config.toml"))
                      ;; Ghostty: Linux gets it from here, macOS from
-                     ;; setup-non-guix-links.  install-ghostty installs the
+                     ;; setup-non-guix-links.  setup-ghostty installs the
                      ;; program (apt or snap) on a Linux desktop.
                      `(".config/ghostty/config"
                        ,(local-file "../ghostty/config" "ghostty-config"))

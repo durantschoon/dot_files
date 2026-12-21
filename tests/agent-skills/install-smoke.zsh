@@ -485,10 +485,10 @@ order_ok() {   # skill-install appears, and before the last check-cloud-dirs cal
 }
 check "15 make -n apply-guix-packages INSTALL_AGENT_SKILLS=1 runs the installer before check-cloud-dirs" order_ok "$DRY_ON"
 check "15 INSTALL_AGENT_SKILLS=1 from the environment works too" order_ok "$DRY_ENV"
-check "15 the hook names install-agent-skills" eval '[[ $DRY_ON == *"install-agent-skills"* ]]'
+check "15 the hook names setup-agent-skills" eval '[[ $DRY_ON == *"setup-agent-skills"* ]]'
 check "15 plain make -n apply-guix-packages contains no skill-install text" eval '[[ -n $DRY_OFF && $DRY_OFF != *skill-install* ]]'
-check "15 make -n install-agent-skills runs <python> -I .../bin/skill-install apply" \
-  eval 'mk make -n install-agent-skills | grep -Eq "^(/usr/bin/python3|python3) -I /.*/bin/skill-install apply\$"'
+check "15 make -n setup-agent-skills runs <python> -I .../bin/skill-install apply" \
+  eval 'mk make -n setup-agent-skills | grep -Eq "^(/usr/bin/python3|python3) -I /.*/bin/skill-install apply\$"'
 
 # =============================================================================
 print "# 16. differs and --replace"

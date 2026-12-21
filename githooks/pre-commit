@@ -2,7 +2,7 @@
 # pre-commit -- enforce the system/ invariants at the moment they can still be
 # fixed cheaply.
 #
-# Install with `make install-hooks', which points core.hooksPath here. Because
+# Install with `make setup-hooks', which points core.hooksPath here. Because
 # that is repo-local git config rather than a tracked file, a fresh clone needs
 # the target run once; the hook cannot install itself.
 #

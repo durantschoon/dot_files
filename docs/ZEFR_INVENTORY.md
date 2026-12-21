@@ -119,7 +119,7 @@ Makefile targets that follow the code: `check-homebase`, `check-worktrees`,
 `Makefile:3817`), `check-agent-state-tests`, `check-agent-repo-rename-tests`,
 `check-launchd-login-ls-tests`, the `check-jobs-tests` alias (`:3888`), and the
 `link-dotfile ~/dot_files/...` lines (`:966-1034`) that pin old paths;
-`install-herdr` is a dependency of `setup-non-guix` (`:505`).
+`setup-herdr` is a dependency of `setup-non-guix` (`:505`).
 `githooks/pre-commit:28,40` only shellchecks `bin/`; a zefr checkout needs its
 own hook.
 

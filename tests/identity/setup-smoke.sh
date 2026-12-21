@@ -42,7 +42,7 @@ OWNER_URL="https://github.com/owner/dot_files.git"
 
 # new_account DIR: a fresh HOME with a copy of the repo's two files in
 # ~/dot_files, a key pair that needs no ssh-keygen, and ~/.gitconfig as
-# `make install-gnupg' leaves it on macOS (an include of the tracked file).
+# `make setup-gnupg' leaves it on macOS (an include of the tracked file).
 new_account() {
     local home="$1"
     mkdir -p "$home/dot_files/bin" "$home/.ssh" "$home/work"

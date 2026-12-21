@@ -272,35 +272,35 @@ help-text:
 	@echo "  make all           - Compatibility alias for setup-non-guix"
 	@echo "  make setup-non-guix-links - Create NATIVE dotfile symlinks (macOS, Termux)."
 	@echo "                       On a Guix machine guix home owns these: use make apply-guix-packages."
-	@echo "  make install-starship - Install Starship prompt (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
-	@echo "  make install-shellcheck - Install ShellCheck on native macOS, Linux or Termux"
+	@echo "  make setup-starship - Install Starship prompt (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
+	@echo "  make setup-shellcheck - Install ShellCheck on native macOS, Linux or Termux"
 	@echo "  make check-shellcheck - Verify ShellCheck is available on this host"
-	@echo "  make install-claude - Install Claude Code (idempotent; patches the binary on Guix System)"
+	@echo "  make setup-claude - Install Claude Code (idempotent; patches the binary on Guix System)"
 	@echo "  make update-codex   - Install or update Codex in ~/.local with npm (run by apply-guix-packages, update, setup-non-guix; skips without npm)"
-	@echo "  make install-uv     - Install uv on non-Guix hosts (idempotent; Guix gets it from make apply-guix-packages)"
-	@echo "  make install-mise   - Install mise (per-directory node versions; skipped on Guix System)"
-	@echo "  make install-agy    - Install agy, Google's Antigravity CLI (idempotent; loader wrapper on Guix System)"
-	@echo "  make install-grok   - Install grok, xAI's Grok Build CLI (idempotent; native build under Rosetta; no shell-profile edits)"
-	@echo "  make install-herdr  - Install herdr, the AI agent multiplexer (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
-	@echo "  make install-julia  - Install Julia via juliaup (idempotent; Homebrew on macOS, ~/.juliaup/bin + ~/.local/bin on Linux)"
-	@echo "  make install-bazel  - Install bazel as bazelisk (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
-	@echo "  make install-glow   - Install glow Markdown reader on non-Guix hosts (idempotent; Homebrew/pkg/~/.local/bin)"
-	@echo "  make install-ghostty - Install Ghostty terminal emulator (Homebrew cask on macOS; apt or snap"
+	@echo "  make setup-uv     - Install uv on non-Guix hosts (idempotent; Guix gets it from make apply-guix-packages)"
+	@echo "  make setup-mise   - Install mise (per-directory node versions; skipped on Guix System)"
+	@echo "  make setup-agy    - Install agy, Google's Antigravity CLI (idempotent; loader wrapper on Guix System)"
+	@echo "  make setup-grok   - Install grok, xAI's Grok Build CLI (idempotent; native build under Rosetta; no shell-profile edits)"
+	@echo "  make setup-herdr  - Install herdr, the AI agent multiplexer (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
+	@echo "  make setup-julia  - Install Julia via juliaup (idempotent; Homebrew on macOS, ~/.juliaup/bin + ~/.local/bin on Linux)"
+	@echo "  make setup-bazel  - Install bazel as bazelisk (idempotent; Homebrew on macOS, ~/.local/bin on Linux)"
+	@echo "  make setup-glow   - Install glow Markdown reader on non-Guix hosts (idempotent; Homebrew/pkg/~/.local/bin)"
+	@echo "  make setup-ghostty - Install Ghostty terminal emulator (Homebrew cask on macOS; apt or snap"
 	@echo "                       on a Linux desktop; skipped without one)"
 	@echo "  make setup-login-shell - Make zsh the login shell (a system zsh from /etc/shells; apt-installs"
 	@echo "                       one if only Guix's exists).  check-login-shell only reports"
-	@echo "  make install-1password - Install 1Password desktop app via Flatpak on Linux (idempotent)"
-	@echo "  make install-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
+	@echo "  make setup-1password - Install 1Password desktop app via Flatpak on Linux (idempotent)"
+	@echo "  make setup-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
 	@echo "  make brew-summary   - macOS, in an account that does not own Homebrew: what is still missing, and the command for its owner"
 	@echo "  make setup-identity - Not the repo owner? Five questions put your name, email, keys and SSH access in place of the owner's (docs/NEW_PERSON.md)"
 	@echo "  make guard-identity - Stop unless this account is the owner's or has run setup-identity (first step of setup-non-guix-links)"
 	@echo "  make check-setup-identity-tests - Run the bin/setup-identity and bin/check-identity smoke test (scratch HOME)"
 	@echo "  make check-brew-ensure-tests - Run the bin/brew-ensure smoke test (fake brew; installs nothing)"
-	@echo "  make install-agent-skills - Install the skills agents/skill-lock.json names that are missing"
+	@echo "  make setup-agent-skills - Install the skills agents/skill-lock.json names that are missing"
 	@echo "                       from ~/.agents/skills: three allowed GitHub sources, each verified by"
 	@echo "                       folder hash, nothing overwritten (docs/AGENT-SKILLS.md). make apply-guix-packages"
 	@echo "                       runs it only with INSTALL_AGENT_SKILLS=1"
-	@echo "  make plan-agent-skills - What install-agent-skills would do (local, read-only, no network)"
+	@echo "  make plan-agent-skills - What setup-agent-skills would do (local, read-only, no network)"
 	@echo "  make check-agent-skills-tests - Run the bin/skill-install smoke test (scratch HOME, local"
 	@echo "                       fixture repos, no network; not part of 'make check')"
 	@echo ""
@@ -353,7 +353,7 @@ help-text:
 	@echo "  make check-remindme-tests - Run the bin/remindme smoke test"
 	@echo ""
 	@echo "Keys, SSH and Commit Signing (GPG):"
-	@echo "  make install-gnupg - Link gnupg/*.conf into ~/.gnupg and, on mac, render gpg-agent.conf"
+	@echo "  make setup-gnupg - Link gnupg/*.conf into ~/.gnupg and, on mac, render gpg-agent.conf"
 	@echo "                       + add the [include] of .gitconfig to ~/.gitconfig (see docs/GPG.md)"
 	@echo "  make gpg-hub-create - Create/register a signing subkey on the hub (MACHINE=name)"
 	@echo "  make gpg-spoke-copy - Enroll this machine via the hub in machines.toml (HUB=name override)"
@@ -413,8 +413,9 @@ help-text:
 	@echo "                       a stand-in Proton root, so it needs no account; not part of 'make check')"
 	@echo ""
 	@echo "Daemons and System Services:"
-	@echo "  make setup-tailscale - Install Tailscale on Termux, or the macOS LaunchDaemon;"
-	@echo "                       runs at boot before login, unlike the menu-bar app)"
+	@echo "  make setup-tailscale - Install and bring up Tailscale (Termux, macOS LaunchDaemon,"
+	@echo "                       or foreign Linux via official installer + systemd; Guix System"
+	@echo "                       declares it in system/<class>.scm; orb-guix uses setup-container-tailscale)"
 	@echo "  make check-tailscale - Start and verify Tailscale on Termux; verify the macOS daemon"
 	@echo "  make check-tailscale-tests - Run the bin/check-tailscale smoke test (stubs; mac and Termux branches)"
 	@echo "  make check-agent-resume-tests - Run the bin/agent-resume smoke test (fixture stack; never launches an agent)"
@@ -432,7 +433,6 @@ help-text:
 	@echo "  make setup-locale - Generate LOCALE (default en_US.UTF-8) for the distro glibc"
 	@echo "                       (foreign distros such as orb-guix and WSL; apt; needs root)"
 	@echo "  make check-locale - Verify LOCALE is installed (fixes setlocale warnings)"
-	@echo "  make install-radicle - brew install radicle (mac; part of setup-non-guix; Guix: layer 'radicle')"
 	@echo "  make setup-radicle - Install missing tools, create the identity (rad auth) and handle a"
 	@echo "                       protected key if needed, then run radicle-node so it survives"
 	@echo "                       reboots: a LaunchAgent on mac, the Shepherd service elsewhere"
@@ -504,7 +504,8 @@ endif
 
 all: setup-non-guix
 
-setup-non-guix: setup-non-guix-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok update-codex install-herdr install-ghostty install-julia install-bazel install-glow install-1password install-radicle setup-sshd-for-ingress
+setup-non-guix: setup-non-guix-links setup-starship setup-shellcheck setup-claude setup-uv setup-mise setup-agy setup-grok update-codex setup-herdr setup-ghostty setup-julia setup-bazel setup-glow setup-1password setup-sshd-for-ingress
+	@if [ -z "$(RADICLE_SKIP)" ]; then bash bin/install-radicle.sh; fi
 	@$(MAKE) --no-print-directory brew-summary
 	@echo "==> experimental: check-cloud-dirs (non-blocking)"
 	@$(MAKE) --no-print-directory check-cloud-dirs || echo "note: experimental check-cloud-dirs failed (non-blocking)"
@@ -528,8 +529,8 @@ setup-identity:
 check-setup-identity-tests:
 	bash tests/identity/setup-smoke.sh
 
-.PHONY: install-shellcheck check-shellcheck
-install-shellcheck:
+.PHONY: setup-shellcheck check-shellcheck
+setup-shellcheck:
 	@if command -v shellcheck >/dev/null 2>&1; then \
 	  echo "ShellCheck found ($$(command -v shellcheck))"; \
 	elif [ "$(flavor)" = "$(FLAVOR_TERMUX)" ]; then \
@@ -539,12 +540,12 @@ install-shellcheck:
 	elif [ "$(PACKAGE_MANAGER)" = "apt" ]; then \
 	  sudo apt-get install -y shellcheck; \
 	else \
-	  echo "install-shellcheck: no installer for $(os)/$(flavor); use Guix Home or install ShellCheck with this host's package manager" >&2; \
+	  echo "setup-shellcheck: no installer for $(os)/$(flavor); use Guix Home or install ShellCheck with this host's package manager" >&2; \
 	  exit 1; \
 	fi
 
 check-shellcheck:
-	@command -v shellcheck >/dev/null 2>&1 || { echo "ShellCheck missing; run make install-shellcheck or make apply-guix-packages" >&2; exit 1; }
+	@command -v shellcheck >/dev/null 2>&1 || { echo "ShellCheck missing; run make setup-shellcheck or make apply-guix-packages" >&2; exit 1; }
 	@shellcheck --version | grep '^version:'
 
 .PHONY: register-machine check-register-machine
@@ -556,18 +557,18 @@ check-register-machine:
 # Install Starship prompt as part of bootstrap. The script is idempotent (skips
 # when `starship` already runs) and installs via Homebrew on macOS, pkg on Termux,
 # or the official installer to ~/.local/bin on Linux.
-.PHONY: install-starship
-install-starship:
+.PHONY: setup-starship
+setup-starship:
 	@bash bin/install-starship.sh
 
 # glow (terminal Markdown reader) on hosts Guix Home does not manage (on Guix
 # it is in home/common.scm and manifests/base.scm).  Idempotent; see
 # bin/install-glow.sh for the per-platform choice.
-.PHONY: install-glow
-install-glow:
+.PHONY: setup-glow
+setup-glow:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install glow with 'winget install charmbracelet.glow'"
-	@echo "(from WSL, run 'make install-glow' in the WSL shell instead)"
+	@echo "(from WSL, run 'make setup-glow' in the WSL shell instead)"
 else
 	@bash bin/install-glow.sh
 endif
@@ -577,12 +578,12 @@ endif
 # and handles the Guix System non-FHS case by running the unmodified binary
 # through the Guix glibc loader; see bin/install-claude.sh for details.
 # Native Windows has no bash, so just point at winget there.
-.PHONY: install-claude
-install-claude:
+.PHONY: setup-claude
+setup-claude:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install Claude Code with:"
 	@echo "  winget install Anthropic.ClaudeCode"
-	@echo "(from WSL, run 'make install-claude' in the WSL shell instead)"
+	@echo "(from WSL, run 'make setup-claude' in the WSL shell instead)"
 else ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@command -v claude >/dev/null 2>&1 && echo "  Claude Code found ($$(which claude))" || { \
 		echo "  Termux: install Claude via npm:"; \
@@ -608,13 +609,13 @@ update-codex:
 
 # uv on hosts Guix Home does not manage (on Guix it is in %base-packages in
 # home/common.scm).  Idempotent; see bin/install-uv.sh for the per-platform
-# choice.  Native Windows gets winget, like install-claude.
-.PHONY: install-uv
-install-uv:
+# choice.  Native Windows gets winget, like setup-claude.
+.PHONY: setup-uv
+setup-uv:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install uv with:"
 	@echo "  winget install astral-sh.uv"
-	@echo "(from WSL, run 'make install-uv' in the WSL shell instead)"
+	@echo "(from WSL, run 'make setup-uv' in the WSL shell instead)"
 else ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@echo "  Termux: uv has no native Android binary; use python3 -m pip instead"
 else
@@ -625,27 +626,27 @@ endif
 # work: brew on macOS, pkg on Termux, the official installer on other Linux
 # (Guix on a foreign distro included).  Skipped on Guix System, where its
 # downloaded node builds cannot run -- see bin/install-mise.sh.  Idempotent;
-# also runs from apply-guix-packages/apply-guix-desktop-gnome, like install-agy.
-.PHONY: install-mise
-install-mise:
+# also runs from apply-guix-packages/apply-guix-desktop-gnome, like setup-agy.
+.PHONY: setup-mise
+setup-mise:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install mise with:"
 	@echo "  winget install jdx.mise"
-	@echo "(from WSL, run 'make install-mise' in the WSL shell instead)"
+	@echo "(from WSL, run 'make setup-mise' in the WSL shell instead)"
 else
 	@bash bin/install-mise.sh
 endif
 
 # agy (Google's Antigravity CLI) everywhere: it is not packaged in Guix, so
-# this also runs from apply-guix-packages/apply-guix-desktop-gnome/update, like install-claude.
+# this also runs from apply-guix-packages/apply-guix-desktop-gnome/update, like setup-claude.
 # Idempotent; bin/install-agy.sh skips the official installer's shell-profile
 # edits and wraps the binary with the glibc loader on Guix System.
-.PHONY: install-agy
-install-agy:
+.PHONY: setup-agy
+setup-agy:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install agy from PowerShell with:"
 	@echo "  irm https://antigravity.google/cli/install.ps1 | iex"
-	@echo "(from WSL, run 'make install-agy' in the WSL shell instead)"
+	@echo "(from WSL, run 'make setup-agy' in the WSL shell instead)"
 else ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@command -v agy >/dev/null 2>&1 && echo "  agy found ($$(which agy))" || \
 		echo "  Termux: agy has no native Android binary"
@@ -654,16 +655,16 @@ else
 endif
 
 # grok (xAI's Grok Build CLI) everywhere: it is not packaged in Guix, so this
-# also runs from apply-guix-packages/apply-guix-desktop-gnome/update, like install-agy.  Idempotent;
+# also runs from apply-guix-packages/apply-guix-desktop-gnome/update, like setup-agy.  Idempotent;
 # bin/install-grok.sh keeps the official ~/.grok layout but skips the
 # official installer's shell-profile edits, asks the kernel (not uname) for
 # the architecture, and checks the download against the release bucket's MD5.
-.PHONY: install-grok
-install-grok:
+.PHONY: setup-grok
+setup-grok:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install grok from Git Bash (Git for Windows / MSYS2) with:"
 	@echo "  curl -fsSL https://x.ai/cli/install.sh | bash"
-	@echo "(from WSL, run 'make install-grok' in the WSL shell instead)"
+	@echo "(from WSL, run 'make setup-grok' in the WSL shell instead)"
 else ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@command -v grok >/dev/null 2>&1 && echo "  grok found ($$(which grok))" || \
 		echo "  Termux: grok is not installed here (its Linux build is untested on Android)"
@@ -672,15 +673,15 @@ else
 endif
 
 # herdr (AI agent multiplexer) everywhere: it is not packaged in Guix, so
-# this also runs from apply-guix-packages/apply-guix-desktop-gnome/update, like install-claude and install-agy.
+# this also runs from apply-guix-packages/apply-guix-desktop-gnome/update, like setup-claude and setup-agy.
 # Idempotent; bin/install-herdr.sh installs via Homebrew on macOS or the official
 # installer into ~/.local/bin.
-.PHONY: install-herdr
-install-herdr:
+.PHONY: setup-herdr
+setup-herdr:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install herdr from PowerShell with:"
 	@echo "  powershell -ExecutionPolicy Bypass -c \"irm https://herdr.dev/install.ps1 | iex\""
-	@echo "(from WSL, run 'make install-herdr' in the WSL shell instead)"
+	@echo "(from WSL, run 'make setup-herdr' in the WSL shell instead)"
 else ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@command -v herdr >/dev/null 2>&1 && echo "  herdr found ($$(which herdr))" || \
 		echo "  Termux: herdr has no native Android binary (work from your phone via SSH)"
@@ -692,12 +693,12 @@ endif
 # this also runs from apply-guix-packages/apply-guix-desktop-gnome/update alongside setup-non-guix.
 # Idempotent; bin/install-julia.sh installs via Homebrew on macOS or the official
 # juliaup installer into ~/.juliaup/bin (linked into ~/.local/bin).
-.PHONY: install-julia
-install-julia:
+.PHONY: setup-julia
+setup-julia:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install Julia (via juliaup) with:"
 	@echo "  winget install Julialang.Juliaup"
-	@echo "(from WSL, run 'make install-julia' in the WSL shell instead)"
+	@echo "(from WSL, run 'make setup-julia' in the WSL shell instead)"
 else ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@command -v julia >/dev/null 2>&1 && echo "  julia found ($$(which julia))" || \
 		echo "  Termux: juliaup has no official Android binary (work from your phone via SSH)"
@@ -706,14 +707,14 @@ else
 endif
 
 # bazel everywhere, as bazelisk: Guix does not package Bazel, so this also
-# runs from apply-guix-packages/apply-guix-desktop-gnome/update, like install-herdr.  Idempotent;
+# runs from apply-guix-packages/apply-guix-desktop-gnome/update, like setup-herdr.  Idempotent;
 # bin/install-bazel.sh uses Homebrew on macOS and the checksummed release
 # binary in ~/.local/bin on Linux.
-.PHONY: install-bazel
-install-bazel:
+.PHONY: setup-bazel
+setup-bazel:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install bazel with 'winget install Bazel.Bazelisk'"
-	@echo "(from WSL, run 'make install-bazel' in the WSL shell instead)"
+	@echo "(from WSL, run 'make setup-bazel' in the WSL shell instead)"
 else ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@echo "  Termux: bazel has no Android host build (build on another machine over SSH)"
 else
@@ -742,8 +743,8 @@ check-login-shell-tests:
 
 # Ghostty terminal emulator (Homebrew cask on macOS; apt, else snap, on a
 # Linux desktop)
-.PHONY: install-ghostty
-install-ghostty:
+.PHONY: setup-ghostty
+setup-ghostty:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: Ghostty is not currently supported natively on Windows"
 else
@@ -751,8 +752,8 @@ else
 endif
 
 # 1Password desktop app via Flatpak on Linux (matches `1p` / `1pv` aliases in .wayland.zshenv)
-.PHONY: install-1password
-install-1password:
+.PHONY: setup-1password
+setup-1password:
 ifeq ($(os),$(OS_WINDOWS))
 	@echo "Native Windows: install 1Password via winget ('winget install AgileBits.1Password')"
 else ifeq ($(flavor),$(FLAVOR_TERMUX))
@@ -762,13 +763,13 @@ else
 endif
 
 # Yazi and its media-handling stack (Homebrew on macOS)
-.PHONY: install-yazi
-install-yazi:
+.PHONY: setup-yazi
+setup-yazi:
 ifeq ($(os),$(OS_MAC))
 	# Install Yazi and its media-handling stack
 	$(CURDIR)/bin/brew-ensure yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick
 else
-	@echo "install-yazi: currently only supported via Homebrew on macOS"
+	@echo "setup-yazi: currently only supported via Homebrew on macOS"
 endif
 
 # We're going to insist we're in this directory so we can run commands from here
@@ -955,12 +956,12 @@ ifeq ("$(os)","$(OS_MAC)")
 	@# the account that owns Homebrew can do it, so any other account skips it.
 	@if $(CURDIR)/bin/brew-ensure --mine; then chmod -R go-w "$$(brew --prefix)/share"; fi
 	@# gpg-agent.conf is RENDERED from gnupg/gpg-agent.mac.conf, not linked, so
-	@# a template change reaches this Mac only when install-gnupg runs. Nothing
+	@# a template change reaches this Mac only when setup-gnupg runs. Nothing
 	@# ran it from 2026-09-28 to 2026-11-30, and the SSH key kept a 1 h cache
 	@# against the template's 16 h. A no-op when the file is current; when it
 	@# is not, it re-renders and restarts gpg-agent (one passphrase prompt).
 	@# check-gpg reports the same drift between runs of this target.
-	@$(MAKE) --no-print-directory install-gnupg
+	@$(MAKE) --no-print-directory setup-gnupg
 endif
 	@echo "Skipping oh-my-zsh installation - using starship instead"
 	@# zsh as the login shell, from /etc/shells only (bin/setup-login-shell).
@@ -1325,7 +1326,7 @@ guix-config:
 	@echo ""
 
 # Guix Home bootstrap targets (non-invasive)
-.PHONY: apply apply-guix-packages-guix-desktop update install-manifest home-check emacs-env
+.PHONY: apply apply-guix-packages-guix-desktop update setup-manifest home-check emacs-env
 
 # Regenerate ~/.spacemacs.d/.spacemacs.env after a home reconfigure.
 #
@@ -1437,8 +1438,8 @@ restart-gpg-agent:
 #      ...) are removed because they would otherwise override the include.
 #      On Linux ~/.gitconfig IS the tracked file (a store symlink), so skip.
 # The secret key itself is never touched: see docs/GPG.md for moving it.
-.PHONY: install-gnupg
-install-gnupg:
+.PHONY: setup-gnupg
+setup-gnupg:
 	@echo "==> gnupg config"
 	@mkdir -p "$$HOME/.gnupg" && chmod 700 "$$HOME/.gnupg"
 	@for f in gpg.conf dirmngr.conf; do \
@@ -1942,25 +1943,25 @@ apply-guix-packages: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@echo "==> refreshing .spacemacs.env against the new generation"
 	@$(MAKE) --no-print-directory emacs-env
 	@echo "==> ensuring Claude Code is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-claude
+	@$(MAKE) --no-print-directory setup-claude
 	@echo "==> ensuring agy (Antigravity CLI) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
+	@$(MAKE) --no-print-directory setup-agy || echo "warning: setup-agy failed; re-run 'make setup-agy' later"
 	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-grok || echo "warning: install-grok failed; re-run 'make install-grok' later"
+	@$(MAKE) --no-print-directory setup-grok || echo "warning: setup-grok failed; re-run 'make setup-grok' later"
 	@echo "==> installing or updating Codex (npm, into ~/.local)"
 	@$(MAKE) --no-print-directory update-codex || echo "warning: update-codex failed; re-run 'make update-codex' later"
-	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
+	@$(MAKE) --no-print-directory setup-mise || echo "warning: setup-mise failed; re-run 'make setup-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
+	@$(MAKE) --no-print-directory setup-herdr || echo "warning: setup-herdr failed; re-run 'make setup-herdr' later"
 	@echo "==> ensuring Ghostty is installed (idempotent; Linux desktops only)"
-	@$(MAKE) --no-print-directory install-ghostty || echo "warning: install-ghostty failed; re-run 'make install-ghostty' later"
+	@$(MAKE) --no-print-directory setup-ghostty || echo "warning: setup-ghostty failed; re-run 'make setup-ghostty' later"
 	@$(MAKE) --no-print-directory setup-login-shell
 	@echo "==> ensuring Julia (via juliaup) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-julia || echo "warning: install-julia failed; re-run 'make install-julia' later"
+	@$(MAKE) --no-print-directory setup-julia || echo "warning: setup-julia failed; re-run 'make setup-julia' later"
 	@echo "==> ensuring bazel (bazelisk) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-bazel || echo "warning: install-bazel failed; re-run 'make install-bazel' later"
+	@$(MAKE) --no-print-directory setup-bazel || echo "warning: setup-bazel failed; re-run 'make setup-bazel' later"
 	@echo "==> ensuring 1Password is installed via Flatpak (idempotent)"
-	@$(MAKE) --no-print-directory install-1password || echo "warning: install-1password failed; re-run 'make install-1password' later"
+	@$(MAKE) --no-print-directory setup-1password || echo "warning: setup-1password failed; re-run 'make setup-1password' later"
 	@echo "==> done (Guix Home applied)"
 	@echo ""
 	@echo "--- NOTE: PATH ---"
@@ -1978,7 +1979,7 @@ apply-guix-packages: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	fi
 	@$(MAKE) --no-print-directory unlock-ssh-keys
 	$(EXPECTED_WARNINGS_SUMMARY)
-	$(if $(filter 1,$(INSTALL_AGENT_SKILLS)),@$(MAKE) --no-print-directory install-agent-skills || echo "WARNING: install-agent-skills failed; the deploy above is done and stays. See: make plan-agent-skills")
+	$(if $(filter 1,$(INSTALL_AGENT_SKILLS)),@$(MAKE) --no-print-directory setup-agent-skills || echo "WARNING: setup-agent-skills failed; the deploy above is done and stays. See: make plan-agent-skills")
 	@# Last on purpose: the experimental cloud-dirs step is unfinished and can
 	@# fail, so it runs last and never blocks the phases above.
 	@echo "==> experimental: check-cloud-dirs (non-blocking)"
@@ -2032,25 +2033,25 @@ apply-guix-desktop-gnome: check-disk-floor warn-dotfiles-home setup-sshd-for-ing
 	@echo "==> refreshing .spacemacs.env against the new generation"
 	@$(MAKE) --no-print-directory emacs-env
 	@echo "==> ensuring Claude Code is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-claude
+	@$(MAKE) --no-print-directory setup-claude
 	@echo "==> ensuring agy (Antigravity CLI) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
+	@$(MAKE) --no-print-directory setup-agy || echo "warning: setup-agy failed; re-run 'make setup-agy' later"
 	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-grok || echo "warning: install-grok failed; re-run 'make install-grok' later"
+	@$(MAKE) --no-print-directory setup-grok || echo "warning: setup-grok failed; re-run 'make setup-grok' later"
 	@echo "==> installing or updating Codex (npm, into ~/.local)"
 	@$(MAKE) --no-print-directory update-codex || echo "warning: update-codex failed; re-run 'make update-codex' later"
-	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
+	@$(MAKE) --no-print-directory setup-mise || echo "warning: setup-mise failed; re-run 'make setup-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
+	@$(MAKE) --no-print-directory setup-herdr || echo "warning: setup-herdr failed; re-run 'make setup-herdr' later"
 	@echo "==> ensuring Ghostty is installed (idempotent; Linux desktops only)"
-	@$(MAKE) --no-print-directory install-ghostty || echo "warning: install-ghostty failed; re-run 'make install-ghostty' later"
+	@$(MAKE) --no-print-directory setup-ghostty || echo "warning: setup-ghostty failed; re-run 'make setup-ghostty' later"
 	@$(MAKE) --no-print-directory setup-login-shell
 	@echo "==> ensuring Julia (via juliaup) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-julia || echo "warning: install-julia failed; re-run 'make install-julia' later"
+	@$(MAKE) --no-print-directory setup-julia || echo "warning: setup-julia failed; re-run 'make setup-julia' later"
 	@echo "==> ensuring bazel (bazelisk) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-bazel || echo "warning: install-bazel failed; re-run 'make install-bazel' later"
+	@$(MAKE) --no-print-directory setup-bazel || echo "warning: setup-bazel failed; re-run 'make setup-bazel' later"
 	@echo "==> ensuring 1Password is installed via Flatpak (idempotent)"
-	@$(MAKE) --no-print-directory install-1password || echo "warning: install-1password failed; re-run 'make install-1password' later"
+	@$(MAKE) --no-print-directory setup-1password || echo "warning: setup-1password failed; re-run 'make setup-1password' later"
 	@echo "==> done (Guix Home Wayland applied)"
 	@echo ""
 	@echo "--- NOTE: PATH ---"
@@ -2612,7 +2613,7 @@ check-locale:
 	  exit 1; \
 	fi
 
-.PHONY: setup-tailscale check-tailscale setup-container-tailscale check-container-tailscale setup-orbstack check-orbstack setup-guix-container check-guix-container guix-container-stop guix-container-restart setup-guix-github-key setup-guix-bitbucket-key setup-gpg-bridge check-gpg-bridge install-radicle setup-radicle check-radicle agent-permissions check-agent-permissions setup-protondrive check-protondrive
+.PHONY: setup-tailscale check-tailscale setup-container-tailscale check-container-tailscale setup-orbstack check-orbstack setup-guix-container check-guix-container guix-container-stop guix-container-restart setup-guix-github-key setup-guix-bitbucket-key setup-gpg-bridge check-gpg-bridge setup-radicle check-radicle agent-permissions check-agent-permissions setup-protondrive check-protondrive
 
 
 # Proton Drive, the sync layer that replaced Dropbox.
@@ -2956,12 +2957,9 @@ render-radicle-systemd = sed -e 's|@RADICLE_NODE@|$(RADICLE_NODE_BIN)|' \
 RADICLE_SKIP := $(if $(filter orbstack,$(flavor)),orb-guix,)
 
 ifneq ($(RADICLE_SKIP),)
-install-radicle setup-radicle check-radicle:
+setup-radicle check-radicle:
 	@echo "==> Radicle: skipped on $(RADICLE_SKIP) -- minius does all Radicle work"
 else
-install-radicle:
-	@bash bin/install-radicle.sh
-
 setup-radicle check-radicle: export PATH := $(HOME)/.local/bin:$(HOME)/.radicle/bin:$(PATH)
 
 .PHONY: radicle-deploy-if-needed
@@ -2975,7 +2973,7 @@ radicle-deploy-if-needed:
 setup-radicle:
 	@if ! command -v rad >/dev/null 2>&1 || ! command -v git-remote-rad >/dev/null 2>&1 || [ -z "$(RADICLE_NODE_BIN)" ]; then \
 	  echo "==> installing Radicle tools"; \
-	  $(MAKE) --no-print-directory install-radicle || exit; \
+	  bash bin/install-radicle.sh || exit; \
 	fi
 	@command -v rad >/dev/null 2>&1 && command -v git-remote-rad >/dev/null 2>&1 || { \
 	  echo "  *** Radicle tools are still unavailable; on Guix, run 'make apply-guix-packages' to deploy the radicle layer ***"; exit 1; }
@@ -3015,7 +3013,7 @@ else ifneq (,$(shell command -v herd 2>/dev/null))
 	@i=0; until rad node status --only nid >/dev/null 2>&1 || [ $$i -ge 20 ]; do sleep 0.5; i=$$((i+1)); done
 	@$(MAKE) --no-print-directory check-radicle
 else
-	@test -n "$(RADICLE_NODE_BIN)" || { echo "  *** radicle-node not found: run 'make install-radicle' ***"; exit 1; }
+	@test -n "$(RADICLE_NODE_BIN)" || { echo "  *** radicle-node not found: run 'make setup-radicle' ***"; exit 1; }
 	@test -f "$(RADICLE_HOME)/keys/radicle" || { echo "  *** no Radicle identity: run 'rad auth' first ***"; exit 1; }
 	@echo "==> installing the radicle-node systemd user service ($(RADICLE_NODE_BIN))"
 	@mkdir -p "$(HOME)/.config/systemd/user" "$(RADICLE_HOME)/node"
@@ -3039,12 +3037,12 @@ check-radicle:
 	@echo "==> Radicle"
 	@rc=0; \
 	if ! command -v rad >/dev/null 2>&1; then \
-	  rc=1; echo "    [--] rad         : not installed; fix: make install-radicle"; \
+	  rc=1; echo "    [--] rad         : not installed; fix: make setup-radicle"; \
 	else \
 	  echo "    [ok] rad         : $$(rad --version)"; \
 	fi; \
 	if ! command -v git-remote-rad >/dev/null 2>&1; then \
-	  rc=1; echo "    [--] git-remote-rad: missing, so 'git fetch' from rad:// fails; fix: make install-radicle"; \
+	  rc=1; echo "    [--] git-remote-rad: missing, so 'git fetch' from rad:// fails; fix: make setup-radicle"; \
 	else \
 	  echo "    [ok] git-remote-rad: $$(command -v git-remote-rad)"; \
 	fi; \
@@ -3117,12 +3115,12 @@ snapshot-agents-skill-lock:
 
 # Reinstall missing skills from the lock (bin/skill-install, docs/AGENT-SKILLS.md).
 # /usr/bin/python3 where it exists (macOS: not the pyenv shim), else python3
-# (Guix has no /usr/bin/python3).  `make apply-guix-packages' runs install-agent-skills only
+# (Guix has no /usr/bin/python3).  `make apply-guix-packages' runs setup-agent-skills only
 # with INSTALL_AGENT_SKILLS=1, and a failure there only warns.
 SKILL_PYTHON ?= $(or $(wildcard /usr/bin/python3),python3)
 
-.PHONY: install-agent-skills plan-agent-skills check-agent-skills-tests
-install-agent-skills:
+.PHONY: setup-agent-skills plan-agent-skills check-agent-skills-tests
+setup-agent-skills:
 	@$(SKILL_PYTHON) -I $(CURDIR)/bin/skill-install apply
 
 plan-agent-skills:
@@ -3366,15 +3364,32 @@ TAILSCALE_BIN        := /opt/homebrew/bin/tailscale
 setup-tailscale:
 ifeq ($(flavor),$(FLAVOR_TERMUX))
 	@sh bin/zefr termux-tailscale setup
-else
-ifneq ("$(os)","$(OS_MAC)")
+else ifeq ($(flavor),orbstack)
+	@echo "==> OrbStack container: running setup-container-tailscale"
+	@$(MAKE) --no-print-directory setup-container-tailscale
+else ifeq ($(os),$(OS_LINUX))
+	@if [ -d /run/current-system ]; then \
+	  echo ""; \
+	  echo "  *** Guix System detected ***"; \
+	  echo "  On Guix System, tailscaled belongs in system/<class>.scm as a"; \
+	  echo "  service alongside keyd -- reconfigure the system instead."; \
+	  echo ""; \
+	  exit 1; \
+	fi
+	@if ! command -v tailscale >/dev/null 2>&1; then \
+	  echo "==> installing Tailscale via https://tailscale.com/install.sh"; \
+	  curl -fsSL https://tailscale.com/install.sh | sh; \
+	fi
+	@if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then \
+	  sudo systemctl enable --now tailscaled; \
+	fi
+	@host="$$(hostname -s | tr '[:upper:]' '[:lower:]')"; \
+	user="$$(id -un)"; \
+	echo "==> bringing Tailscale up as $$host (operator: $$user)"; \
+	sudo tailscale up --hostname="$$host" --operator="$$user"
+else ifneq ("$(os)","$(OS_MAC)")
 	@echo ""
-	@echo "  *** setup-tailscale is mac-only (detected $(os)) ***"
-	@echo ""
-	@echo "  launchd, /Library/LaunchDaemons and the utun driver are all"
-	@echo "  Darwin.  On Linux, tailscaled is a distro package with a systemd"
-	@echo "  unit, and on Guix System it belongs in system/<class>.scm as a"
-	@echo "  service alongside keyd -- not in a Makefile target."
+	@echo "  *** setup-tailscale is not supported on $(os) ***"
 	@echo ""
 	@exit 1
 else
@@ -3455,7 +3470,6 @@ else
 	@echo "  Verify with: make check-tailscale"
 	@echo ""
 endif
-endif
 
 # bin/check-tailscale recurses into `$MAKE setup-tailscale' on Termux, so it
 # needs make's own path.  It goes through this variable because GNU make runs
@@ -3524,26 +3538,26 @@ update: warn-dotfiles-home
 	@echo "==> refreshing .spacemacs.env against the new generation"
 	@$(MAKE) --no-print-directory emacs-env
 	@echo "==> ensuring Claude Code is installed (idempotent; re-patches if broken)"
-	@$(MAKE) --no-print-directory install-claude
+	@$(MAKE) --no-print-directory setup-claude
 	@echo "==> ensuring agy (Antigravity CLI) is installed (idempotent; re-wraps if broken)"
-	@$(MAKE) --no-print-directory install-agy || echo "warning: install-agy failed; re-run 'make install-agy' later"
+	@$(MAKE) --no-print-directory setup-agy || echo "warning: setup-agy failed; re-run 'make setup-agy' later"
 	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-grok || echo "warning: install-grok failed; re-run 'make install-grok' later"
+	@$(MAKE) --no-print-directory setup-grok || echo "warning: setup-grok failed; re-run 'make setup-grok' later"
 	@echo "==> installing or updating Codex (npm, into ~/.local)"
 	@$(MAKE) --no-print-directory update-codex || echo "warning: update-codex failed; re-run 'make update-codex' later"
-	@$(MAKE) --no-print-directory install-mise || echo "warning: install-mise failed; re-run 'make install-mise' later"
+	@$(MAKE) --no-print-directory setup-mise || echo "warning: setup-mise failed; re-run 'make setup-mise' later"
 	@echo "==> ensuring herdr is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-herdr || echo "warning: install-herdr failed; re-run 'make install-herdr' later"
+	@$(MAKE) --no-print-directory setup-herdr || echo "warning: setup-herdr failed; re-run 'make setup-herdr' later"
 	@echo "==> ensuring Ghostty is installed (idempotent; Linux desktops only)"
-	@$(MAKE) --no-print-directory install-ghostty || echo "warning: install-ghostty failed; re-run 'make install-ghostty' later"
+	@$(MAKE) --no-print-directory setup-ghostty || echo "warning: setup-ghostty failed; re-run 'make setup-ghostty' later"
 	@echo "==> ensuring Julia (via juliaup) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-julia || echo "warning: install-julia failed; re-run 'make install-julia' later"
+	@$(MAKE) --no-print-directory setup-julia || echo "warning: setup-julia failed; re-run 'make setup-julia' later"
 	@echo "==> ensuring bazel (bazelisk) is installed (idempotent)"
-	@$(MAKE) --no-print-directory install-bazel || echo "warning: install-bazel failed; re-run 'make install-bazel' later"
+	@$(MAKE) --no-print-directory setup-bazel || echo "warning: setup-bazel failed; re-run 'make setup-bazel' later"
 	@echo "==> ensuring 1Password is installed via Flatpak (idempotent)"
-	@$(MAKE) --no-print-directory install-1password || echo "warning: install-1password failed; re-run 'make install-1password' later"
+	@$(MAKE) --no-print-directory setup-1password || echo "warning: setup-1password failed; re-run 'make setup-1password' later"
 
-install-manifest:
+setup-manifest:
 	@echo "==> guix package -m manifests/base.scm"
 	@guix package -m manifests/base.scm
 
@@ -3574,7 +3588,7 @@ home-check:
 # The hook warns when this Makefile has unstaged changes; see the note there.
 .PHONY: check check-system check-keyd-sync check-channels-sync check-system-secrets
 .PHONY: check-upgrades check-upgrades-nag
-.PHONY: check-system-hosts install-hooks add-pkg reconfigure
+.PHONY: check-system-hosts setup-hooks add-pkg reconfigure
 .PHONY: check-session-coupling
 
 # add-pkg -- add a package spec to home/common.scm.
@@ -3943,7 +3957,7 @@ check-system-hosts:
 # Safe here because .git/hooks holds nothing but the stock .sample files; if you
 # ever add a hook of your own, put it in githooks/ too, since hooksPath replaces
 # that directory wholesale rather than merging with it.
-install-hooks:
+setup-hooks:
 	@chmod +x githooks/pre-commit
 	@git config core.hooksPath githooks
 	@echo "==> core.hooksPath -> githooks"

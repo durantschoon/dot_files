@@ -189,7 +189,7 @@ chmod +x "$tmp/bin/fake-node"
 
 # 7. On orb-guix every Radicle target is a no-op that succeeds and calls nothing.
 : > "$tmp/home/calls"
-for target in install-radicle setup-radicle check-radicle; do
+for target in setup-radicle check-radicle; do
     make -s -C "$root" "$target" RADICLE_SKIP=orb-guix RADICLE_NODE_BIN="$tmp/bin/radicle-node" > "$tmp/skip-output" 2>&1 </dev/null \
         || fail "$target failed under RADICLE_SKIP"
     grep -q 'skipped on orb-guix' "$tmp/skip-output" || fail "$target did not print the orb-guix skip"
