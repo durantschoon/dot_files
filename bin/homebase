@@ -224,7 +224,21 @@ run_mr_hygiene() {
 
 # The queue's applier is the only writer of LOOSE-ENDS.md; this only asks it to
 # run.  A quiet queue logs nothing, so the log shows drains that did something.
+#
+# When the owner's zefr hooks are linked (bin/zefr-owner-config), their
+# tick.d/20-loose-ends-drain does the drain instead: it also keeps the central
+# repo's main level with origin (fast-forward or push, never a rebase, and a
+# report when it diverged or stopped mid-rebase).  zefr's homebase runs every
+# tick.d hook; this copy runs only that one, so the drain has one
+# implementation before the switch to zefr's homebase.
 run_loose_ends_drain() {
+  local hook=${ZEFR_HOOKS_DIR:-${ZEFR_CONFIG_DIR:-$HOME/.config/zefr}/hooks}/tick.d/20-loose-ends-drain
+  if [ -f "$hook" ] && [ -x "$hook" ]; then
+    local hook_output hook_rc=0
+    hook_output=$(HOMEBASE_STATE=$state_dir "$hook" 2>&1) || hook_rc=$?
+    [ -z "$hook_output" ] || log "$(printf '%s' "$hook_output" | tr '\n' ' ')"
+    return $hook_rc
+  fi
   local applier=$autosave_repo/scripts/priorities_server.py output notable
   [ -f "$applier" ] || { log "drain: $applier missing; skipped"; return 0; }
   command -v python3 >/dev/null 2>&1 || { log "drain: no python3 on PATH; skipped"; return 1; }

@@ -48,4 +48,18 @@ rm "$scratch/repo/scripts/priorities_server.py"
 tick || fail "missing applier must not fail the tick"
 grep -q 'drain: .*missing; skipped' "$scratch/state/tick.log" || fail "missing applier not logged"
 
+# With the owner's zefr hooks linked, the hook does the drain and its lines are logged.
+mkdir -p "$scratch/.config/zefr/hooks/tick.d"
+hook="$scratch/.config/zefr/hooks/tick.d/20-loose-ends-drain"
+printf '#!/bin/sh\necho "drain: from the hook"\necho "central: pushed 1 commit(s) state=$HOMEBASE_STATE"\n' >"$hook"; chmod +x "$hook"
+STUB_OUTPUT="applied 5, rejected 0" tick || fail "tick failed with the hook"
+grep -q "drain: from the hook central: pushed 1 commit(s) state=$scratch/state" "$scratch/state/tick.log" || fail "hook output not logged"
+grep -q 'applied 5' "$scratch/state/tick.log" && fail "the built-in drain ran as well"
+printf '#!/bin/sh\necho "drain: FAILED: x"\nexit 1\n' >"$hook"
+if STUB_OUTPUT="applied 0, rejected 0" tick; then fail "a failing hook must fail the tick"; fi
+grep -q 'drain: FAILED: x' "$scratch/state/tick.log" || fail "failing hook not logged"
+chmod -x "$hook"
+STUB_OUTPUT="applied 3, rejected 0" tick || fail "tick failed with a non-executable hook"
+grep -q 'drain: .*priorities_server.py missing; skipped' "$scratch/state/tick.log" || fail "a non-executable hook must fall back to the built-in drain"
+
 echo "homebase drain: ok"
