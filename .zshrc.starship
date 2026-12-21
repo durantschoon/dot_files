@@ -33,18 +33,40 @@ fpath=(~/.zsh ~/.zfunc
 # whenever compaudit dislikes a dir in fpath or one of its PARENTS -- on macOS
 # typically a group-writable /opt/homebrew/share, the parent of Homebrew's
 # zsh-completions dir.  Homebrew's own fix is `chmod -R go-w $(brew
-# --prefix)/share'; `make set_up_links' runs it.  A new shell must never block
-# on that question, so audit first: if something is insecure, say what and how
-# to fix it, then load with -i, which skips the insecure dirs instead of asking.
+# --prefix)/share'; `make setup-non-guix-links' runs it.
+#
+# On foreign Linux running Guix 1.5.0+, `guix-install.sh' installs an
+# unprivileged `guix-daemon' that owns /gnu/store (`guix-daemon:guix-daemon',
+# mode 0555/0444).  compaudit flags anything not owned by root or $EUID even
+# when it is read-only, which would falsely skip every Guix Home completion
+# (_rg, _fd, _fzf, _eza, _just, _uv ...) and print a bogus chmod hint against
+# the read-only store.  Filter out read-only paths resolving under /gnu/store:
+# if nothing else is flagged, load completions with `compinit -u'; if genuine
+# insecure dirs remain, warn about only those and skip them with `compinit -i'.
 # ZSH_DISABLE_COMPFIX in .mac.zshenv does not help here -- oh-my-zsh reads
 # it, compinit does not.  compaudit lists the dirs on stdout, header on stderr.
 autoload -Uz compinit compaudit
-if _insecure_dirs=$(compaudit 2>/dev/null); [[ -z "$_insecure_dirs" ]]; then
+_insecure_dirs=( ${(f)"$(compaudit 2>/dev/null)"} )
+if (( ${#_insecure_dirs} == 0 )); then
     compinit
 else
-    print -u2 "compinit: skipping insecure completion dirs: ${(f)_insecure_dirs}"
-    print -u2 "          fix: chmod -R go-w ${(f)_insecure_dirs}   (then open a new shell)"
-    compinit -i
+    _real_insecure=()
+    for _p in "${_insecure_dirs[@]}"; do
+        _real=${_p:A}
+        if [[ "$_real" == /gnu/store/* ]]; then
+            _writable=( "$_real"(N-f:g+w:,-f:o+w:) )
+            (( ${#_writable} == 0 )) && continue
+        fi
+        _real_insecure+=("$_p")
+    done
+    if (( ${#_real_insecure} == 0 )); then
+        compinit -u
+    else
+        print -u2 "compinit: skipping insecure completion dirs: ${_real_insecure}"
+        print -u2 "          fix: chmod -R go-w ${_real_insecure}   (then open a new shell)"
+        compinit -i
+    fi
+    unset _real_insecure _p _real _writable
 fi
 unset _insecure_dirs
 
