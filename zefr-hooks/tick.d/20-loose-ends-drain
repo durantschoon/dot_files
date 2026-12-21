@@ -1,7 +1,20 @@
 #!/usr/bin/env bash
 # 20-loose-ends-drain -- each homebase tick: ask the central repo's applier to
-# drain the loose-ends queue into LOOSE-ENDS.md. A quiet queue prints nothing, so
-# the tick log shows only the drains that did something.
+# drain the loose-ends queue into LOOSE-ENDS.md, then keep the central repo's
+# main level with origin. A quiet queue and a level repo print nothing, so the
+# tick log shows only the ticks that did something.
+#
+# Why the sync: the applier commits on main and never pushes. When another
+# machine pushed meanwhile, main diverged, every drain added another commit
+# nothing could push (homebase's unattended push refuses to rebase), and on
+# 2026-12-21 a plain `git pull' (pull.rebase=merges) stopped mid-rebase on a
+# LOOSE-ENDS.md conflict and sat there for four hours. So after each drain:
+#   - fast-forward main when it is only behind, push when it is only ahead;
+#   - never rebase, merge or force: diverged, mid-rebase or mid-merge is
+#     reported instead, in the tick log and as a Herdr notification, once per
+#     change of state (central-sync.last in the state directory);
+#   - a checkout that is not on main, has no upstream or cannot reach origin is
+#     left alone. HOMEBASE_CENTRAL_SYNC=0 turns the sync off.
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 . "$here/central.sh"
 central=$(central_repo) || exit 0
@@ -18,4 +31,61 @@ printf '%s\n' "$output" >>"$state/drain.out"
 # Anything beyond the plain counts, such as a commit that failed after applying.
 notable=$(printf '%s\n' "$output" | grep -v -e '^applied 0, rejected 0$' -e '^rejected pile:')
 [ -z "$notable" ] || echo "drain: $(printf '%s' "$notable" | tr '\n' ' ')"
+
+# central_sync: print one line describing what was done or what is wrong, or
+# nothing when main is level with origin. Fields after the first word are the
+# state the once-per-change memory compares.
+central_sync() {
+    local git_dir branch counts ahead behind
+    git_dir=$(git -C "$central" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+    if [ -d "$git_dir/rebase-merge" ] || [ -d "$git_dir/rebase-apply" ]; then
+        echo "STUCK mid-rebase since $(date -r "$git_dir/rebase-merge" '+%F %H:%M' 2>/dev/null || date -r "$git_dir/rebase-apply" '+%F %H:%M' 2>/dev/null); finish or abort it in $central"
+        return 0
+    fi
+    if [ -f "$git_dir/MERGE_HEAD" ]; then
+        echo "STUCK mid-merge in $central; finish or abort it"
+        return 0
+    fi
+    branch=$(git -C "$central" symbolic-ref -q --short HEAD) || return 0
+    [ "$branch" = main ] || return 0
+    git -C "$central" rev-parse -q --verify '@{upstream}' >/dev/null 2>&1 || return 0
+    git -C "$central" fetch -q 2>/dev/null || return 0      # offline: try next tick
+    counts=$(git -C "$central" rev-list --left-right --count 'HEAD...@{upstream}') || return 0
+    ahead=${counts%%[[:space:]]*}; behind=${counts##*[[:space:]]}
+    if [ "$ahead" -gt 0 ] && [ "$behind" -gt 0 ]; then
+        echo "DIVERGED main is $ahead ahead and $behind behind origin in $central; not synced (no rebase or merge here) -- merge it by hand"
+    elif [ "$behind" -gt 0 ]; then
+        if git -C "$central" merge -q --ff-only '@{upstream}' >/dev/null 2>&1; then
+            echo "ok fast-forwarded main by $behind"
+        else
+            echo "BLOCKED main is $behind behind and the fast-forward was refused (local changes in the way?) in $central"
+        fi
+    elif [ "$ahead" -gt 0 ]; then
+        if git -C "$central" push -q 2>/dev/null; then
+            echo "ok pushed $ahead commit(s)"
+        else
+            echo "BLOCKED main is $ahead ahead and the push was refused in $central"
+        fi
+    fi
+}
+
+if [ "${HOMEBASE_CENTRAL_SYNC:-1}" = 1 ]; then
+    sync=$(central_sync)
+    last_file=$state/central-sync.last
+    case $sync in
+        "" | "ok "*)
+            [ -z "$sync" ] || echo "central: ${sync#ok }"
+            rm -f "$last_file" ;;
+        *)
+            # The problem words without counts or times, so a growing count
+            # is not a new state; the first two words name the condition.
+            key=$(printf '%s' "$sync" | cut -d' ' -f1-2)
+            if [ "$(cat "$last_file" 2>/dev/null)" != "$key" ]; then
+                printf '%s\n' "$key" >"$last_file"
+                echo "central: $sync"
+                command -v herdr >/dev/null 2>&1 \
+                    && herdr notification show "central-command needs a hand" --body "$sync" --sound request >/dev/null 2>&1
+            fi ;;
+    esac
+fi
 exit 0
