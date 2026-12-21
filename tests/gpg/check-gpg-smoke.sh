@@ -246,7 +246,7 @@ lacks() {
     *) echo "ok $1" ;;
   esac
 }
-# render_template: what `make install-gnupg' would write, for the fake repo.
+# render_template: what `make setup-gnupg' would write, for the fake repo.
 render_template() {
   sed "s|@DOTFILES@|$fake_repo|g" "$fake_repo/gnupg/gpg-agent.mac.conf"
 }
@@ -261,7 +261,7 @@ render_template | sed -e 's/^default-cache-ttl 57600$/default-cache-ttl 28800/' 
   -e 's/^max-cache-ttl-ssh 86400$/max-cache-ttl-ssh 28800/' >"$gnupg_dir/gpg-agent.conf"
 run_check "mac, old TTLs: drift line names default-cache-ttl" 0 "[!!] agent    : ~/.gnupg/gpg-agent.conf differs from gnupg/gpg-agent.mac.conf: default-cache-ttl 28800 (template: 57600)" STUB_SECRET=never OS=mac
 case "$case_out" in
-  *"default-cache-ttl-ssh 3600 (template: 57600)"*"max-cache-ttl-ssh 28800 (template: 86400)"*"fix: make install-gnupg   (restarts gpg-agent: unlock again afterwards)"*)
+  *"default-cache-ttl-ssh 3600 (template: 57600)"*"max-cache-ttl-ssh 28800 (template: 86400)"*"fix: make setup-gnupg   (restarts gpg-agent: unlock again afterwards)"*)
     echo "ok mac, old TTLs: drift line names the ssh TTLs and the fix" ;;
   *) echo "FAIL mac, old TTLs: drift line names the ssh TTLs and the fix"; printf '%s\n' "$case_out" | sed 's/^/     | /'; fail=1 ;;
 esac

@@ -41,7 +41,7 @@ Existing clone and submodule configuration can retain its stored URL;
 Git's effective fetch and push URLs use the new host. New remote URLs should
 use `ssh.bitbucket.org` directly. HTTPS URLs are unaffected.
 Guix deploys this config; native macOS and Termux use the include installed
-by `make install-gnupg`. Other native setups must include the shared
+by `make setup-gnupg`. Other native setups must include the shared
 `~/dot_files/.gitconfig` in their own Git config as well.
 
 ## CI/CD and company networks

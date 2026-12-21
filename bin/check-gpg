@@ -21,11 +21,11 @@
 #   OS_MAC         make's $(OS_MAC): the value $(os) has on macOS ("mac")
 #   FLAVOR         make's $(flavor): the Linux flavor make detected
 #   FLAVOR_TERMUX  make's $(FLAVOR_TERMUX): the value $(flavor) has on Termux
-#   DOTFILES       make's $(CURDIR): the repo path, which `make install-gnupg'
+#   DOTFILES       make's $(CURDIR): the repo path, which `make setup-gnupg'
 #                  substitutes for @DOTFILES@ when it renders the mac template
 #
 # Two warnings that do not change the exit status (signing works today):
-#   - macOS: ~/.gnupg/gpg-agent.conf differs from what `make install-gnupg'
+#   - macOS: ~/.gnupg/gpg-agent.conf differs from what `make setup-gnupg'
 #     would render now from gnupg/gpg-agent.mac.conf (same whole-file test
 #     as that recipe), naming any cache TTL that drifted.  Linux and Termux
 #     are not compared: guix home / the Termux recipe own those files.
@@ -62,7 +62,7 @@ fi
 key=$(git config --get user.signingkey)
 if [ -z "$key" ]; then
   echo "    [--] key      : user.signingkey is not set"
-  echo "         fix: make install-gnupg   (mac: adds the include of .gitconfig)  /  make apply-guix-packages  (linux)"
+  echo "         fix: make setup-gnupg   (mac: adds the include of .gitconfig)  /  make apply-guix-packages  (linux)"
   exit 1
 fi
 echo "    [ok] key      : user.signingkey = $key"
@@ -86,10 +86,10 @@ fi
 pin=$(sed -n 's/^pinentry-program[[:space:]]*//p' "$HOME/.gnupg/gpg-agent.conf" 2>/dev/null)
 if [ -n "$pin" ] && [ ! -x "$pin" ]; then
   rc=1; echo "    [--] pinentry : $pin is missing"
-  echo "         fix: make install-gnupg   (mac)  /  make apply-guix-packages  (linux, after a guix gc)"
+  echo "         fix: make setup-gnupg   (mac)  /  make apply-guix-packages  (linux, after a guix gc)"
 elif [ -z "$pin" ] && [ "$OS" = "$OS_MAC" ]; then
   rc=1; echo "    [--] pinentry : none configured; gpg falls back to curses, which Emacs and background jobs cannot drive"
-  echo "         fix: make install-gnupg"
+  echo "         fix: make setup-gnupg"
 else
   echo "    [ok] pinentry : ${pin:-gpg default}"
 fi
@@ -100,7 +100,7 @@ conf_value() {
 agent_conf="$HOME/.gnupg/gpg-agent.conf"
 agent_template="$DOTFILES/gnupg/gpg-agent.mac.conf"
 if [ "$OS" = "$OS_MAC" ] && [ -e "$agent_conf" ]; then
-  # The predicate of `make install-gnupg' (Makefile, "already current"):
+  # The predicate of `make setup-gnupg' (Makefile, "already current"):
   # the whole file, @DOTFILES@ replaced by the repo path.
   if [ ! -r "$agent_template" ]; then
     echo "    [!!] agent    : cannot read $agent_template to compare ~/.gnupg/gpg-agent.conf with"
@@ -114,7 +114,7 @@ if [ "$OS" = "$OS_MAC" ] && [ -e "$agent_conf" ]; then
       fi
     done
     echo "    [!!] agent    : ~/.gnupg/gpg-agent.conf differs from gnupg/gpg-agent.mac.conf${ttl_drift:+: $ttl_drift}"
-    echo "         fix: make install-gnupg   (restarts gpg-agent: unlock again afterwards)"
+    echo "         fix: make setup-gnupg   (restarts gpg-agent: unlock again afterwards)"
   fi
 fi
 if [ -n "${GPG_AGENT_BRIDGE:-}" ]; then
@@ -125,7 +125,7 @@ if [ "$sign" = true ]; then
   echo "    [ok] git      : commit.gpgsign = true"
 else
   rc=1; echo "    [--] git      : commit.gpgsign = ${sign:-<unset>}"
-  echo "         fix: make install-gnupg   (mac)  /  make apply-guix-packages  (linux)"
+  echo "         fix: make setup-gnupg   (mac)  /  make apply-guix-packages  (linux)"
 fi
 stale=$(find "$HOME/.gnupg" -maxdepth 1 -name '.#lk*' 2>/dev/null | wc -l | tr -d ' ')
 if [ "$stale" -gt 0 ]; then

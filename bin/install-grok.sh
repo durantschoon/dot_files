@@ -76,7 +76,7 @@ release_platform() {
     case "$(uname -s)" in
         Darwin) os=macos ;;
         Linux)  os=linux ;;
-        *)      die "unhandled OS: $(uname -s) (native Windows: see 'make install-grok')" ;;
+        *)      die "unhandled OS: $(uname -s) (native Windows: see 'make setup-grok')" ;;
     esac
     machine="$(uname -m)"
     # uname answers for the userland it runs in, which under Rosetta is not

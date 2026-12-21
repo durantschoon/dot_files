@@ -4,7 +4,7 @@
 #
 # gpg-agent starts ONE pinentry program for every request, named in
 # ~/.gnupg/gpg-agent.conf (rendered from gnupg/gpg-agent.mac.conf by
-# `make install-gnupg').  pinentry-mac always opens a Cocoa window on the
+# `make setup-gnupg').  pinentry-mac always opens a Cocoa window on the
 # Mac's own display, so a `git commit' from an ssh login shows the dialog on
 # a screen the user is not looking at and the commit sits there until it
 # times out.  pinentry-curses draws in the requesting terminal instead, but

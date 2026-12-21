@@ -30,7 +30,7 @@ Pop!_OS install on the Dominion PC (`dominpop`, user `durant`, role `foreign`,
    on `PATH`, `zsh` is the active login shell, and user services start.
 3. [ ] **On `dominpop` — one-time host setup:**
    ```sh
-   sudo tailscale up --hostname=dominpop --operator=$USER   # if not joined yet
+   make setup-tailscale   # installs Tailscale if missing and joins as dominpop
    sudo make setup-keyd
    # Optional (only if make check-locale / make check-timezone fail):
    # sudo make setup-locale
@@ -55,7 +55,7 @@ Pop!_OS install on the Dominion PC (`dominpop`, user `durant`, role `foreign`,
    make setup-ssh-mesh DRY=1
    make setup-ssh-mesh
    # Optional:
-   make install-agent-skills
+   make setup-agent-skills
    # Clone whichever repos you want on dominpop:
    mr-clone <NAME>
    ```

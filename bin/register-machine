@@ -190,7 +190,7 @@ else
         fi
     else
         tailscale_ok=0
-        step_missing tailscale 'tailscale is not installed'
+        step_missing tailscale 'tailscale is not installed: make setup-tailscale'
     fi
     if grep -q ':22 ' < <(ss -ltn 2>/dev/null || true); then
         step_ok sshd 'port 22 is open'
@@ -241,7 +241,7 @@ if [[ $tailscale_ok == 0 ]]; then
     if command -v tailscale >/dev/null 2>&1; then
         set_next "sudo tailscale up --hostname=$host --operator=\$USER"
     else
-        set_next 'install tailscale, then: sudo tailscale up --hostname='"$host"' --operator=$USER'
+        set_next 'make setup-tailscale'
     fi
 fi
 if [[ $sshd_ok == 0 ]]; then
@@ -353,7 +353,7 @@ skills_dir=${REGISTER_SKILLS_DIR:-$HOME/.agents/skills}
 if [[ -d $skills_dir ]] && [[ -n $(ls -A "$skills_dir" 2>/dev/null || true) ]]; then
     step_ok 'agent skills' "$skills_dir"
 else
-    step_info 'agent skills' 'optional: make install-agent-skills'
+    step_info 'agent skills' 'optional: make setup-agent-skills'
 fi
 step_info ssh-mesh 'after Tailscale + sshd: make setup-ssh-mesh DRY=1, then make setup-ssh-mesh'
 step_info repos 'clone named repos with mr-clone NAME. Do not clone every live repo onto a small disk.'

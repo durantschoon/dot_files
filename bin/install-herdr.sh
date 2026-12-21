@@ -21,7 +21,7 @@
 #     into ~/.local/bin/herdr (already on PATH via .zshrc and .shared.zshenv).
 #   * Termux (Android): Herdr release binaries do not support Android;
 #     SSH to a supported host instead.
-#   * Native Windows: not handled here -- see the install-herdr Makefile
+#   * Native Windows: not handled here -- see the setup-herdr Makefile
 #     target for PowerShell.
 #
 # Safe to re-run at any time: if `herdr` already runs, this script exits

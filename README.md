@@ -107,7 +107,7 @@ a divergent copy of `base.scm` — until the 2026-08-13 fold made both files
 entries into `home/common.scm`, removing the copies instead of checking them.
 
 ```sh
-make install-hooks   # once per clone
+make setup-hooks   # once per clone
 ```
 
 points `core.hooksPath` at [`githooks/`](./githooks), so `check-system` and
@@ -133,7 +133,7 @@ The shared tmux and Herdr configs live at [`.tmux.conf`](./.tmux.conf) and
 links `~/Library/Application Support/herdr/config.toml`, the path Herdr
 actually reads there. Herdr itself is ensured automatically by `make apply-guix-packages`,
 `make apply-guix-desktop-gnome`, `make update`, and `make setup-non-guix` (or manually
-via `make install-herdr`).
+via `make setup-herdr`).
 
 ## Installation
 
@@ -303,8 +303,8 @@ If you want to use these dotfiles natively on macOS without Guix:
    herdr via Homebrew, and grok (xAI's Grok Build CLI) with `bin/install-grok.sh`. Ghostty and Yazi can also be installed individually with:
 
    ```sh
-   make install-ghostty
-   make install-yazi
+   make setup-ghostty
+   make setup-yazi
    ```
 
 ### 3. Windows (WSL)

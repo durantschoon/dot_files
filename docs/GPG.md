@@ -8,13 +8,13 @@ story: what is tracked, how a new machine gets the key, and what to do when
 
 | Piece                        | Tracked as                     | Lands at                       | How                                              |
 |------------------------------|--------------------------------|--------------------------------|--------------------------------------------------|
-| gpg CLI options              | `gnupg/gpg.conf`               | `~/.gnupg/gpg.conf`            | `make install-gnupg` (symlink, both OSes)        |
-| keyserver                    | `gnupg/dirmngr.conf`           | `~/.gnupg/dirmngr.conf`        | `make install-gnupg` (symlink, both OSes)        |
-| agent: pinentry + cache TTLs | `gnupg/gpg-agent.mac.conf`     | `~/.gnupg/gpg-agent.conf`      | mac: `make install-gnupg` renders `@DOTFILES@`   |
+| gpg CLI options              | `gnupg/gpg.conf`               | `~/.gnupg/gpg.conf`            | `make setup-gnupg` (symlink, both OSes)        |
+| keyserver                    | `gnupg/dirmngr.conf`           | `~/.gnupg/dirmngr.conf`        | `make setup-gnupg` (symlink, both OSes)        |
+| agent: pinentry + cache TTLs | `gnupg/gpg-agent.mac.conf`     | `~/.gnupg/gpg-agent.conf`      | mac: `make setup-gnupg` renders `@DOTFILES@`   |
 | mac pinentry chooser         | `bin/pinentry-auto`            | called by gpg-agent            | pinentry-mac window, or curses over ssh          |
 |                              | `%gpg-ssh-agent-layer`, `home/common.scm` | same                | linux: `make apply-guix-packages` (guix home)                   |
 | linux pinentry chooser       | `session-pinentry`, `home/common.scm` | called by gpg-agent      | pinentry-curses over ssh (`USE_TTY=1`); a WSLg window under WSL; pinentry-gnome3 otherwise |
-| git signing settings         | `.gitconfig`                   | `~/.gitconfig`                 | linux: store symlink via guix home; mac: `[include]` added by `make install-gnupg` |
+| git signing settings         | `.gitconfig`                   | `~/.gitconfig`                 | linux: store symlink via guix home; mac: `[include]` added by `make setup-gnupg` |
 | `GPG_TTY`                    | `.zshrc.starship`, `.zshrc`    | every interactive shell        | already sourced by `make setup-non-guix-links`           |
 | the key itself               | **never tracked**              | `~/.gnupg/private-keys-v1.d/`  | moved by hand once per machine, below            |
 
@@ -47,7 +47,7 @@ The hub is `minius`; its checkout convention is `~/dot_files`. Install Python
 the primary secret key; spokes request certification there over SSH.
 
 Deploy this version of dot_files on both sides before enrolling. Run
-`make install-gnupg` on native macOS/Termux; on Guix run the usual home apply
+`make setup-gnupg` on native macOS/Termux; on Guix run the usual home apply
 command (`make apply-guix-desktop-gnome` on geeeks, `make apply-guix-packages` elsewhere). This deploys
 the Git include for `~/.config/git/gpg-machine.conf`; enrollment writes that
 local file without replacing Guix's managed `~/.gitconfig`.
@@ -308,7 +308,7 @@ gpg --armor --export 0x6A2DAE7008D4F938 > ~/gpg-public.asc   # import this on th
 messages behind the usual failures:
 
 - **`gpg: signing failed: No pinentry`** or **`Timeout`**. gpg-agent has no
-  usable prompter. mac: `make install-gnupg` installs pinentry-mac and names
+  usable prompter. mac: `make setup-gnupg` installs pinentry-mac and names
   `bin/pinentry-auto` (which runs it) in gpg-agent.conf. linux: the store path in gpg-agent.conf was garbage
   collected, `make apply-guix-packages` (or `make restart-gpg-agent`) fixes it. Inside a
   background job with no terminal the same message means the passphrase
@@ -372,10 +372,10 @@ messages behind the usual failures:
   - On minius, `~/.gnupg/gpg-agent.conf` was still the template's first
     render (`892822c`: `default-cache-ttl 28800`, `default-cache-ttl-ssh
     3600`, `max-cache-ttl-ssh 28800`). `aa31399` raised the template to
-    57600/86400 for both, but `make install-gnupg` re-renders only when it
+    57600/86400 for both, but `make setup-gnupg` re-renders only when it
     is run. An 8 h idle TTL drops a key unlocked at 22:00 by 06:00.
     `make check-gpg` on a Mac now prints a `[!!] agent` line naming each
-    drifted TTL. Fix: `make install-gnupg`, which restarts gpg-agent, so
+    drifted TTL. Fix: `make setup-gnupg`, which restarts gpg-agent, so
     unlock again afterwards.
 - **`ssh_askpass: exec(.../ssh-askpass): No such file or directory`**
   then **`Permission denied (publickey)`** on `git push` from a Mac, while

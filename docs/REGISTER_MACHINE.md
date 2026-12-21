@@ -43,7 +43,7 @@ In bring-up order:
    shell does not point through `~/.guix-home` (if `~/.guix-home` exists and the
    login shell points through it, run `chsh -s /bin/bash` and log in again
    before removing that symlink).
-8. **Post-enrollment:** optional `make install-agent-skills`, `make setup-ssh-mesh`
+8. **Post-enrollment:** optional `make setup-agent-skills`, `make setup-ssh-mesh`
    (preview with `DRY=1`), and cloning individual repos with `mr-clone NAME`.
 
 ## Experimental (non-blocking)

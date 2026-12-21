@@ -2,7 +2,7 @@
 
 Third-party agent skills (folders with a `SKILL.md`) are code that agents read
 and act on, so getting them onto a machine is treated as a supply-chain step.
-This page covers `make install-agent-skills` (`bin/skill-install`) and how it
+This page covers `make setup-agent-skills` (`bin/skill-install`) and how it
 fits with the lock and `bin/skill-audit`.
 
 ## The pieces
@@ -46,7 +46,7 @@ There is no flag or environment variable for it.
 ## Commands
 
     make plan-agent-skills       # what would happen; local, read-only, no network
-    make install-agent-skills    # install what is missing
+    make setup-agent-skills    # install what is missing
     bin/skill-install plan  [--lock F] [--dest D] [--only NAME ...]
     bin/skill-install apply [--lock F] [--dest D] [--only NAME ...] [--replace NAME ...]
 
@@ -67,11 +67,11 @@ anything is `differs` or `refused`.
 does not stop the others; the exit status is 1 if any entry was refused, failed
 or differs. An `ok` entry costs nothing: no git, no network.
 
-`make apply-guix-packages` runs `install-agent-skills` near its end, before
+`make apply-guix-packages` runs `setup-agent-skills` near its end, before
 `check-cloud-dirs`, **only when `INSTALL_AGENT_SKILLS=1`** is given on the
 command line or in the environment. A failed install there prints a WARNING and
 does not fail `apply-guix-packages` (the deploy has already happened). `apply-guix-desktop-gnome` and
-`apply-guix-desktop` have no such hook; run `make install-agent-skills` yourself there.
+`apply-guix-desktop` have no such hook; run `make setup-agent-skills` yourself there.
 
 The installer creates no agent links: the lock does not say which agents link
 to which skill.
@@ -84,7 +84,7 @@ to which skill.
 3. `make snapshot-agents-skill-lock`, review the diff of `agents/skill-lock.json`,
    commit.
 4. On each other machine, after pulling: `make plan-agent-skills`, then
-   `make install-agent-skills`. New skills show as NEW in `bin/skill-audit check`
+   `make setup-agent-skills`. New skills show as NEW in `bin/skill-audit check`
    there too, until that machine's baseline has them.
 
 An update of a skill that is already installed shows as `differs`; the
