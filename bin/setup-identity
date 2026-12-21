@@ -151,7 +151,32 @@ if (( ! assume_yes )); then
     ask "     Your email for commits" "${email:-$(identity_get user.email)}"; email=$REPLY
     say ""
     say "2/5  The SSH key GitHub will know you by.  It is created if it does not exist."
-    ask "     Key file" "$(tilde "$(untilde "${key:-$HOME/.ssh/id_ed25519}")")"; key=$REPLY
+    # Discover key pairs by their public half, rather than treating every file
+    # in .ssh (config, known_hosts, certificates) as a private key.
+    keys=()
+    for public_key in "$HOME"/.ssh/*.pub; do
+        [ -f "$public_key" ] || continue
+        private_key=${public_key%.pub}
+        [ -f "$private_key" ] || continue
+        keys+=("$private_key")
+    done
+    if (( ${#keys[@]} )); then
+        say "     Existing key pairs:"
+        for (( i=0; i<${#keys[@]}; i++ )); do
+            say "       $((i + 1))) $(tilde "${keys[i]}")"
+        done
+        say "     Enter a number or a key file path."
+    fi
+    while :; do
+        ask "     Key file" "$(tilde "$(untilde "${key:-$HOME/.ssh/id_ed25519}")")"
+        case $REPLY in
+            *[!0-9]*|'') key=$REPLY; break ;;
+            *) if (( 10#$REPLY >= 1 && 10#$REPLY <= ${#keys[@]} )); then
+                   key=${keys[10#$REPLY-1]}; break
+               fi
+               say "     Choose a listed number or enter a key file path." ;;
+        esac
+    done
     say ""
     say "3/5  Signing commits: none, ssh (that same key; GitHub shows Verified once"
     say "     you add it there as a signing key), or gpg:KEYID for a GPG key of yours."

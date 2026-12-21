@@ -211,6 +211,21 @@ DRIVER
     assert "… Enter for the SSH login means no key"        test -f "$H3/.config/dot_files/ssh-hub.pub"
     refute "… and none is in the file"                     grep -qE '^(ssh-|ecdsa-)' "$H3/.config/dot_files/ssh-hub.pub"
     assert "… with no GitHub user, origin is untouched"    test "$(git -C "$H3/dot_files" remote get-url origin)" = "$OWNER_URL"
+    H5="$BASE/keys"; new_account "$H5"
+    mv "$H5/.ssh/id_ed25519" "$H5/.ssh/id_ed25519_alpha"
+    mv "$H5/.ssh/id_ed25519.pub" "$H5/.ssh/id_ed25519_alpha.pub"
+    echo PRIVATE > "$H5/.ssh/id_ed25519_work"
+    echo "ssh-ed25519 AAAAWORK work@example.org" > "$H5/.ssh/id_ed25519_work.pub"
+    echo "ssh-ed25519 AAAAORPHAN orphan@example.org" > "$H5/.ssh/orphan.pub"
+    ANSWERS=$'Key User\nkey@example.org\n9\n2\nssh\n\n\n'
+    OUT="$(env -i HOME="$H5" PATH="$BASE/fakebin:$PATH" GIT_CONFIG_NOSYSTEM=1 \
+           python3 "$BASE/drive_terminal.py" "$ANSWERS" bash "$H5/dot_files/bin/setup-identity" 2>&1)"; RC=$?
+    assert "numbered key selection exits 0"               test $RC -eq 0
+    assert "… lists suffixed keys"                         has '2) ~/.ssh/id_ed25519_work' "$OUT"
+    assert "… rejects an out-of-range number"              has 'Choose a listed number' "$OUT"
+    refute "… omits public keys without a private key"    has 'orphan' "$OUT"
+    assert "… uses the chosen key for GitHub"             test "$(github_key "$H5")" = '~/.ssh/id_ed25519_work'
+    assert "… uses the chosen key for signing"            test "$(gitcfg "$H5" user.signingkey)" = '~/.ssh/id_ed25519_work.pub'
     printf '  note the questions, as the terminal showed them:\n'
     printf '%s\n' "$OUT" | tr -d '\r' | sed -n '1,22p' | sed 's/^/       | /'
 else
