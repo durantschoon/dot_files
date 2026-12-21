@@ -231,10 +231,44 @@ function dotfiles_apply_hint() {
             popowl)  hint="you're on popowl (Pop!_OS), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
             dominpop) hint="you're on dominpop (Pop!_OS), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
             framepop) hint="you're on framepop (Pop!_OS), you run: make setup-non-guix (Guix home stays on the geeeks boot: make apply-guix-desktop-gnome)" ;;
-            *)       return ;;
+            *)       if [[ -n "$apply" ]]; then
+                         hint="you're on ${short_host}, you run: ${apply} (new host? make setup-machine / make register-machine)"
+                     else
+                         hint="you're on ${short_host} (not yet registered): run make register-machine or make setup-machine"
+                     fi ;;
         esac
     fi
     print -P "%F{yellow}${hint}%f"
+
+    # Surface any unfinished machine setup saved by register-machine / setup-machine.
+    # Pure zsh (no forks), ignores open-ended `repos`, optional items, and the
+    # non-blocking `## Experimental` section, and prints nothing once settled.
+    local state_file="${XDG_STATE_HOME:-$HOME/.local/state}/dot_files/register-machine-${short_host}.md"
+    if [[ -r "$state_file" ]]; then
+        local line next_step="" in_checklist=0 step_name
+        local -a pending_steps=()
+        while IFS= read -r line; do
+            if [[ "$line" == '- Next: `'*'`' ]]; then
+                next_step="${line#- Next: \`}"
+                next_step="${next_step%\`}"
+            elif [[ "$line" == '## Checklist' ]]; then
+                in_checklist=1
+            elif [[ "$line" == '## '* ]]; then
+                in_checklist=0
+            elif (( in_checklist )) && [[ "$line" == '- [ ] **'* ]]; then
+                step_name="${line#- \[ \] \*\*}"
+                step_name="${step_name%%\*\**}"
+                [[ "$step_name" == "repos" || "$line" == *" — optional:"* ]] && continue
+                pending_steps+=("$step_name")
+            fi
+        done < "$state_file"
+        if (( ${#pending_steps} > 0 )) && [[ "$next_step" != "all applicable setup-* steps finished"* ]]; then
+            print -nP "%F{cyan}"
+            print -r -- "unfinished setup (${(j:, :)pending_steps}): make setup-machine"
+            [[ -n "$next_step" ]] && print -r -- "  next: ${next_step}"
+            print -nP "%f"
+        fi
+    fi
 }
 autoload -Uz add-zsh-hook
 add-zsh-hook chpwd dotfiles_apply_hint
