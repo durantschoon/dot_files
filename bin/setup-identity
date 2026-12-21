@@ -332,5 +332,4 @@ if [ -f "$key.pub" ]; then
     [ "$signing" = ssh ] && say "    and once more there with Key type 'Signing Key', for Verified commits."
 fi
 [ -n "$github" ] && say "  * Fork the repo on GitHub if you have not, then: git -C $(tilde "$REPO") push -u origin main"
-say "  * make -C $(tilde "$REPO") all     (macOS without Guix; docs/NEW_PERSON.md for the others)"
 say "  * $(tilde "$REPO")/bin/setup-identity --show     at any time, to see what is set"
