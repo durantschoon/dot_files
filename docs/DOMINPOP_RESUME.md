@@ -60,3 +60,9 @@ Pop!_OS install on the Dominion PC (`dominpop`, user `durant`, role `foreign`,
    mr-clone <NAME>
    ```
 7. [ ] **Clean up:** delete `docs/DOMINPOP_RESUME.md` once `dominpop` is enrolled.
+
+## Experimental (non-blocking)
+
+Run these only after the phases above are done; failures here do not block machine bring-up:
+
+- [ ] `make check-cloud-dirs` / `make setup-cloud-dirs` / `make cloud-sync`

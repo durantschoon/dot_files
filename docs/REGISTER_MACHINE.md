@@ -46,6 +46,14 @@ In bring-up order:
 8. **Post-enrollment:** optional `make install-agent-skills`, `make setup-ssh-mesh`
    (preview with `DRY=1`), and cloning individual repos with `mr-clone NAME`.
 
+## Experimental (non-blocking)
+
+Cloud-backed directories (`make check-cloud-dirs` / `make setup-cloud-dirs` /
+`make cloud-sync`) are still unfinished and can fail on a new machine, so
+`make register-machine` reports them in a separate **Experimental (non-blocking)**
+section at the very end (after `Next:`). Failures there never block `Next:` or
+any of the core phases above.
+
 ## Resuming across sessions
 
 Every run writes a Markdown snapshot to

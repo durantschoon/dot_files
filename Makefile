@@ -374,7 +374,7 @@ help-text:
 	@echo "  make check-bitbucket-ssh - Test the Bitbucket SSH migration without network access"
 	@echo "  make setup-github-ssh - Ensure the Host github.com and github.com-ds blocks in ~/.ssh/config"
 	@echo "  make check-github-ssh - Test the GitHub SSH Host blocks without network access"
-	@echo "  make setup-ssh-mesh [HOSTS=\"a b\"] [SSH_USER=durant] - Passwordless ssh both ways with every machine in machines.toml (run once on a new machine, after cloud dirs; asks first; YES=1, DRY=1)"
+	@echo "  make setup-ssh-mesh [HOSTS=\"a b\"] [SSH_USER=durant] - Passwordless ssh both ways with every machine in machines.toml (run once on a new machine, after Tailscale + sshd; asks first; YES=1, DRY=1)"
 	@echo "  make check-ssh-mesh-tests - Run the ssh-mesh tests with a fake ssh (no network)"
 	@echo "  make ssh-copy HOST=hostname [SSH_USER=durant] [KEY=path.pub] - Append a public key to the remote ~/.ssh/authorized_keys; default key is the ~/.ssh/*.pub commented with your $$USER; asks by number to change user or key (YES=1 skips, DRY=1 prints the command)"
 	@echo "  make check-ssh-github - check-ssh-with-gpg-for-egress, then a live 'ssh -T git@github.com' with triage hints"
@@ -505,8 +505,9 @@ endif
 all: setup-non-guix
 
 setup-non-guix: setup-non-guix-links install-starship install-shellcheck install-claude install-uv install-mise install-agy install-grok update-codex install-herdr install-ghostty install-julia install-bazel install-glow install-1password install-radicle setup-sshd-for-ingress
-	@$(MAKE) --no-print-directory check-cloud-dirs
 	@$(MAKE) --no-print-directory brew-summary
+	@echo "==> experimental: check-cloud-dirs (non-blocking)"
+	@$(MAKE) --no-print-directory check-cloud-dirs || echo "note: experimental check-cloud-dirs failed (non-blocking)"
 
 # Homebrew belongs to the account that installed it; any other account on the
 # same Mac can run what is installed but cannot install.  bin/brew-ensure
@@ -1978,9 +1979,10 @@ apply-guix-packages: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory unlock-ssh-keys
 	$(EXPECTED_WARNINGS_SUMMARY)
 	$(if $(filter 1,$(INSTALL_AGENT_SKILLS)),@$(MAKE) --no-print-directory install-agent-skills || echo "WARNING: install-agent-skills failed; the deploy above is done and stays. See: make plan-agent-skills")
-	@# Last on purpose: the cloud-dirs step is unfinished and can fail, and a
-	@# failure here must not skip anything above it.
-	@$(MAKE) --no-print-directory check-cloud-dirs
+	@# Last on purpose: the experimental cloud-dirs step is unfinished and can
+	@# fail, so it runs last and never blocks the phases above.
+	@echo "==> experimental: check-cloud-dirs (non-blocking)"
+	@$(MAKE) --no-print-directory check-cloud-dirs || echo "note: experimental check-cloud-dirs failed (non-blocking)"
 
 apply-guix-desktop-gnome: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	$(EXPECTED_WARNINGS_RESET)
@@ -2066,9 +2068,10 @@ apply-guix-desktop-gnome: check-disk-floor warn-dotfiles-home setup-sshd-for-ing
 	fi
 	@$(MAKE) --no-print-directory unlock-ssh-keys
 	$(EXPECTED_WARNINGS_SUMMARY)
-	@# Last on purpose: the cloud-dirs step is unfinished and can fail, and a
-	@# failure here must not skip anything above it.
-	@$(MAKE) --no-print-directory check-cloud-dirs
+	@# Last on purpose: the experimental cloud-dirs step is unfinished and can
+	@# fail, so it runs last and never blocks the phases above.
+	@echo "==> experimental: check-cloud-dirs (non-blocking)"
+	@$(MAKE) --no-print-directory check-cloud-dirs || echo "note: experimental check-cloud-dirs failed (non-blocking)"
 
 EWM_DIR := $(firstword $(wildcard $(HOME)/src/ewm $(HOME)/ewm) $(HOME)/src/ewm)
 
@@ -2150,8 +2153,9 @@ apply-guix-desktop: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@echo ""
 	@echo ""
 	@$(MAKE) --no-print-directory ewm-escape-notes
-	@# Last on purpose (see apply): an unfinished, failing step goes after everything else.
-	@$(MAKE) --no-print-directory check-cloud-dirs
+	@# Last on purpose (see apply): experimental cloud-dirs runs after everything else and never blocks.
+	@echo "==> experimental: check-cloud-dirs (non-blocking)"
+	@$(MAKE) --no-print-directory check-cloud-dirs || echo "note: experimental check-cloud-dirs failed (non-blocking)"
 
 # ewm-escape-notes -- print recovery shortcuts and escape hatches for the EWM trial
 ewm-escape-notes:

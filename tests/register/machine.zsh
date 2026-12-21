@@ -11,6 +11,7 @@ base=(env
     REGISTER_SKIP_NET=1
     REGISTER_SKIP_GPG=1
     REGISTER_SKIP_SYSTEM=1
+    REGISTER_SKIP_EXPERIMENTAL=1
     REGISTER_HOST=framepop
     REGISTER_OS=Linux
     REGISTER_NO_STATE=1
@@ -123,7 +124,32 @@ out2=$(env \
 }
 print 'ok resumable state file'
 
-# 6. Missing role without a state file exits non-zero
+# 6. Experimental cloud failure runs last and never blocks Next or exits non-zero
+cloud_state=$tmp/register-cloud-fail.md
+out_cloud=$(env \
+    REGISTER_SKIP_NET=1 \
+    REGISTER_SKIP_GPG=1 \
+    REGISTER_SKIP_SYSTEM=1 \
+    REGISTER_HOST=framepop \
+    REGISTER_OS=Linux \
+    REGISTER_DF_AVAIL_K=$((20 * 1024 * 1024)) \
+    REGISTER_GUIX_STATE=ok \
+    REGISTER_GUIX_HOME="$fake_home" \
+    REGISTER_GUIX_HOME_ON_PATH=1 \
+    REGISTER_SKILLS_DIR="$tmp/no-skills" \
+    REGISTER_CLOUD_STATE=fail \
+    "$script" --role foreign --state-file "$cloud_state" 2>&1)
+[[ $out_cloud == *'Next: make setup-ssh-mesh'* \
+   && $out_cloud == *'Experimental (non-blocking):'* \
+   && $out_cloud == *'cloud dirs'*'non-blocking'* \
+   && $(cat "$cloud_state") == *'## Experimental (non-blocking)'* ]] || {
+    print -u2 'FAIL experimental cloud section should be non-blocking at the end'
+    print -u2 "$out_cloud"
+    fail=1
+}
+print 'ok experimental cloud section is non-blocking'
+
+# 7. Missing role without a state file exits non-zero
 "${base[@]}" REGISTER_DF_AVAIL_K=$((20 * 1024 * 1024)) "$script" </dev/null >/dev/null 2>&1 && {
     print -u2 'FAIL missing role should exit'
     fail=1

@@ -72,6 +72,7 @@ if [[ -z $flavor && $os_name == Linux && -r /proc/version ]]; then
 fi
 
 state_lines=()
+experimental_lines=()
 next_cmd=''
 
 note() { printf '%-14s %s\n' "$1" "$2"; }
@@ -354,7 +355,7 @@ if [[ -d $skills_dir ]] && [[ -n $(ls -A "$skills_dir" 2>/dev/null || true) ]]; 
 else
     step_info 'agent skills' 'optional: make install-agent-skills'
 fi
-step_info ssh-mesh 'after Tailscale + sshd (and cloud dirs): make setup-ssh-mesh DRY=1, then make setup-ssh-mesh'
+step_info ssh-mesh 'after Tailscale + sshd: make setup-ssh-mesh DRY=1, then make setup-ssh-mesh'
 step_info repos 'clone named repos with mr-clone NAME. Do not clone every live repo onto a small disk.'
 
 if [[ -z $next_cmd ]]; then
@@ -363,6 +364,35 @@ fi
 
 echo
 echo "Next: $next_cmd"
+
+# 10. Experimental (non-blocking): runs last so failures here never stop or
+# block the phases above.
+echo
+echo 'Experimental (non-blocking):'
+cloud_state=${REGISTER_CLOUD_STATE:-}
+if [[ -z $cloud_state ]]; then
+    if [[ ${REGISTER_SKIP_EXPERIMENTAL:-} == 1 || ${REGISTER_SKIP_CLOUD:-} == 1 ]]; then
+        cloud_state=skipped
+    elif [[ -x "$repo/bin/cloud-dirs.sh" ]] && bash "$repo/bin/cloud-dirs.sh" check --strict >/dev/null 2>&1; then
+        cloud_state=ok
+    else
+        cloud_state=fail
+    fi
+fi
+case $cloud_state in
+    ok)
+        note 'cloud dirs' 'ok (make check-cloud-dirs)'
+        experimental_lines+=('- [x] **cloud dirs** — ok (`make check-cloud-dirs`)')
+        ;;
+    skipped)
+        note 'cloud dirs' 'skipped'
+        experimental_lines+=('- [-] **cloud dirs** — skipped')
+        ;;
+    *)
+        note 'cloud dirs' 'experimental/incomplete (non-blocking): make check-cloud-dirs / make setup-cloud-dirs'
+        experimental_lines+=('- [ ] **cloud dirs** — experimental/incomplete (non-blocking): `make check-cloud-dirs` / `make setup-cloud-dirs`')
+        ;;
+esac
 
 if [[ $no_state != 1 ]]; then
     mkdir -p "$(dirname "$state_file")"
@@ -374,6 +404,8 @@ if [[ $no_state != 1 ]]; then
         printf -- '- Next: `%s`\n\n' "$next_cmd"
         printf '## Checklist\n\n'
         printf '%s\n' "${state_lines[@]}"
+        printf '\n## Experimental (non-blocking)\n\n'
+        printf '%s\n' "${experimental_lines[@]}"
     } > "$tmp_state"
     mv "$tmp_state" "$state_file"
     echo "Saved: $state_file"
