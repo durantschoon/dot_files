@@ -242,19 +242,47 @@ agent-herdr() {
   return 0
 }
 
-# herdr-revive [ENGINE ...]
+# herdr-revive [--no-start] [--no-attach] [ENGINE ...]
 #
 # After a reboot or a dead tmux server: agent-relaunch --all, then
 # agent-herdr --all, for each ENGINE (default: every engine). An engine with
 # nothing registered just says so. Plain tasks saved by tmux-hibernate are not
 # agents and are not touched: tmux-revive brings those back.
+#
+# With no Herdr server running (the usual case after quitting herdr to
+# hibernate), it starts one headless (`herdr server', detached, log in
+# $TMPDIR/herdr-revive-server.log) and waits for it to answer. When it ends at
+# a terminal and not inside Herdr, it then runs `herdr' to attach, so the tabs
+# it just opened are in front of you. --no-start never starts a server (the
+# old behaviour: fail without one); --no-attach stays in the shell.
 herdr-revive() {
   _agent_task_guard || return
+  local -i start=1 attach=1
+  while [[ $1 == --* ]]; do
+    case $1 in
+      --no-start)  start=0 ;;
+      --no-attach) attach=0 ;;
+      *) print -u2 "usage: herdr-revive [--no-start] [--no-attach] [ENGINE ...]"; return 64 ;;
+    esac
+    shift
+  done
   local -a engines; engines=("$@")
   (( $#engines )) || engines=(claude agy codex grok)
   local e; for e in "${engines[@]}"; do _agent_engine_check "$e" || return; done
   (( $+commands[herdr] )) || rehash
   (( $+commands[herdr] )) || { print -u2 "herdr-revive: no herdr on PATH"; return 1 }
+  local -i started=0 i
+  if ! herdr api snapshot >/dev/null 2>&1; then
+    (( start )) || { print -u2 "herdr-revive: no Herdr server is running (start herdr first)"; return 1 }
+    print -u2 "herdr-revive: no Herdr server; starting one (herdr server)"
+    # nohup + &! so the server outlives this shell; the client attaches later.
+    nohup herdr server >"${TMPDIR:-/tmp}/herdr-revive-server.log" 2>&1 </dev/null &!
+    for (( i = 0; i < 20; i++ )); do
+      herdr api snapshot >/dev/null 2>&1 && { started=1; break }
+      sleep 0.5
+    done
+    (( started )) || { print -u2 "herdr-revive: the Herdr server did not answer in 10s (see ${TMPDIR:-/tmp}/herdr-revive-server.log)"; return 1 }
+  fi
   local -i opened=0
   for e in "${engines[@]}"; do
     print -u2 "== $e"
@@ -262,4 +290,9 @@ herdr-revive() {
     agent-herdr "$e" --all && (( opened++ ))
   done
   (( opened )) || { print -u2 "herdr-revive: no agent sessions to open"; return 1 }
+  # Attach only where a person is looking: a terminal, and not already in Herdr.
+  if (( attach )) && [[ -t 0 && -t 1 && -z ${HERDR_PANE_ID-}${HERDR_ENV-} ]]; then
+    print -u2 "herdr-revive: attaching (herdr)"
+    herdr
+  fi
 }

@@ -47,7 +47,10 @@
 #                                 a Herdr tab named after its task, in one
 #                                 workspace per checkout; attached ones are left alone.
 # herdr-revive [ENGINE ...]        agent-relaunch --all, then agent-herdr --all,
-#                                 for each engine (default: all of them).
+#                                 for each engine (default: all of them). Starts a
+#                                 headless Herdr server when none runs, and at a
+#                                 terminal ends by attaching `herdr'
+#                                 (--no-start, --no-attach opt out).
 # agent-rm ENGINE NAME             remove the session and registered agent; keep
 #                                 the transcript, including unloaded plists.
 # agent-rm any NAME                the same, found by task, session or label from
