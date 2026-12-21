@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """ssh-mesh -- passwordless ssh in both directions between this machine and the others.
 
-usage: ssh-mesh [-n] [-y] [-u USER] [HOST|USER@HOST ...]   (comma or space separated)
+usage: ssh-mesh [-n] [-y] [--allow-unreachable] [--pending-file PATH] [-u USER] [HOST|USER@HOST ...]
   HOST   limit to these machines (default: every machine in machines.toml but this one)
   -u     the user on the other machines when nothing says otherwise (default durant)
   -y     do not ask before changing anything
   -n     only look: probe every machine and print the table, change nothing
+  --allow-unreachable  exit 0 when every reachable host is ok, even if some are offline
+  --pending-file PATH  write space-separated offline primary hosts to PATH (empty if none)
 
 Run it once on a new machine, after Tailscale and sshd are up. For each other
 machine H it:
@@ -180,12 +182,18 @@ def main(argv=None):
     ap.add_argument("-u", "--user", default="durant")
     ap.add_argument("-y", "--yes", action="store_true")
     ap.add_argument("-n", "--dry-run", action="store_true")
+    ap.add_argument("--allow-unreachable", action="store_true",
+                    help="exit 0 if every reachable host is ok even when some are unreachable")
+    ap.add_argument("--pending-file", default=None,
+                    help="write space-separated unreachable non-backup hostnames to PATH")
     args = ap.parse_args(argv)
     me = this_machine()
     tables = inventory(os.environ.get("MESH_FILE") or ROOT / "machines.toml")
     wanted = args.hosts or [m for m in tables if m != me]
     if not wanted:
         print("ssh-mesh: no other machines in machines.toml")
+        if args.pending_file:
+            Path(args.pending_file).write_text("")
         return 0
     rows = []
     for arg in [a for w in wanted for a in w.replace(",", " ").split()]:
@@ -194,6 +202,17 @@ def main(argv=None):
     print(f"\n{'machine':<12} {me + ' ->':<14} {'-> ' + me}")
     for h, fwd, back in rows:
         print(f"{h:<12} {fwd:<14} {back}")
+    unreachable_primary = [h for h, f, _ in rows if f == "unreachable" and not tables.get(h, {}).get("backup")]
+    unreachable_backup = [h for h, f, _ in rows if f == "unreachable" and tables.get(h, {}).get("backup")]
+    if unreachable_primary:
+        quoted = " ".join(unreachable_primary)
+        print(f"\nOffline machines (mesh when online):\n  make setup-ssh-mesh HOSTS=\"{quoted}\"")
+    if unreachable_backup:
+        print(f"(backup hosts offline: {', '.join(unreachable_backup)})")
+    if args.pending_file:
+        Path(args.pending_file).write_text(" ".join(unreachable_primary))
+    if args.allow_unreachable:
+        return 0 if all(f == "unreachable" or (f == "ok" and b == "ok") for _, f, b in rows) else 1
     return 0 if all(f == "ok" and b == "ok" for _, f, b in rows) else 1
 
 

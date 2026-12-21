@@ -98,8 +98,24 @@ class RunTests(unittest.TestCase):
     def test_unreachable_machine_is_reported_not_fatal(self):
         done = self.run_mesh("-y", "down", "box")
         self.assertIn("unreachable", done.stdout)
+        self.assertIn('make setup-ssh-mesh HOSTS="down"', done.stdout)
         self.assertIn("KEYB", (self.tmp_path / "home/.ssh/authorized_keys").read_text())
         self.assertEqual(done.returncode, 1)
+
+    def test_allow_unreachable_exits_zero_and_skips_backup_in_pending(self):
+        (self.tmp_path / "machines.toml").write_text(
+            '[machines.box]\n[machines.down]\n[machines.downbackup]\nbackup = true\n'
+        )
+        pending = self.tmp_path / "pending.txt"
+        done = self.run_mesh("-y", "--allow-unreachable", "--pending-file", str(pending), "box", "down", "downbackup")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(pending.read_text(), "down")
+        self.assertIn('make setup-ssh-mesh HOSTS="down"', done.stdout)
+        self.assertIn("(backup hosts offline: downbackup)", done.stdout)
+
+    def test_allow_unreachable_still_fails_on_reachable_missing_key(self):
+        done = self.run_mesh("-n", "--allow-unreachable", "box", "down")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
 
 
 if __name__ == "__main__":

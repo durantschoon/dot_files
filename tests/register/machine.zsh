@@ -274,6 +274,44 @@ out_run3=$(env \
 }
 print 'ok --run stops on failure and saves state'
 
+# 9b. --run mode with ssh-mesh ALLOW_UNREACHABLE=1 succeeds when offline hosts remain
+#     and records the exact make setup-ssh-mesh HOSTS="..." reminder in state_file
+mesh_runner=$tmp/mesh-runner.sh
+cat > "$mesh_runner" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do
+    case $arg in
+        PENDING_FILE=*) printf '%s' 'geeeks popowl barnowl' > "${arg#PENDING_FILE=}" ;;
+    esac
+done
+exit 0
+EOF
+chmod +x "$mesh_runner"
+mesh_state=$tmp/run-mesh.md
+out_mesh=$(env \
+    REGISTER_RUNNER="$mesh_runner" \
+    REGISTER_SKIP_NET=1 \
+    REGISTER_FORCE_SSH_MESH=1 \
+    REGISTER_SKIP_GPG=1 \
+    REGISTER_SKIP_SYSTEM=1 \
+    REGISTER_SKIP_RADICLE=1 \
+    REGISTER_HOOKS_OK=1 \
+    REGISTER_HOST=dominpop \
+    REGISTER_OS=Linux \
+    REGISTER_DF_AVAIL_K=$((20 * 1024 * 1024)) \
+    REGISTER_GUIX_STATE=ok \
+    REGISTER_GUIX_HOME="$fake_home" \
+    REGISTER_GUIX_HOME_ON_PATH=1 \
+    REGISTER_SKILLS_DIR="$tmp/no-skills" \
+    "$script" --run --role foreign --state-file "$mesh_state" 2>&1)
+[[ $out_mesh == *'Next: make setup-ssh-mesh HOSTS="geeeks popowl barnowl"'* \
+   && $(cat "$mesh_state") == *'- Next: `make setup-ssh-mesh HOSTS="geeeks popowl barnowl"`'* ]] || {
+    print -u2 'FAIL --run should exit 0 and record offline ssh-mesh HOSTS reminder'
+    print -u2 "$out_mesh"
+    fail=1
+}
+print 'ok --run ssh-mesh records offline HOSTS reminder and exits 0'
+
 # 10. Missing role without a state file exits non-zero
 "${base[@]}" REGISTER_DF_AVAIL_K=$((20 * 1024 * 1024)) "$script" </dev/null >/dev/null 2>&1 && {
     print -u2 'FAIL missing role should exit'

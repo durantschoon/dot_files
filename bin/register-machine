@@ -567,10 +567,35 @@ else
 fi
 
 # 12. SSH mesh & repos
-if [[ $run_mode == 1 && ${REGISTER_SKIP_NET:-} != 1 && ${REGISTER_SKIP_SSH_MESH:-} != 1 && $tailscale_ok == 1 && $sshd_ok == 1 ]]; then
-    run_step ssh-mesh make -C "$repo" setup-ssh-mesh
+if [[ $run_mode == 1 && ${REGISTER_SKIP_SSH_MESH:-} != 1 && ( ${REGISTER_SKIP_NET:-} != 1 || ${REGISTER_FORCE_SSH_MESH:-} == 1 ) && $tailscale_ok == 1 && $sshd_ok == 1 ]]; then
+    mesh_pending=$(mktemp)
+    echo "==> setup-machine: ssh-mesh (make -C $repo setup-ssh-mesh ALLOW_UNREACHABLE=1)"
+    mesh_rc=0
+    if [[ -n ${REGISTER_RUNNER:-} ]]; then
+        "$REGISTER_RUNNER" ssh-mesh make -C "$repo" setup-ssh-mesh ALLOW_UNREACHABLE=1 PENDING_FILE="$mesh_pending" || mesh_rc=$?
+    else
+        make -C "$repo" setup-ssh-mesh ALLOW_UNREACHABLE=1 PENDING_FILE="$mesh_pending" || mesh_rc=$?
+    fi
+    if [[ $mesh_rc != 0 ]]; then
+        rm -f "$mesh_pending"
+        step_missing ssh-mesh "failed (make -C $repo setup-ssh-mesh ALLOW_UNREACHABLE=1)"
+        set_next 'fix ssh-mesh, then re-run: make setup-machine'
+        save_state
+        echo "Stopped at ssh-mesh. Progress saved to $state_file; re-run: make setup-machine" >&2
+        exit 1
+    fi
+    ran_steps+=(ssh-mesh)
+    pending_hosts=$(cat "$mesh_pending" 2>/dev/null || true)
+    rm -f "$mesh_pending"
+    if [[ -n $pending_hosts ]]; then
+        step_info ssh-mesh "reachable ok; mesh offline hosts when online: make setup-ssh-mesh HOSTS=\"$pending_hosts\""
+        set_next "make setup-ssh-mesh HOSTS=\"$pending_hosts\""
+    else
+        step_ok ssh-mesh 'all primary machines meshed'
+    fi
+    save_state
 else
-    step_info ssh-mesh 'after Tailscale + sshd: make setup-ssh-mesh DRY=1, then make setup-ssh-mesh'
+    step_info ssh-mesh 'after Tailscale + sshd: make setup-ssh-mesh DRY=1, or for specific hosts: make setup-ssh-mesh HOSTS="minius popowl"'
 fi
 step_info repos 'clone named repos with mr-clone NAME. Do not clone every live repo onto a small disk.'
 

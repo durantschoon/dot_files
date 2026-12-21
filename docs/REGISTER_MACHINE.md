@@ -51,8 +51,12 @@ In bring-up order (only steps applicable to this host’s OS, flavor, and role):
     `~/.guix-home`. (The `cd ~/dot_files` prompt hint in `.zshrc.starship`
     detects host type automatically — no per-host edit is needed.)
 11. **Post-enrollment:** `make setup-agent-skills`, `make setup-radicle`
-    (skipped on `orb-guix`), `make setup-ssh-mesh`, and cloning individual repos
-    with `mr-clone NAME`.
+    (skipped on `orb-guix`), `make setup-ssh-mesh` (in `make setup-machine`, runs
+    with `ALLOW_UNREACHABLE=1` so offline/dual-boot machines don’t fail bring-up,
+    and saves `make setup-ssh-mesh HOSTS="..."` for any offline primary hosts so
+    `cd ~/dot_files` reminds you later; hosts marked `backup = true` in
+    `machines.toml`, like `framepop`, are omitted from offline nags), and cloning
+    individual repos with `mr-clone NAME`.
 
 Targets for other OSes/flavors (`setup-orbstack`, `setup-gpg-bridge`,
 `setup-espanso-windows`, `setup-container-tailscale`, etc.) and `setup-identity`
