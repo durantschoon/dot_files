@@ -2146,10 +2146,20 @@ task-revive() {
   integer opened=0 hrc
   for h in "${hosts[@]}"; do
     _task_hib_on "$h" herdr 2>&1 | sed 's/^/  /'; hrc=${pipestatus[1]}
-    (( hrc == 3 )) && continue
+    if (( hrc == 3 )); then
+      # No server on this machine (herdr was quit before hibernating): offer to
+      # start one and reopen the tabs; herdr-revive then attaches herdr.
+      if [[ $h == local && -t 0 && -t 1 ]] && (( $+commands[herdr] )); then
+        local hans
+        read -k 1 "hans?  No Herdr server is running. Start herdr and reopen the tabs? [Y/n] "
+        print
+        if [[ $hans != [nN] ]]; then herdr-revive && (( opened++ )); fi
+      fi
+      continue
+    fi
     (( opened++ ))
   done
-  (( opened )) || print -r -- "  no Herdr server is running: start herdr (in orb-guix), then run herdr-revive there"
+  (( opened )) || print -r -- "  no Herdr server is running: run herdr-revive (it starts one), or start herdr in orb-guix and run herdr-revive there"
   (( bad )) && return 1
   return 0
 }
