@@ -1,10 +1,24 @@
 #!/usr/bin/env zsh
-# Checklist output with the network and live host stubbed out.
+# Checklist output and resumable state file with live host/network stubbed out.
 set -euo pipefail
 root=${0:A:h:h:h}
 script=$root/bin/register-machine
 fail=0
-base=(env REGISTER_SKIP_NET=1 REGISTER_SKIP_GPG=1 REGISTER_HOST=framepop)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+base=(env
+    REGISTER_SKIP_NET=1
+    REGISTER_SKIP_GPG=1
+    REGISTER_SKIP_SYSTEM=1
+    REGISTER_HOST=framepop
+    REGISTER_OS=Linux
+    REGISTER_NO_STATE=1
+    REGISTER_NATIVE_BIN="$tmp/no-bin"
+    REGISTER_GUIX_HOME="$tmp/no-guix-home"
+    REGISTER_SKILLS_DIR="$tmp/no-skills"
+)
+
 run() {
     local name=$1 expect=$2
     shift 2
@@ -19,6 +33,8 @@ run() {
     REPLY=$out
     print "ok $name"
 }
+
+# 1. Native role names setup-non-guix
 run 'native names setup-non-guix' 0 --role native
 [[ $REPLY == *'Next: make setup-non-guix'* && $REPLY == *'.zshrc.starship names framepop'* && $REPLY == *'mr-clone NAME'* ]] || {
     print -u2 'FAIL native body'
@@ -26,15 +42,91 @@ run 'native names setup-non-guix' 0 --role native
     fail=1
 }
 print 'ok native body'
-small=$("${base[@]}" REGISTER_DF_AVAIL_K=1024 "$script" --role foreign 2>&1) || true
+
+# 2. Foreign role WITHOUT Guix installed tells you to install Guix first
+out=$("${base[@]}" REGISTER_DF_AVAIL_K=$((20 * 1024 * 1024)) REGISTER_GUIX_STATE=no-guix "$script" --role foreign 2>&1)
+[[ $out == *'Guix is not installed'* && $out == *'Next: bash bin/seed-linux'* ]] || {
+    print -u2 'FAIL foreign without guix should point to seed-linux'
+    print -u2 "$out"
+    fail=1
+}
+print 'ok foreign missing guix points to seed-linux'
+
+# 3. Foreign role WITH Guix installed but Guix Home not applied points to apply-guix-packages
+small=$("${base[@]}" REGISTER_DF_AVAIL_K=1024 REGISTER_GUIX_STATE=ok "$script" --role foreign 2>&1) || true
 [[ $small == *'make setup-non-guix'* && $small == *'Next: make apply-guix-packages'* ]] || {
     print -u2 'FAIL small-disk foreign still shows both facts'
     print -u2 "$small"
     fail=1
 }
-print 'ok small disk'
+print 'ok small disk + foreign with guix'
+
+# 4. Foreign role with Guix Home applied + on PATH, keyd missing -> Next: sudo make setup-keyd
+fake_home=$tmp/guix-home-profile
+touch "$fake_home"
+out=$(env \
+    REGISTER_SKIP_NET=1 \
+    REGISTER_SKIP_GPG=1 \
+    REGISTER_HOST=framepop \
+    REGISTER_OS=Linux \
+    REGISTER_FLAVOR=desktop \
+    REGISTER_NO_STATE=1 \
+    REGISTER_DF_AVAIL_K=$((20 * 1024 * 1024)) \
+    REGISTER_GUIX_STATE=ok \
+    REGISTER_GUIX_HOME="$fake_home" \
+    REGISTER_GUIX_HOME_ON_PATH=1 \
+    REGISTER_KEYD_CONF="$tmp/no-keyd" \
+    REGISTER_LOCALE_OK=1 \
+    REGISTER_TZ_ZONE=America/New_York \
+    REGISTER_SKILLS_DIR="$tmp/no-skills" \
+    "$script" --role foreign 2>&1)
+[[ $out == *'keyd'*'MISSING sudo make setup-keyd'* && $out == *'Next: sudo make setup-keyd'* ]] || {
+    print -u2 'FAIL foreign manual step keyd should be Next'
+    print -u2 "$out"
+    fail=1
+}
+print 'ok foreign manual step keyd'
+
+# 5. State file is written and subsequent run resumes without --role
+state_file=$tmp/register-dominpop.md
+out1=$(env \
+    REGISTER_SKIP_NET=1 \
+    REGISTER_SKIP_GPG=1 \
+    REGISTER_SKIP_SYSTEM=1 \
+    REGISTER_HOST=dominpop \
+    REGISTER_OS=Linux \
+    REGISTER_DF_AVAIL_K=$((20 * 1024 * 1024)) \
+    REGISTER_GUIX_STATE=ok \
+    REGISTER_GUIX_HOME="$tmp/no-guix-home" \
+    REGISTER_SKILLS_DIR="$tmp/no-skills" \
+    "$script" --role foreign --state-file "$state_file" 2>&1)
+[[ -f $state_file && $out1 == *"Saved: $state_file"* ]] || {
+    print -u2 'FAIL state file not saved'
+    print -u2 "$out1"
+    fail=1
+}
+out2=$(env \
+    REGISTER_SKIP_NET=1 \
+    REGISTER_SKIP_GPG=1 \
+    REGISTER_SKIP_SYSTEM=1 \
+    REGISTER_HOST=dominpop \
+    REGISTER_OS=Linux \
+    REGISTER_DF_AVAIL_K=$((20 * 1024 * 1024)) \
+    REGISTER_GUIX_STATE=ok \
+    REGISTER_GUIX_HOME="$tmp/no-guix-home" \
+    REGISTER_SKILLS_DIR="$tmp/no-skills" \
+    "$script" --state-file "$state_file" </dev/null 2>&1)
+[[ $out2 == *"Resumed: $state_file"* && $out2 == *'Role: foreign'* && $out2 == *'Next: make apply-guix-packages'* ]] || {
+    print -u2 'FAIL resume from state file'
+    print -u2 "$out2"
+    fail=1
+}
+print 'ok resumable state file'
+
+# 6. Missing role without a state file exits non-zero
 "${base[@]}" REGISTER_DF_AVAIL_K=$((20 * 1024 * 1024)) "$script" </dev/null >/dev/null 2>&1 && {
     print -u2 'FAIL missing role should exit'
     fail=1
 } || print 'ok role required'
+
 [[ $fail == 0 ]]

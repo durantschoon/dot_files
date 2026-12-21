@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# One-time checklist for a new host. Prints what is done and the next command.
+# One-time (and resumable) bring-up checklist for a new host.
+# Prints what is done, what is missing, and the next command in bring-up order,
+# and writes a Markdown progress file so a later run resumes with the same role.
 # It does not install Guix, clone repos, or enroll a signing key.
 set -euo pipefail
 
@@ -7,21 +9,39 @@ floor_gib=20
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 host=${REGISTER_HOST:-$(hostname -s | tr '[:upper:]' '[:lower:]')}
 role=${REGISTER_ROLE:-}
+os_name=${REGISTER_OS:-$(uname -s)}
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/dot_files
+state_file=${REGISTER_STATE_FILE:-$state_dir/register-machine-${host}.md}
+no_state=${REGISTER_NO_STATE:-0}
 
 usage() {
-    echo 'Usage: bash bin/register-machine [--role native|foreign|guix-system]'
+    echo 'Usage: bash bin/register-machine [--role native|foreign|guix-system] [--state-file PATH] [--no-state]'
     echo 'native: make setup-non-guix, no Guix store.'
     echo 'foreign: Guix on this distro, then make apply-guix-packages.'
     echo 'guix-system: make apply-guix-desktop-gnome on the Guix System boot.'
+    echo "Progress is saved to $state_file unless --no-state is passed."
 }
 
 while [[ $# -gt 0 ]]; do
     case $1 in
         --role) role=${2:-}; shift 2 ;;
+        --state-file) state_file=${2:-}; no_state=0; shift 2 ;;
+        --no-state) no_state=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
     esac
 done
+
+resumed_from=''
+if [[ -z $role && $no_state != 1 && -f $state_file ]]; then
+    saved_role=$(sed -nE 's/^- Role: `([^`]+)`$/\1/p' "$state_file" | head -n 1 || true)
+    case $saved_role in
+        native|foreign|guix-system)
+            role=$saved_role
+            resumed_from=$state_file
+            ;;
+    esac
+fi
 
 if [[ -z $role ]]; then
     if [[ -t 0 ]]; then
@@ -31,7 +51,7 @@ if [[ -z $role ]]; then
         echo '  guix-system  make apply-guix-desktop-gnome on the Guix System boot'
         read -r -p 'Role [native/foreign/guix-system]: ' role
     else
-        echo 'Set REGISTER_ROLE or pass --role.' >&2
+        echo 'Set REGISTER_ROLE, pass --role, or resume from an existing state file.' >&2
         usage >&2
         exit 2
     fi
@@ -41,12 +61,46 @@ case $role in
     *) echo "Unknown role: $role" >&2; exit 2 ;;
 esac
 
+# Detect Linux container/WSL flavors so desktop-only checks (keyd) skip them.
+flavor=${REGISTER_FLAVOR:-}
+if [[ -z $flavor && $os_name == Linux && -r /proc/version ]]; then
+    if grep -qi orbstack /proc/version 2>/dev/null; then
+        flavor=orbstack
+    elif grep -qi microsoft /proc/version 2>/dev/null; then
+        flavor=wsl
+    fi
+fi
+
+state_lines=()
+next_cmd=''
+
 note() { printf '%-14s %s\n' "$1" "$2"; }
+set_next() { [[ -z $next_cmd ]] && next_cmd=$1 || true; }
+step_ok() {
+    note "$1" "ok $2"
+    state_lines+=("- [x] **$1** — $2")
+}
+step_missing() {
+    note "$1" "MISSING $2"
+    state_lines+=("- [ ] **$1** — $2")
+}
+step_info() {
+    note "$1" "$2"
+    state_lines+=("- [ ] **$1** — $2")
+}
+step_skipped() {
+    note "$1" 'skipped'
+    state_lines+=("- [-] **$1** — skipped")
+}
 
 echo "Host: $host"
 echo "Role: $role"
+if [[ -n $resumed_from ]]; then
+    echo "Resumed: $resumed_from"
+fi
 echo
 
+# 1. Disk floor
 if [[ -n ${REGISTER_DF_AVAIL_K:-} ]]; then
     avail_k=$REGISTER_DF_AVAIL_K
 else
@@ -55,46 +109,200 @@ fi
 free_gib=$(awk -v k="$avail_k" 'BEGIN { printf "%.1f", k/1024/1024 }')
 need_k=$((floor_gib * 1024 * 1024))
 if (( avail_k < need_k )); then
-    note disk "MISSING ${free_gib} GiB free on /, need ${floor_gib} GiB before make apply-guix-packages"
+    step_missing disk "${free_gib} GiB free on /, need ${floor_gib} GiB before make apply-guix-packages"
     note ' ' 'On this partition run make setup-non-guix'
 else
-    note disk "ok ${free_gib} GiB free on /"
+    step_ok disk "${free_gib} GiB free on /"
 fi
 
-if [[ ${REGISTER_SKIP_NET:-} == 1 ]]; then
-    note tailscale 'skipped'
-    note sshd 'skipped'
-    note 'github ssh' 'skipped'
-else
-    if command -v tailscale >/dev/null 2>&1; then
-        ts_name=$(tailscale status 2>/dev/null | awk 'NR==1 {print $2}')
-        if [[ $ts_name == "$host" ]]; then
-            note tailscale "ok $ts_name"
+# 2. Foreign Guix binary + daemon (must happen before make apply-guix-packages)
+if [[ $role == foreign ]]; then
+    guix_state=${REGISTER_GUIX_STATE:-}
+    guix_bin=''
+    if [[ -z $guix_state ]]; then
+        for cand in \
+            "$(command -v guix 2>/dev/null || true)" \
+            "$HOME/.config/guix/current/bin/guix" \
+            "$HOME/.guix-profile/bin/guix" \
+            "/var/guix/profiles/per-user/root/current-guix/bin/guix"; do
+            if [[ -n $cand && -x $cand ]]; then
+                guix_bin=$cand
+                break
+            fi
+        done
+        if [[ -z $guix_bin ]]; then
+            guix_state=no-guix
+        elif command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]] \
+             && ! systemctl is-active --quiet guix-daemon.service; then
+            guix_state=no-daemon
         else
-            note tailscale "MISSING node ${ts_name:-unreachable}, hostname is $host"
-            note ' ' "sudo tailscale up --hostname=$host --operator=\$USER"
+            guix_state=ok
         fi
-    else
-        note tailscale 'MISSING tailscale is not installed'
     fi
-    if ss -ltn 2>/dev/null | grep -q ':22 '; then
-        note sshd 'ok port 22 is open'
-    else
-        note sshd 'MISSING make setup-sshd-for-ingress'
-    fi
+    case $guix_state in
+        ok)
+            step_ok guix "${guix_bin:-guix} (daemon active)"
+            ;;
+        no-guix)
+            step_missing guix 'Guix is not installed: bash bin/seed-linux (choose foreign) or sudo bash ./guix-install.sh'
+            set_next 'bash bin/seed-linux  # choose foreign (or: sudo bash ./guix-install.sh)'
+            ;;
+        no-daemon)
+            step_missing guix 'guix-daemon is stopped: sudo systemctl start guix-daemon.service'
+            set_next 'sudo systemctl start guix-daemon.service'
+            ;;
+        skipped)
+            step_skipped guix
+            ;;
+        *)
+            echo "Unknown REGISTER_GUIX_STATE: $guix_state" >&2
+            exit 2
+            ;;
+    esac
+fi
+
+# 3. Network: Tailscale, sshd, GitHub SSH
+tailscale_ok=1
+sshd_ok=1
+if [[ ${REGISTER_SKIP_NET:-} == 1 ]]; then
+    step_skipped tailscale
+    step_skipped sshd
+    step_skipped 'github ssh'
+else
     if git ls-remote git@github.com:durantschoon/dot_files.git HEAD >/dev/null 2>&1; then
-        note 'github ssh' 'ok'
+        step_ok 'github ssh' 'git@github.com:durantschoon/dot_files.git'
     else
-        note 'github ssh' 'MISSING git@github.com:durantschoon/dot_files.git'
+        step_missing 'github ssh' 'git@github.com:durantschoon/dot_files.git'
         note ' ' 'Check the plain Host github.com block in ~/.ssh/config first:'
         note ' ' '.gitmodules and this probe use it. Then Host github.com-ds.'
         note ' ' 'sh bin/setup-github-ssh adds whichever block is missing'
+        set_next 'sh bin/setup-github-ssh'
+    fi
+    if command -v tailscale >/dev/null 2>&1; then
+        ts_name=$(tailscale status 2>/dev/null | awk 'NR==1 {print $2}')
+        if [[ $ts_name == "$host" ]]; then
+            step_ok tailscale "$ts_name"
+        else
+            tailscale_ok=0
+            step_missing tailscale "node ${ts_name:-unreachable}, hostname is $host"
+            note ' ' "sudo tailscale up --hostname=$host --operator=\$USER"
+        fi
+    else
+        tailscale_ok=0
+        step_missing tailscale 'tailscale is not installed'
+    fi
+    if grep -q ':22 ' < <(ss -ltn 2>/dev/null || true); then
+        step_ok sshd 'port 22 is open'
+    else
+        sshd_ok=0
+        step_missing sshd 'make setup-sshd-for-ingress'
     fi
 fi
 
+# 4. Primary dotfiles/Guix Home apply step (+ re-login PATH check)
+if [[ $role == foreign || $role == guix-system ]]; then
+    if [[ $role == foreign ]]; then
+        apply_cmd='make apply-guix-packages'
+    else
+        apply_cmd='make apply-guix-desktop-gnome'
+    fi
+    guix_home_profile=${REGISTER_GUIX_HOME:-$HOME/.guix-home/profile}
+    if [[ -e $guix_home_profile ]]; then
+        on_path=${REGISTER_GUIX_HOME_ON_PATH:-}
+        if [[ -z $on_path ]]; then
+            case ":$PATH:" in
+                *":$HOME/.guix-home/profile/bin:"*) on_path=1 ;;
+                *) on_path=0 ;;
+            esac
+        fi
+        if [[ $on_path == 1 ]]; then
+            step_ok 'guix home' "active ($guix_home_profile)"
+        else
+            step_missing 'guix home' 'applied, but ~/.guix-home/profile/bin is not on PATH yet — log out and back in (or: source ~/.profile)'
+            set_next 'log out and back in  # or: source ~/.profile'
+        fi
+    else
+        step_missing 'guix home' "not applied yet: $apply_cmd"
+        set_next "$apply_cmd"
+    fi
+else
+    native_bin=${REGISTER_NATIVE_BIN:-$HOME/bin}
+    if [[ -L $native_bin && $(readlink "$native_bin" 2>/dev/null || true) == *dot_files/bin ]]; then
+        step_ok 'native links' "$native_bin -> $(readlink "$native_bin")"
+    else
+        step_missing 'native links' 'make setup-non-guix'
+        set_next 'make setup-non-guix'
+    fi
+fi
+
+# Tailscale / sshd become next once Guix Home / native apply is done.
+if [[ $tailscale_ok == 0 ]]; then
+    if command -v tailscale >/dev/null 2>&1; then
+        set_next "sudo tailscale up --hostname=$host --operator=\$USER"
+    else
+        set_next 'install tailscale, then: sudo tailscale up --hostname='"$host"' --operator=$USER'
+    fi
+fi
+if [[ $sshd_ok == 0 ]]; then
+    set_next 'make setup-sshd-for-ingress'
+fi
+
+# 5. Foreign/native Linux system setup (keyd, locale, timezone)
+if [[ $os_name == Linux && $role != guix-system ]]; then
+    if [[ ${REGISTER_SKIP_SYSTEM:-} == 1 ]]; then
+        step_skipped keyd
+        step_skipped locale
+        step_skipped timezone
+    else
+        if [[ $flavor != orbstack && $flavor != wsl ]]; then
+            keyd_conf=${REGISTER_KEYD_CONF:-/etc/keyd/default.conf}
+            if [[ -e $keyd_conf ]]; then
+                step_ok keyd "$keyd_conf"
+            else
+                step_missing keyd 'sudo make setup-keyd'
+                set_next 'sudo make setup-keyd'
+            fi
+        fi
+        locale_ok=${REGISTER_LOCALE_OK:-}
+        if [[ -z $locale_ok ]]; then
+            lister=/usr/bin/locale
+            [[ -x $lister ]] || lister='locale'
+            if grep -qxF 'en_us.utf8' < <("$lister" -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d - || true); then
+                locale_ok=1
+            else
+                locale_ok=0
+            fi
+        fi
+        if [[ $locale_ok == 1 ]]; then
+            step_ok locale 'en_US.UTF-8'
+        else
+            step_missing locale 'sudo make setup-locale'
+            set_next 'sudo make setup-locale'
+        fi
+        tz_zone=${REGISTER_TZ_ZONE:-}
+        if [[ -z $tz_zone && -L /etc/localtime ]]; then
+            tz_zone=$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||' || true)
+        fi
+        if [[ -n $tz_zone && $tz_zone != UTC && $tz_zone != Etc/UTC ]]; then
+            step_ok timezone "$tz_zone"
+        else
+            step_missing timezone "${tz_zone:-unset}; run: sudo make setup-timezone TIMEZONE=America/New_York"
+            set_next 'sudo make setup-timezone TIMEZONE=America/New_York'
+        fi
+    fi
+fi
+
+# 6. Hub registration & GPG enrollment
 toml=$repo/machines.toml
+hub=$(awk '
+    $0 == "[gpg]" { found=1; next }
+    found && /^\[/ { exit }
+    found && /^hub[[:space:]]*=/ { gsub(/"/, "", $3); print $3; exit }
+' "$toml" 2>/dev/null || true)
+hub=${hub:-minius}
+
 if [[ ${REGISTER_SKIP_GPG:-} == 1 ]]; then
-    note gpg 'skipped'
+    step_skipped gpg
 elif grep -q "^\[machines.${host}\]" "$toml"; then
     subkey=$(awk -v section="[machines.${host}]" '
         $0 == section { found=1; next }
@@ -104,39 +312,69 @@ elif grep -q "^\[machines.${host}\]" "$toml"; then
         }
     ' "$toml")
     if [[ -n $subkey ]]; then
-        if command -v gpg >/dev/null 2>&1 && gpg --list-secret-keys --with-colons 2>/dev/null | grep -qi "${subkey#0x}"; then
-            note gpg 'ok signing subkey is on this machine'
+        if command -v gpg >/dev/null 2>&1 && grep -qi "${subkey#0x}" < <(gpg --list-secret-keys --with-colons 2>/dev/null || true); then
+            step_ok gpg 'signing subkey is on this machine'
         else
-            note gpg 'MISSING make gpg-spoke-copy'
+            step_missing gpg 'make gpg-spoke-copy'
+            set_next 'git pull && make gpg-spoke-copy'
         fi
     else
-        note gpg "MISSING ${host} is in machines.toml without a signing_subkey; on the hub run make gpg-hub-create MACHINE=${host}, then make gpg-spoke-copy here"
+        step_missing gpg "${host} is in machines.toml without a signing_subkey; on ${hub} run make gpg-hub-create MACHINE=${host} and push, then make gpg-spoke-copy here"
+        set_next "on ${hub}: make gpg-hub-create MACHINE=${host} (and push); then here: git pull && make gpg-spoke-copy"
     fi
 else
-    note gpg "MISSING add [machines.${host}] on the hub, then make gpg-spoke-copy here"
+    step_missing gpg "add [machines.${host}] to machines.toml on ${hub}, run make gpg-hub-create MACHINE=${host} and push, then make gpg-spoke-copy here"
+    set_next "on ${hub}: add [machines.${host}] to machines.toml, run make gpg-hub-create MACHINE=${host} (and push); then here: git pull && make gpg-spoke-copy"
 fi
 
+# 7. Starship apply hint
 if grep -q "^[[:space:]]*${host})" "$repo/.zshrc.starship"; then
-    note hint "ok .zshrc.starship names ${host}"
+    step_ok hint ".zshrc.starship names ${host}"
 else
-    note hint "MISSING add a ${host} case to dotfiles_apply_hint in .zshrc.starship"
+    step_missing hint "add a ${host}) case to dotfiles_apply_hint in .zshrc.starship"
+    set_next "add a ${host}) case to dotfiles_apply_hint in .zshrc.starship"
 fi
 
+# 8. Login shell
 shell=$(getent passwd "$USER" 2>/dev/null | cut -d: -f7 || true)
 if [[ -e $HOME/.guix-home && $role == native ]]; then
     note 'guix home' 'present. Do not delete ~/.guix-home until the login shell is not under it.'
 fi
 if [[ $shell == *'.guix-home'* ]]; then
-    note shell "MISSING login shell is $shell; run chsh -s /bin/bash, log in again, then remove ~/.guix-home"
+    step_missing shell "login shell is $shell; run chsh -s /bin/bash, log in again, then remove ~/.guix-home"
+    set_next 'chsh -s /bin/bash  # log in again, then remove ~/.guix-home'
 else
-    note shell "ok ${shell:-unknown}"
+    step_ok shell "${shell:-unknown}"
 fi
 
-note ssh-mesh 'after the cloud dirs: make setup-ssh-mesh (passwordless ssh both ways with the other machines; DRY=1 only looks)'
-note repos 'clone named repos with mr-clone NAME. Do not clone every live repo onto a small disk.'
+# 9. Post-enrollment steps
+skills_dir=${REGISTER_SKILLS_DIR:-$HOME/.agents/skills}
+if [[ -d $skills_dir ]] && [[ -n $(ls -A "$skills_dir" 2>/dev/null || true) ]]; then
+    step_ok 'agent skills' "$skills_dir"
+else
+    step_info 'agent skills' 'optional: make install-agent-skills'
+fi
+step_info ssh-mesh 'after Tailscale + sshd (and cloud dirs): make setup-ssh-mesh DRY=1, then make setup-ssh-mesh'
+step_info repos 'clone named repos with mr-clone NAME. Do not clone every live repo onto a small disk.'
+
+if [[ -z $next_cmd ]]; then
+    next_cmd='make setup-ssh-mesh DRY=1 && make setup-ssh-mesh  # then mr-clone NAME'
+fi
+
 echo
-case $role in
-    native) echo 'Next: make setup-non-guix' ;;
-    foreign) echo 'Next: make apply-guix-packages' ;;
-    guix-system) echo 'Next: make apply-guix-desktop-gnome' ;;
-esac
+echo "Next: $next_cmd"
+
+if [[ $no_state != 1 ]]; then
+    mkdir -p "$(dirname "$state_file")"
+    tmp_state="${state_file}.tmp.$$"
+    {
+        printf '# Machine registration: %s\n\n' "$host"
+        printf -- '- Role: `%s`\n' "$role"
+        printf -- '- Updated: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+        printf -- '- Next: `%s`\n\n' "$next_cmd"
+        printf '## Checklist\n\n'
+        printf '%s\n' "${state_lines[@]}"
+    } > "$tmp_state"
+    mv "$tmp_state" "$state_file"
+    echo "Saved: $state_file"
+fi
