@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# One-time (and resumable) bring-up checklist for a new host.
-# Prints what is done, what is missing, and the next command in bring-up order,
-# and writes a Markdown progress file so a later run resumes with the same role.
-# It does not install Guix, clone repos, or enroll a signing key.
+# Resumable bring-up checklist and runner for a host.
+#   make register-machine  -> read-only checklist + saves resumable progress
+#   make setup-machine     -> runs every applicable missing setup-* / apply step
+#                             in bring-up order, saving progress after each step
+#                             and leaving experimental cloud-dirs non-blocking at the end.
 set -euo pipefail
 
 floor_gib=20
@@ -13,17 +14,20 @@ os_name=${REGISTER_OS:-$(uname -s)}
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/dot_files
 state_file=${REGISTER_STATE_FILE:-$state_dir/register-machine-${host}.md}
 no_state=${REGISTER_NO_STATE:-0}
+run_mode=${REGISTER_RUN:-0}
 
 usage() {
-    echo 'Usage: bash bin/register-machine [--role native|foreign|guix-system] [--state-file PATH] [--no-state]'
-    echo 'native: make setup-non-guix, no Guix store.'
-    echo 'foreign: Guix on this distro, then make apply-guix-packages.'
-    echo 'guix-system: make apply-guix-desktop-gnome on the Guix System boot.'
+    echo 'Usage: bash bin/register-machine [--run] [--role native|foreign|guix-system] [--state-file PATH] [--no-state]'
+    echo '  --run        execute each applicable missing setup-* / apply step in order (make setup-machine)'
+    echo '  native       make setup-non-guix, no Guix store.'
+    echo '  foreign      Guix on this distro, then make apply-guix-packages.'
+    echo '  guix-system  make apply-guix-desktop-gnome on the Guix System boot.'
     echo "Progress is saved to $state_file unless --no-state is passed."
 }
 
 while [[ $# -gt 0 ]]; do
     case $1 in
+        --run) run_mode=1; shift ;;
         --role) role=${2:-}; shift 2 ;;
         --state-file) state_file=${2:-}; no_state=0; shift 2 ;;
         --no-state) no_state=1; shift ;;
@@ -61,19 +65,24 @@ case $role in
     *) echo "Unknown role: $role" >&2; exit 2 ;;
 esac
 
-# Detect Linux container/WSL flavors so desktop-only checks (keyd) skip them.
+# Detect Linux container/WSL/Termux flavors so host-specific checks match.
 flavor=${REGISTER_FLAVOR:-}
-if [[ -z $flavor && $os_name == Linux && -r /proc/version ]]; then
-    if grep -qi orbstack /proc/version 2>/dev/null; then
-        flavor=orbstack
-    elif grep -qi microsoft /proc/version 2>/dev/null; then
-        flavor=wsl
+if [[ -z $flavor ]]; then
+    if [[ -n ${TERMUX_VERSION:-} || -d /data/data/com.termux ]]; then
+        flavor=termux
+    elif [[ $os_name == Linux && -r /proc/version ]]; then
+        if grep -qi orbstack /proc/version 2>/dev/null; then
+            flavor=orbstack
+        elif grep -qi microsoft /proc/version 2>/dev/null; then
+            flavor=wsl
+        fi
     fi
 fi
 
 state_lines=()
 experimental_lines=()
 next_cmd=''
+ran_steps=()
 
 note() { printf '%-14s %s\n' "$1" "$2"; }
 set_next() { [[ -z $next_cmd ]] && next_cmd=$1 || true; }
@@ -94,8 +103,76 @@ step_skipped() {
     state_lines+=("- [-] **$1** — skipped")
 }
 
+save_state() {
+    [[ $no_state == 1 ]] && return 0
+    local next_display=${next_cmd:-'make setup-ssh-mesh DRY=1 && make setup-ssh-mesh  # then mr-clone NAME'}
+    mkdir -p "$(dirname "$state_file")"
+    local tmp_state="${state_file}.tmp.$$"
+    {
+        printf '# Machine registration: %s\n\n' "$host"
+        printf -- '- Role: `%s`\n' "$role"
+        printf -- '- Updated: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+        printf -- '- Next: `%s`\n\n' "$next_display"
+        printf '## Checklist\n\n'
+        if (( ${#state_lines[@]} )); then
+            printf '%s\n' "${state_lines[@]}"
+        fi
+        if (( ${#experimental_lines[@]} )); then
+            printf '\n## Experimental (non-blocking)\n\n'
+            printf '%s\n' "${experimental_lines[@]}"
+        fi
+    } > "$tmp_state"
+    mv "$tmp_state" "$state_file"
+}
+
+# Execute a step in --run mode. Uses REGISTER_RUNNER when set (for hermetic tests).
+# On failure, saves state and exits non-zero so a re-run resumes cleanly.
+run_step() {
+    local label=$1
+    shift
+    echo "==> setup-machine: $label ($*)"
+    if [[ -n ${REGISTER_RUNNER:-} ]]; then
+        if ! "$REGISTER_RUNNER" "$label" "$@"; then
+            step_missing "$label" "failed ($*)"
+            set_next "fix $label, then re-run: make setup-machine"
+            save_state
+            echo "Stopped at $label. Progress saved to $state_file; re-run: make setup-machine" >&2
+            exit 1
+        fi
+    else
+        if ! "$@"; then
+            step_missing "$label" "failed ($*)"
+            set_next "fix $label, then re-run: make setup-machine"
+            save_state
+            echo "Stopped at $label. Progress saved to $state_file; re-run: make setup-machine" >&2
+            exit 1
+        fi
+    fi
+    ran_steps+=("$label")
+    step_ok "$label" "completed ($*)"
+    save_state
+}
+
+# Stop early at a human gate (e.g. re-login required) without error.
+pause_at_gate() {
+    local reason=$1
+    local resume_cmd=$2
+    next_cmd=$resume_cmd
+    save_state
+    echo
+    echo "Paused: $reason"
+    echo "Next: $resume_cmd"
+    if [[ $no_state != 1 ]]; then
+        echo "Saved: $state_file"
+    fi
+    exit 0
+}
+
 echo "Host: $host"
 echo "Role: $role"
+if [[ $run_mode == 1 ]]; then
+    echo 'Mode: run (make setup-machine)'
+fi
 if [[ -n $resumed_from ]]; then
     echo "Resumed: $resumed_from"
 fi
@@ -109,14 +186,34 @@ else
 fi
 free_gib=$(awk -v k="$avail_k" 'BEGIN { printf "%.1f", k/1024/1024 }')
 need_k=$((floor_gib * 1024 * 1024))
+disk_low=0
 if (( avail_k < need_k )); then
+    disk_low=1
     step_missing disk "${free_gib} GiB free on /, need ${floor_gib} GiB before make apply-guix-packages"
     note ' ' 'On this partition run make setup-non-guix'
 else
     step_ok disk "${free_gib} GiB free on /"
 fi
 
-# 2. Foreign Guix binary + daemon (must happen before make apply-guix-packages)
+# 2. Git hooks (repo-local core.hooksPath -> githooks)
+hooks_ok=${REGISTER_HOOKS_OK:-}
+if [[ -z $hooks_ok ]]; then
+    if [[ $(git -C "$repo" config --local --get core.hooksPath 2>/dev/null || true) == 'githooks' ]]; then
+        hooks_ok=1
+    else
+        hooks_ok=0
+    fi
+fi
+if [[ $hooks_ok == 1 ]]; then
+    step_ok hooks 'core.hooksPath -> githooks'
+elif [[ $run_mode == 1 ]]; then
+    run_step hooks make -C "$repo" setup-hooks
+else
+    step_missing hooks 'make setup-hooks'
+    set_next 'make setup-hooks'
+fi
+
+# 3. Foreign Guix binary + daemon (must happen before make apply-guix-packages)
 if [[ $role == foreign ]]; then
     guix_state=${REGISTER_GUIX_STATE:-}
     guix_bin=''
@@ -145,12 +242,31 @@ if [[ $role == foreign ]]; then
             step_ok guix "${guix_bin:-guix} (daemon active)"
             ;;
         no-guix)
-            step_missing guix 'Guix is not installed: bash bin/seed-linux (choose foreign) or sudo bash ./guix-install.sh'
-            set_next 'bash bin/seed-linux  # choose foreign (or: sudo bash ./guix-install.sh)'
+            if [[ $run_mode == 1 ]]; then
+                if [[ $disk_low == 1 ]]; then
+                    pause_at_gate "only ${free_gib} GiB free on / (need ${floor_gib} GiB for Guix)" \
+                        'free disk space or re-run with --role native'
+                fi
+                run_step guix sudo bash "$repo/guix-install.sh"
+                if [[ -z ${REGISTER_RUNNER:-} ]]; then
+                    export PATH="$HOME/.config/guix/current/bin:$HOME/.guix-profile/bin:/var/guix/profiles/per-user/root/current-guix/bin:$PATH"
+                    if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]] \
+                       && ! systemctl is-active --quiet guix-daemon.service; then
+                        run_step guix-daemon sudo systemctl start guix-daemon.service
+                    fi
+                fi
+            else
+                step_missing guix 'Guix is not installed: bash bin/seed-linux (choose foreign) or sudo bash ./guix-install.sh'
+                set_next 'bash bin/seed-linux  # choose foreign (or: sudo bash ./guix-install.sh)'
+            fi
             ;;
         no-daemon)
-            step_missing guix 'guix-daemon is stopped: sudo systemctl start guix-daemon.service'
-            set_next 'sudo systemctl start guix-daemon.service'
+            if [[ $run_mode == 1 ]]; then
+                run_step guix-daemon sudo systemctl start guix-daemon.service
+            else
+                step_missing guix 'guix-daemon is stopped: sudo systemctl start guix-daemon.service'
+                set_next 'sudo systemctl start guix-daemon.service'
+            fi
             ;;
         skipped)
             step_skipped guix
@@ -162,103 +278,161 @@ if [[ $role == foreign ]]; then
     esac
 fi
 
-# 3. Network: Tailscale, sshd, GitHub SSH
+# 4. Network: GitHub SSH, Bitbucket SSH, Tailscale, sshd
 tailscale_ok=1
 sshd_ok=1
 if [[ ${REGISTER_SKIP_NET:-} == 1 ]]; then
+    step_skipped 'github ssh'
+    step_skipped 'bitbucket ssh'
     step_skipped tailscale
     step_skipped sshd
-    step_skipped 'github ssh'
 else
     if git ls-remote git@github.com:durantschoon/dot_files.git HEAD >/dev/null 2>&1; then
         step_ok 'github ssh' 'git@github.com:durantschoon/dot_files.git'
+    elif [[ $run_mode == 1 ]]; then
+        run_step 'github ssh' make -C "$repo" setup-github-ssh
+        if [[ -z ${REGISTER_RUNNER:-} ]] && ! git ls-remote git@github.com:durantschoon/dot_files.git HEAD >/dev/null 2>&1; then
+            pause_at_gate 'GitHub SSH still cannot reach dot_files (add your public key to GitHub)' \
+                'add SSH key to GitHub, then re-run: make setup-machine'
+        fi
     else
         step_missing 'github ssh' 'git@github.com:durantschoon/dot_files.git'
         note ' ' 'Check the plain Host github.com block in ~/.ssh/config first:'
         note ' ' '.gitmodules and this probe use it. Then Host github.com-ds.'
-        note ' ' 'sh bin/setup-github-ssh adds whichever block is missing'
-        set_next 'sh bin/setup-github-ssh'
+        note ' ' 'make setup-github-ssh adds whichever block is missing'
+        set_next 'make setup-github-ssh'
     fi
+
+    bb_ok=${REGISTER_BITBUCKET_OK:-}
+    if [[ -z $bb_ok ]]; then
+        if grep -qsF 'ssh.bitbucket.org ssh-ed25519 ' "$HOME/.ssh/known_hosts"; then
+            bb_ok=1
+        else
+            bb_ok=0
+        fi
+    fi
+    if [[ $bb_ok == 1 ]]; then
+        step_ok 'bitbucket ssh' 'ssh.bitbucket.org pinned'
+    elif [[ $run_mode == 1 ]]; then
+        run_step 'bitbucket ssh' make -C "$repo" setup-bitbucket-ssh
+    else
+        step_missing 'bitbucket ssh' 'make setup-bitbucket-ssh'
+        set_next 'make setup-bitbucket-ssh'
+    fi
+
     if command -v tailscale >/dev/null 2>&1; then
         ts_name=$(tailscale status 2>/dev/null | awk 'NR==1 {print $2}')
         if [[ $ts_name == "$host" ]]; then
             step_ok tailscale "$ts_name"
         else
             tailscale_ok=0
-            step_missing tailscale "node ${ts_name:-unreachable}, hostname is $host"
-            note ' ' "sudo tailscale up --hostname=$host --operator=\$USER"
+            if [[ $run_mode != 1 ]]; then
+                step_missing tailscale "node ${ts_name:-unreachable}, hostname is $host"
+                note ' ' "make setup-tailscale  # or: sudo tailscale up --hostname=$host --operator=\$USER"
+            fi
         fi
     else
         tailscale_ok=0
-        step_missing tailscale 'tailscale is not installed: make setup-tailscale'
+        if [[ $run_mode != 1 ]]; then
+            step_missing tailscale 'tailscale is not installed: make setup-tailscale'
+        fi
     fi
+
     if grep -q ':22 ' < <(ss -ltn 2>/dev/null || true); then
         step_ok sshd 'port 22 is open'
     else
         sshd_ok=0
-        step_missing sshd 'make setup-sshd-for-ingress'
+        if [[ $run_mode != 1 ]]; then
+            step_missing sshd 'make setup-sshd-for-ingress'
+        fi
     fi
 fi
 
-# 4. Primary dotfiles/Guix Home apply step (+ re-login PATH check)
+# 5. Primary dotfiles / Guix Home apply step (+ re-login PATH check)
 if [[ $role == foreign || $role == guix-system ]]; then
     if [[ $role == foreign ]]; then
-        apply_cmd='make apply-guix-packages'
+        apply_target='apply-guix-packages'
     else
-        apply_cmd='make apply-guix-desktop-gnome'
+        apply_target='apply-guix-desktop-gnome'
     fi
     guix_home_profile=${REGISTER_GUIX_HOME:-$HOME/.guix-home/profile}
+    on_path=${REGISTER_GUIX_HOME_ON_PATH:-}
+    if [[ -z $on_path ]]; then
+        case ":$PATH:" in
+            *":$HOME/.guix-home/profile/bin:"*) on_path=1 ;;
+            *) on_path=0 ;;
+        esac
+    fi
     if [[ -e $guix_home_profile ]]; then
-        on_path=${REGISTER_GUIX_HOME_ON_PATH:-}
-        if [[ -z $on_path ]]; then
-            case ":$PATH:" in
-                *":$HOME/.guix-home/profile/bin:"*) on_path=1 ;;
-                *) on_path=0 ;;
-            esac
-        fi
         if [[ $on_path == 1 ]]; then
             step_ok 'guix home' "active ($guix_home_profile)"
+        elif [[ $run_mode == 1 ]]; then
+            step_missing 'guix home' 'applied, but ~/.guix-home/profile/bin is not on PATH yet'
+            pause_at_gate 'Guix Home is applied, but this shell does not have ~/.guix-home/profile/bin on PATH yet' \
+                'log out and back in (or: source ~/.profile), then re-run: make setup-machine'
         else
             step_missing 'guix home' 'applied, but ~/.guix-home/profile/bin is not on PATH yet — log out and back in (or: source ~/.profile)'
             set_next 'log out and back in  # or: source ~/.profile'
         fi
+    elif [[ $run_mode == 1 ]]; then
+        if [[ $disk_low == 1 ]]; then
+            pause_at_gate "only ${free_gib} GiB free on / (need ${floor_gib} GiB before make $apply_target)" \
+                'free disk space or re-run with --role native'
+        fi
+        run_step 'guix home' make -C "$repo" "$apply_target"
+        if [[ $on_path != 1 ]]; then
+            pause_at_gate 'Guix Home applied; log out and back in so PATH, zsh, and user services load' \
+                'log out and back in, then re-run: make setup-machine'
+        fi
     else
-        step_missing 'guix home' "not applied yet: $apply_cmd"
-        set_next "$apply_cmd"
+        step_missing 'guix home' "not applied yet: make $apply_target"
+        set_next "make $apply_target"
     fi
 else
     native_bin=${REGISTER_NATIVE_BIN:-$HOME/bin}
     if [[ -L $native_bin && $(readlink "$native_bin" 2>/dev/null || true) == *dot_files/bin ]]; then
         step_ok 'native links' "$native_bin -> $(readlink "$native_bin")"
+    elif [[ $run_mode == 1 ]]; then
+        run_step 'native links' make -C "$repo" setup-non-guix
     else
         step_missing 'native links' 'make setup-non-guix'
         set_next 'make setup-non-guix'
     fi
 fi
 
-# Tailscale / sshd become next once Guix Home / native apply is done.
+# Tailscale / sshd run (or become Next) once Guix Home / native apply is done.
 if [[ $tailscale_ok == 0 ]]; then
-    if command -v tailscale >/dev/null 2>&1; then
+    if [[ $run_mode == 1 ]]; then
+        run_step tailscale make -C "$repo" setup-tailscale
+        tailscale_ok=1
+    elif command -v tailscale >/dev/null 2>&1; then
         set_next "sudo tailscale up --hostname=$host --operator=\$USER"
     else
         set_next 'make setup-tailscale'
     fi
 fi
 if [[ $sshd_ok == 0 ]]; then
-    set_next 'make setup-sshd-for-ingress'
+    if [[ $run_mode == 1 ]]; then
+        run_step sshd make -C "$repo" setup-sshd-for-ingress
+        sshd_ok=1
+    else
+        set_next 'make setup-sshd-for-ingress'
+    fi
 fi
 
-# 5. Foreign/native Linux system setup (keyd, locale, timezone)
+# 6. Foreign/native Linux system setup (keyd, locale, timezone)
 if [[ $os_name == Linux && $role != guix-system ]]; then
     if [[ ${REGISTER_SKIP_SYSTEM:-} == 1 ]]; then
         step_skipped keyd
         step_skipped locale
         step_skipped timezone
     else
-        if [[ $flavor != orbstack && $flavor != wsl ]]; then
+        if [[ $flavor != orbstack && $flavor != wsl && $flavor != termux ]]; then
             keyd_conf=${REGISTER_KEYD_CONF:-/etc/keyd/default.conf}
             if [[ -e $keyd_conf ]]; then
                 step_ok keyd "$keyd_conf"
+            elif [[ $run_mode == 1 ]]; then
+                run_step keyd sudo make -C "$repo" setup-keyd
             else
                 step_missing keyd 'sudo make setup-keyd'
                 set_next 'sudo make setup-keyd'
@@ -276,6 +450,8 @@ if [[ $os_name == Linux && $role != guix-system ]]; then
         fi
         if [[ $locale_ok == 1 ]]; then
             step_ok locale 'en_US.UTF-8'
+        elif [[ $run_mode == 1 ]]; then
+            run_step locale sudo make -C "$repo" setup-locale
         else
             step_missing locale 'sudo make setup-locale'
             set_next 'sudo make setup-locale'
@@ -286,6 +462,8 @@ if [[ $os_name == Linux && $role != guix-system ]]; then
         fi
         if [[ -n $tz_zone && $tz_zone != UTC && $tz_zone != Etc/UTC ]]; then
             step_ok timezone "$tz_zone"
+        elif [[ $run_mode == 1 ]]; then
+            run_step timezone sudo make -C "$repo" setup-timezone
         else
             step_missing timezone "${tz_zone:-unset}; run: sudo make setup-timezone TIMEZONE=America/New_York"
             set_next 'sudo make setup-timezone TIMEZONE=America/New_York'
@@ -293,7 +471,21 @@ if [[ $os_name == Linux && $role != guix-system ]]; then
     fi
 fi
 
-# 6. Hub registration & GPG enrollment
+# 6b. Native macOS/Termux GnuPG setup (Guix Home manages ~/.gnupg on Guix)
+if [[ $os_name == Darwin || $flavor == termux ]]; then
+    if [[ ${REGISTER_SKIP_GPG:-} == 1 ]]; then
+        step_skipped gnupg
+    elif [[ -f "$HOME/.gnupg/gpg-agent.conf" && -e "$HOME/.gnupg/gpg.conf" ]]; then
+        step_ok gnupg "$HOME/.gnupg configured"
+    elif [[ $run_mode == 1 ]]; then
+        run_step gnupg make -C "$repo" setup-gnupg
+    else
+        step_missing gnupg 'make setup-gnupg'
+        set_next 'make setup-gnupg'
+    fi
+fi
+
+# 7. Hub registration & GPG enrollment
 toml=$repo/machines.toml
 hub=$(awk '
     $0 == "[gpg]" { found=1; next }
@@ -315,20 +507,22 @@ elif grep -q "^\[machines.${host}\]" "$toml"; then
     if [[ -n $subkey ]]; then
         if command -v gpg >/dev/null 2>&1 && grep -qi "${subkey#0x}" < <(gpg --list-secret-keys --with-colons 2>/dev/null || true); then
             step_ok gpg 'signing subkey is on this machine'
+        elif [[ $run_mode == 1 ]]; then
+            run_step gpg make -C "$repo" gpg-spoke-copy
         else
             step_missing gpg 'make gpg-spoke-copy'
             set_next 'git pull && make gpg-spoke-copy'
         fi
     else
         step_missing gpg "${host} is in machines.toml without a signing_subkey; on ${hub} run make gpg-hub-create MACHINE=${host} and push, then make gpg-spoke-copy here"
-        set_next "on ${hub}: make gpg-hub-create MACHINE=${host} (and push); then here: git pull && make gpg-spoke-copy"
+        set_next "on ${hub}: make gpg-hub-create MACHINE=${host} (and push); then here: git pull && make setup-machine"
     fi
 else
     step_missing gpg "add [machines.${host}] to machines.toml on ${hub}, run make gpg-hub-create MACHINE=${host} and push, then make gpg-spoke-copy here"
-    set_next "on ${hub}: add [machines.${host}] to machines.toml, run make gpg-hub-create MACHINE=${host} (and push); then here: git pull && make gpg-spoke-copy"
+    set_next "on ${hub}: add [machines.${host}] to machines.toml, run make gpg-hub-create MACHINE=${host} (and push); then here: git pull && make setup-machine"
 fi
 
-# 7. Starship apply hint
+# 8. Starship apply hint
 if grep -q "^[[:space:]]*${host})" "$repo/.zshrc.starship"; then
     step_ok hint ".zshrc.starship names ${host}"
 else
@@ -336,7 +530,7 @@ else
     set_next "add a ${host}) case to dotfiles_apply_hint in .zshrc.starship"
 fi
 
-# 8. Login shell
+# 9. Login shell
 shell=$(getent passwd "$USER" 2>/dev/null | cut -d: -f7 || true)
 if [[ -e $HOME/.guix-home && $role == native ]]; then
     note 'guix home' 'present. Do not delete ~/.guix-home until the login shell is not under it.'
@@ -348,25 +542,62 @@ else
     step_ok shell "${shell:-unknown}"
 fi
 
-# 9. Post-enrollment steps
+# 10. Agent skills
 skills_dir=${REGISTER_SKILLS_DIR:-$HOME/.agents/skills}
 if [[ -d $skills_dir ]] && [[ -n $(ls -A "$skills_dir" 2>/dev/null || true) ]]; then
     step_ok 'agent skills' "$skills_dir"
+elif [[ $run_mode == 1 ]]; then
+    run_step 'agent skills' make -C "$repo" setup-agent-skills
 else
     step_info 'agent skills' 'optional: make setup-agent-skills'
 fi
-step_info ssh-mesh 'after Tailscale + sshd: make setup-ssh-mesh DRY=1, then make setup-ssh-mesh'
+
+# 11. Radicle (skipped on orb-guix; minius does all Radicle work)
+if [[ $flavor == orbstack || ${REGISTER_SKIP_RADICLE:-} == 1 ]]; then
+    step_skipped radicle
+else
+    rad_ok=${REGISTER_RADICLE_OK:-}
+    if [[ -z $rad_ok ]]; then
+        if command -v rad >/dev/null 2>&1 && rad self --did >/dev/null 2>&1 \
+           && rad node status --only nid >/dev/null 2>&1; then
+            rad_ok=1
+        else
+            rad_ok=0
+        fi
+    fi
+    if [[ $rad_ok == 1 ]]; then
+        step_ok radicle 'identity and node active'
+    elif [[ $run_mode == 1 ]]; then
+        run_step radicle make -C "$repo" setup-radicle
+    else
+        step_info radicle 'optional: make setup-radicle'
+    fi
+fi
+
+# 12. SSH mesh & repos
+if [[ $run_mode == 1 && ${REGISTER_SKIP_NET:-} != 1 && ${REGISTER_SKIP_SSH_MESH:-} != 1 && $tailscale_ok == 1 && $sshd_ok == 1 ]]; then
+    run_step ssh-mesh make -C "$repo" setup-ssh-mesh
+else
+    step_info ssh-mesh 'after Tailscale + sshd: make setup-ssh-mesh DRY=1, then make setup-ssh-mesh'
+fi
 step_info repos 'clone named repos with mr-clone NAME. Do not clone every live repo onto a small disk.'
 
 if [[ -z $next_cmd ]]; then
-    next_cmd='make setup-ssh-mesh DRY=1 && make setup-ssh-mesh  # then mr-clone NAME'
+    if [[ $run_mode == 1 ]]; then
+        next_cmd='all applicable setup-* steps finished; clone repos with mr-clone NAME'
+    else
+        next_cmd='make setup-machine  # or: make setup-ssh-mesh DRY=1 && make setup-ssh-mesh'
+    fi
 fi
 
 echo
+if [[ $run_mode == 1 && ${#ran_steps[@]} -gt 0 ]]; then
+    echo "Ran: ${ran_steps[*]}"
+fi
 echo "Next: $next_cmd"
 
-# 10. Experimental (non-blocking): runs last so failures here never stop or
-# block the phases above.
+# 13. Experimental (non-blocking): runs last so failures here never stop or
+# block the phases above. Never executed automatically in --run mode.
 echo
 echo 'Experimental (non-blocking):'
 cloud_state=${REGISTER_CLOUD_STATE:-}
@@ -395,18 +626,6 @@ case $cloud_state in
 esac
 
 if [[ $no_state != 1 ]]; then
-    mkdir -p "$(dirname "$state_file")"
-    tmp_state="${state_file}.tmp.$$"
-    {
-        printf '# Machine registration: %s\n\n' "$host"
-        printf -- '- Role: `%s`\n' "$role"
-        printf -- '- Updated: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-        printf -- '- Next: `%s`\n\n' "$next_cmd"
-        printf '## Checklist\n\n'
-        printf '%s\n' "${state_lines[@]}"
-        printf '\n## Experimental (non-blocking)\n\n'
-        printf '%s\n' "${experimental_lines[@]}"
-    } > "$tmp_state"
-    mv "$tmp_state" "$state_file"
+    save_state
     echo "Saved: $state_file"
 fi

@@ -268,7 +268,8 @@ help-text:
 	@echo "Bootstrap and Native Setup:"
 	@echo "  make setup-non-guix  - Set up native dotfiles (symlinks ~/bin -> ~/dot_files/bin,"
 	@echo "                       then installs Claude Code, uv, agy and herdr if missing)"
-	@echo "  make register-machine - Print the new-host checklist (role, disk, ssh, gpg, repos)"
+	@echo "  make setup-machine - Run every applicable missing setup-* / apply step for this host in order (resumable)"
+	@echo "  make register-machine - Print the read-only new-host checklist (role, disk, ssh, gpg, repos)"
 	@echo "  make all           - Compatibility alias for setup-non-guix"
 	@echo "  make setup-non-guix-links - Create NATIVE dotfile symlinks (macOS, Termux)."
 	@echo "                       On a Guix machine guix home owns these: use make apply-guix-packages."
@@ -548,7 +549,9 @@ check-shellcheck:
 	@command -v shellcheck >/dev/null 2>&1 || { echo "ShellCheck missing; run make setup-shellcheck or make apply-guix-packages" >&2; exit 1; }
 	@shellcheck --version | grep '^version:'
 
-.PHONY: register-machine check-register-machine
+.PHONY: setup-machine register-machine check-register-machine
+setup-machine:
+	@bash "$(CURDIR)/bin/register-machine" --run
 register-machine:
 	@bash "$(CURDIR)/bin/register-machine"
 check-register-machine:
