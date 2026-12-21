@@ -880,6 +880,33 @@ sleep 0.5
 refute "a killed session is not marked ended"     test -e "$REG_DIR/$E1_LABEL.ended"
 claude-rm e2 >/dev/null 2>&1
 refute "claude-rm removes the mark with the row"  test -e "$REG_DIR/$E2_LABEL.ended"
+
+# 7(a). Quitting the NEWEST session in a checkout must NOT unblock an older
+# superseded MISSING sibling in the same checkout to resurrect on relaunch.
+typeset -g REPO4B=$HOME_LOCAL/Repos/Claude_Smoke4b.$$
+mkdir -p -- "$REPO4B" && git init -q -- "$REPO4B"
+cd "$REPO4B" || exit 1
+claude-run eold "older superseded fixture" 2>/dev/null >/dev/null
+typeset -g EOLD_SLUG=$(task-name eold) EOLD_LABEL=local.task.$TASK_LAUNCHD_SLUG.eold
+wait_agent_ran "$EOLD_LABEL" || fail "eold's agent never finished its RunAtLoad pass"
+ptmux kill-session -t "=$EOLD_SLUG"
+sleep 1.1
+: > "$BASE/claude-exit-on-enew"
+claude-run enew "newer quit fixture" 2>/dev/null >/dev/null
+typeset -g ENEW_SLUG=$(task-name enew) ENEW_LABEL=local.task.$TASK_LAUNCHD_SLUG.enew
+wait_agent_ran "$ENEW_LABEL" || fail "enew's agent never finished its RunAtLoad pass"
+print 0 > "$BASE/claude-exit-now-enew"
+assert "enew exits cleanly and closes"            wait_gone "$ENEW_SLUG"
+assert "enew is marked ended"                     test -s "$REG_DIR/$ENEW_LABEL.ended"
+refute "eold has no ended mark"                   test -e "$REG_DIR/$EOLD_LABEL.ended"
+typeset -g RL_EB; RL_EB="$(claude-relaunch --all 2>&1)"
+assert "relaunch skips the ended newer enew"      grep -q -- "SKIPPED.*$ENEW_SLUG.*ended cleanly" <<<"$RL_EB"
+assert "… and skips older sibling eold (newer enew)" grep -q -- "SKIPPED.*$EOLD_SLUG.*$ENEW_LABEL" <<<"$RL_EB"
+refute "… so older eold does NOT resurrect"       ptmux has-session -t "=$EOLD_SLUG"
+refute "… and newer enew stays down"              ptmux has-session -t "=$ENEW_SLUG"
+refute "login gate also refuses older eold"       claude-relaunch --check eold 2>/dev/null
+claude-rm eold >/dev/null 2>&1
+claude-rm enew >/dev/null 2>&1
 cd "$REPO" || exit 1
 
 # 7(b). A stored relaunch command the engine's CLI no longer accepts

@@ -1292,12 +1292,89 @@ agent-relaunch() {
   # winner between two missing agents is the one whose task was STARTED most
   # recently according to that checkout's own record; with no usable record on
   # either side, the newer plist. Every branch says which rule decided.
-  local -A chosen
+  #
+  # Rank unpinned checkout siblings BEFORE filtering by .ended or PAUSED:
+  # quitting or pausing the newest session in a checkout means the user is
+  # done with (or paused) that checkout's conversation, and must NOT unblock
+  # an older superseded MISSING sibling to resurrect on the next relaunch.
+  local -A candidates chosen
   local -a skip_label skip_why
-  local cur a_at b_at a_mt b_mt why
+  local cur a_at b_at a_mt b_mt why loser
   integer pause_rc
   local ended_at
   for label in "${missing[@]}"; do
+    wd=$wdof[$label]
+    # Pinned by id: its conversation is its own, so there is nothing to
+    # de-duplicate it against and it is always ranked alone. Keyed by label
+    # rather than by checkout, which is what lets several share one.
+    if [[ -n ${pinned[$label]-} ]]; then
+      candidates[$label]=$label
+      continue
+    fi
+    # A live session in this checkout beats every ranking below it: there is
+    # nothing to rank, because the one conversation is already open.
+    if [[ -n $wd && -n ${holder[$wd]-} ]]; then
+      if ended_at=$(_agent_ended_at "$label") && ! [[ -n $want && -z $check ]]; then
+        skip_label+=("$label")
+        skip_why+=("ended cleanly at $ended_at (agent-relaunch $engine $taskof[$label] brings it back)")
+      else
+        skip_label+=("$label")
+        skip_why+=("${holder[$wd]} ($nameof[${holder[$wd]}]) already holds this checkout $wd")
+      fi
+      continue
+    fi
+    if [[ -z $wd || -z ${candidates[$wd]-} ]]; then
+      # An agent with no readable WorkingDirectory cannot be de-duplicated
+      # against anything, so it is kept rather than silently dropped.
+      [[ -n $wd ]] && candidates[$wd]=$label || candidates[$label]=$label
+      continue
+    fi
+    cur=${candidates[$wd]}
+    a_at=$(_agent_agent_at "$wd" "$taskof[$label]" 2>/dev/null)
+    b_at=$(_agent_agent_at "$wd" "$taskof[$cur]" 2>/dev/null)
+    if [[ -n $a_at && -n $b_at && $a_at != $b_at ]]; then
+      if [[ $a_at > $b_at ]]; then
+        why="it shares the checkout $wd with $label, whose record is newer (at=$a_at vs at=$b_at)"
+        candidates[$wd]=$label
+        loser=$cur
+      else
+        why="it shares the checkout $wd with $cur, whose record is newer (at=$b_at vs at=$a_at)"
+        loser=$label
+      fi
+    else
+      a_mt=$(_agent_agent_mtime "$label"); b_mt=$(_agent_agent_mtime "$cur")
+      local kind="definition"
+      [[ $OSTYPE == darwin* ]] && kind="plist"
+      if (( ${a_mt:-0} > ${b_mt:-0} )); then
+        why="it shares the checkout $wd with $label; no record told them apart, and $label's $kind is newer"
+        candidates[$wd]=$label
+        loser=$cur
+      else
+        why="it shares the checkout $wd with $cur; no record told them apart, and $cur's $kind is newer"
+        loser=$label
+      fi
+    fi
+    # Report a loser's own clean-exit or pause reason when it has one, so an
+    # older ended/paused sibling still explains why it is down.
+    if ended_at=$(_agent_ended_at "$loser") && ! [[ -n $want && -z $check ]]; then
+      skip_label+=("$loser")
+      skip_why+=("ended cleanly at $ended_at (agent-relaunch $engine $taskof[$loser] brings it back)")
+    else
+      _agent_pause_check "$nameof[$loser]"
+      pause_rc=$?
+      if (( pause_rc == 0 )); then
+        skip_label+=("$loser"); skip_why+=("PAUSED in the mr-agents Org table")
+      elif (( pause_rc != 1 )); then
+        skip_label+=("$loser"); skip_why+=("cannot read the mr-agents Org controls; recovery blocked")
+      else
+        skip_label+=("$loser"); skip_why+=("$why")
+      fi
+    fi
+  done
+
+  local ckey
+  for ckey in "${(k)candidates[@]}"; do
+    label=$candidates[$ckey]
     # Ended cleanly: the user quit it. Naming the task overrides that.
     if ended_at=$(_agent_ended_at "$label"); then
       if [[ -n $want && -z $check ]]; then
@@ -1319,52 +1396,7 @@ agent-relaunch() {
       fi
       continue
     fi
-    wd=$wdof[$label]
-    # Pinned by id: its conversation is its own, so there is nothing to
-    # de-duplicate it against and it is always recovered. Keyed by label
-    # rather than by checkout, which is what lets several share one.
-    if [[ -n ${pinned[$label]-} ]]; then
-      chosen[$label]=$label
-      continue
-    fi
-    # A live session in this checkout beats every ranking below it: there is
-    # nothing to rank, because the one conversation is already open.
-    if [[ -n $wd && -n ${holder[$wd]-} ]]; then
-      skip_label+=("$label")
-      skip_why+=("${holder[$wd]} ($nameof[${holder[$wd]}]) already holds this checkout $wd")
-      continue
-    fi
-    if [[ -z $wd || -z ${chosen[$wd]-} ]]; then
-      # An agent with no readable WorkingDirectory cannot be de-duplicated
-      # against anything, so it is kept rather than silently dropped.
-      [[ -n $wd ]] && chosen[$wd]=$label || chosen[$label]=$label
-      continue
-    fi
-    cur=${chosen[$wd]}
-    a_at=$(_agent_agent_at "$wd" "$taskof[$label]" 2>/dev/null)
-    b_at=$(_agent_agent_at "$wd" "$taskof[$cur]" 2>/dev/null)
-    if [[ -n $a_at && -n $b_at && $a_at != $b_at ]]; then
-      if [[ $a_at > $b_at ]]; then
-        why="it shares the checkout $wd with $label, whose record is newer (at=$a_at vs at=$b_at)"
-        chosen[$wd]=$label
-        skip_label+=("$cur"); skip_why+=("$why")
-      else
-        why="it shares the checkout $wd with $cur, whose record is newer (at=$b_at vs at=$a_at)"
-        skip_label+=("$label"); skip_why+=("$why")
-      fi
-    else
-      a_mt=$(_agent_agent_mtime "$label"); b_mt=$(_agent_agent_mtime "$cur")
-      local kind="definition"
-      [[ $OSTYPE == darwin* ]] && kind="plist"
-      if (( ${a_mt:-0} > ${b_mt:-0} )); then
-        why="it shares the checkout $wd with $label; no record told them apart, and $label's $kind is newer"
-        chosen[$wd]=$label
-        skip_label+=("$cur"); skip_why+=("$why")
-      else
-        why="it shares the checkout $wd with $cur; no record told them apart, and $cur's $kind is newer"
-        skip_label+=("$label"); skip_why+=("$why")
-      fi
-    fi
+    chosen[$ckey]=$label
   done
 
   # Each reason is already a whole clause, because the two kinds of skip -- a
