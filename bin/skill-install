@@ -838,18 +838,18 @@ def main(argv):
     parser.error = lambda message: sys.exit(_die(EX_USAGE, message))
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("sources", help="print the allowed sources")
-    for command in ("plan", "apply-guix-packages"):
+    for command in ("plan", "apply"):
         p = sub.add_parser(command)
         p.error = parser.error
         p.add_argument("--lock", default=None)
         p.add_argument("--dest", default=None)
         p.add_argument("--only", nargs="+", action="extend", metavar="NAME")
-        if command == "apply-guix-packages":
+        if command == "apply":
             p.add_argument("--replace", nargs="+", action="extend", metavar="NAME")
     args = parser.parse_args(argv)
     if args.command == "sources":
         return cmd_sources(args)
-    if args.command not in ("plan", "apply-guix-packages"):
+    if args.command not in ("plan", "apply"):
         parser.print_usage(sys.stderr)
         return EX_USAGE
     if os.environ.get("SKILL_INSTALL_HARNESS") and args.dest is None:
