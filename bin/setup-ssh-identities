@@ -1,0 +1,40 @@
+#!/bin/sh
+# Keep OpenSSH's default identities and add locally present suffixed identities.
+set -eu
+umask 077
+mkdir -p "$HOME/.ssh"
+config=$HOME/.ssh/config
+[ -e "$config" ] || : > "$config"
+tmp=$(mktemp "$HOME/.ssh/identities.XXXXXX")
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+awk '
+  /^# BEGIN dot_files SSH identities$/ { skip=1; next }
+  /^# END dot_files SSH identities$/ { skip=0; next }
+  !skip { print }
+' "$config" > "$tmp"
+cat >> "$tmp" <<'BLOCK'
+# BEGIN dot_files SSH identities
+Host *
+BLOCK
+for name in id_rsa id_ecdsa id_ecdsa_sk id_ed25519 id_ed25519_sk id_mldsa44_ed25519; do
+    [ ! -f "$HOME/.ssh/$name" ] || printf '  IdentityFile ~/.ssh/%s\n' "$name" >> "$tmp"
+done
+for key in "$HOME"/.ssh/id_*_*; do
+    [ -f "$key" ] || continue
+    name=${key##*/}
+    case "$name" in
+        *.pub|id_ecdsa_sk|id_ed25519_sk|id_mldsa44_ed25519) continue ;;
+        id_ed25519_*|id_rsa_*|id_ecdsa_*) ;;
+        *) continue ;;
+    esac
+    suffix=${name#id_ed25519_}
+    case "$name" in id_rsa_*) suffix=${name#id_rsa_};; id_ecdsa_*) suffix=${name#id_ecdsa_};; esac
+    case "$suffix" in ''|*[!a-zA-Z0-9]*) continue;; esac
+    [ -f "$key.pub" ] || continue
+    printf '  IdentityFile ~/.ssh/%s\n' "$name" >> "$tmp"
+done
+printf '%s\n' '# END dot_files SSH identities' >> "$tmp"
+if ! cmp -s "$config" "$tmp"; then
+    cat "$tmp" > "$config"
+    echo "Updated SSH identities in $config"
+fi

@@ -1176,6 +1176,16 @@ call, so extensions never collide; only genuine double ownership does."
                                    #$(file-append (specification->package "bash") "/bin/sh")
                                    #$(local-file "../bin/setup-bitbucket-ssh")))
                          (error "Bitbucket SSH activation failed")))
+      (simple-service 'ssh-identities-activation home-activation-service-type
+                      #~(unless
+                         (zero?
+                          (system* #$(file-append (specification->package "coreutils") "/bin/env")
+                                   (string-append "PATH=" #$(file-append (specification->package "coreutils") "/bin")
+                                                  ":" #$(file-append (specification->package "gawk") "/bin")
+                                                  ":" #$(file-append (specification->package "diffutils") "/bin"))
+                                   #$(file-append (specification->package "bash") "/bin/sh")
+                                   #$(local-file "../bin/setup-ssh-identities")))
+                         (error "SSH identities activation failed")))
       ;; Codex rewrites ~/.codex/config.toml itself, so the repo merges in
       ;; only the keys it owns (daemon_auto_start = false; see the header of
       ;; bin/codex-defaults).  PATH is passed through env so the script's

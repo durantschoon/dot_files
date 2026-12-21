@@ -1061,6 +1061,7 @@ endif
 	@mkdir -p ~/dot_files/bin
 	@sh bin/setup-bitbucket-ssh
 	@sh bin/setup-github-ssh
+	@sh bin/setup-ssh-identities
 	@if [ -d "$$HOME/bin" ] && [ ! -L "$$HOME/bin" ]; then \
 		echo "NOTE: ~/bin is a directory, not a symlink. Move or merge scripts into ~/dot_files/bin/, remove ~/bin, then run make setup-non-guix-links again."; \
 	else \
@@ -1594,6 +1595,12 @@ check-bitbucket-ssh:
 
 setup-github-ssh:
 	@sh bin/setup-github-ssh
+
+.PHONY: setup-ssh-identities check-ssh-identities
+setup-ssh-identities:
+	@sh bin/setup-ssh-identities
+check-ssh-identities:
+	@sh tests/ssh/identities-smoke.sh
 
 check-github-ssh:
 	@sh tests/github-ssh-smoke.sh
