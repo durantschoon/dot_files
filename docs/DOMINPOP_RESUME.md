@@ -20,7 +20,7 @@ Pop!_OS install on the Dominion PC (`dominpop`, user `durant`, role `foreign`,
 
 ## Remaining steps (in order)
 
-1. [ ] **On `dominpop` — pull the Codeberg fix and finish Guix Home apply:**
+1. [ ] **On `dominpop` — finish Guix Home apply (currently downloading):**
    ```sh
    cd ~/dot_files
    git pull
@@ -28,38 +28,25 @@ Pop!_OS install on the Dominion PC (`dominpop`, user `durant`, role `foreign`,
    ```
 2. [ ] **On `dominpop` — log out and back in** so `~/.guix-home/profile/bin` is
    on `PATH`, `zsh` is the active login shell, and user services start.
-3. [ ] **On `dominpop` — one-time host setup:**
-   ```sh
-   make setup-tailscale   # installs Tailscale if missing and joins as dominpop
-   sudo make setup-keyd
-   # Optional (only if make check-locale / make check-timezone fail):
-   # sudo make setup-locale
-   # sudo make setup-timezone TIMEZONE=America/New_York
-   ```
-4. [ ] **On `minius` (GPG hub) — mint `dominpop`'s signing subkey:**
+3. [ ] **On `minius` (GPG hub) — mint `dominpop`'s signing subkey** (can be done anytime):
    ```sh
    cd ~/dot_files
    make gpg-hub-create MACHINE=dominpop
    ```
    (commit & push the updated `machines.toml`).
-5. [ ] **Back on `dominpop` — enroll GPG and verify checklist:**
+4. [ ] **On `dominpop` — run the rest of bring-up automatically:**
    ```sh
    cd ~/dot_files
    git pull
-   make gpg-spoke-copy
-   REGISTER_ROLE=foreign make register-machine
+   REGISTER_ROLE=foreign make setup-machine
    ```
-   (After the first run, `make register-machine` saves `~/.local/state/dot_files/register-machine-dominpop.md` and resumes automatically.)
-6. [ ] **On `dominpop` — SSH mesh, optional skills, and repos:**
-   ```sh
-   make setup-ssh-mesh DRY=1
-   make setup-ssh-mesh
-   # Optional:
-   make setup-agent-skills
-   # Clone whichever repos you want on dominpop:
-   mr-clone <NAME>
-   ```
-7. [ ] **Clean up:** delete `docs/DOMINPOP_RESUME.md` once `dominpop` is enrolled.
+   This runs every remaining applicable `setup-*` target in order (`setup-hooks`,
+   `setup-bitbucket-ssh`, `setup-tailscale`, `setup-keyd`, `setup-locale`/`setup-timezone`
+   if needed, `gpg-spoke-copy`, `setup-agent-skills`, `setup-radicle`, `setup-ssh-mesh`),
+   saves resumable state to `~/.local/state/dot_files/register-machine-dominpop.md`,
+   and leaves cloud dirs non-blocking at the end.
+5. [ ] **Clone whichever repos you want on `dominpop`:** `mr-clone <NAME>`.
+6. [ ] **Clean up:** delete `docs/DOMINPOP_RESUME.md` once `dominpop` is enrolled.
 
 ## Experimental (non-blocking)
 

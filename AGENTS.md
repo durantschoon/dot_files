@@ -63,7 +63,7 @@ When you are stuck, blocked (a merge conflict, a question only the user can answ
 
 ## 2. Guix Configuration (`guix home`, `guix system`)
 
-* **First-machine seed:** `bin/seed-linux`, `docs/LINUX_SEED.md` cover prerequisites, Guix installation, SSH/GitHub access, cloning and `make apply-guix-packages`. Reusable agent instructions: `~/.codex/skills/linux-dotfiles-seed/SKILL.md`. `make register-machine` (`bin/register-machine`, `docs/REGISTER_MACHINE.md`) is the checklist that chooses native, foreign Guix, or Guix System before those commands.
+* **First-machine seed:** `bin/seed-linux`, `docs/LINUX_SEED.md` cover prerequisites, Guix installation, SSH/GitHub access, cloning and `make apply-guix-packages`. Reusable agent instructions: `~/.codex/skills/linux-dotfiles-seed/SKILL.md`. `make register-machine` (read-only checklist) and `make setup-machine` (`bin/register-machine --run`, executes all applicable missing `setup-*` / apply steps in order and saves resumable state; `docs/REGISTER_MACHINE.md`) choose native, foreign Guix, or Guix System.
 *   **Disk floor:** `bin/check-disk-floor` (`make check-disk-floor`) refuses `apply-guix-packages`, `apply-guix-desktop-gnome`, and `apply-guix-desktop` when `/` has under 20 GiB free. `FORCE_APPLY=1` overrides. Tests: `make check-disk-floor-tests`.
 The user is migrating to a declarative Guix setup with distinct "home" and "system" layers.
 *   **Foreign-distro installer / AppArmor:** `guix-install.sh`, `bin/seed-linux`, `tests/guix/apparmor.py` and its fixtures (`make check-guix-installer-tests`). The decision is the 2026-11-09 entry in `docs/LEARNINGS.md`.
