@@ -87,7 +87,7 @@
 (define %system-channels
   (list (channel
          (name 'guix)
-         (url "https://git.savannah.gnu.org/git/guix.git")
+         (url "https://codeberg.org/guix/guix.git")
          (branch "master")
          (commit "df2d121208127ac22f10e0f7c2f38d6c74e106a3")
          (introduction
