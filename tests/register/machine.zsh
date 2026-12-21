@@ -40,7 +40,7 @@ run() {
 
 # 1. Native role names setup-non-guix
 run 'native names setup-non-guix' 0 --role native
-[[ $REPLY == *'Next: make setup-non-guix'* && $REPLY == *'.zshrc.starship names framepop'* && $REPLY == *'mr-clone NAME'* ]] || {
+[[ $REPLY == *'Next: make setup-non-guix'* && $REPLY == *'Role: native'* && $REPLY == *'mr-clone NAME'* ]] || {
     print -u2 'FAIL native body'
     print -u2 "$REPLY"
     fail=1

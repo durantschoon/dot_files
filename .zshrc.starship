@@ -192,63 +192,28 @@ if [[ -z "$INSIDE_EMACS" ]]; then
     }
 fi
 
-# On cd into ~/dot_files, remind which command applies this host's config.
+# On cd into ~/dot_files, remind which command applies this host's config,
+# determined purely by host type (never by a per-hostname lookup table).
 # Runs on cd only (not at shell start), and only in interactive shells.
-# The OrbStack guix container gets a random hostname, so it is recognised
-# by /proc/version, and Termux by $TERMUX_VERSION or its data directory,
-# as the Makefile's flavor detection does.
+# Override with DOTFILES_HOST_TYPE (orb-guix|termux|macos|guix-system|wsl|foreign|native).
 function dotfiles_apply_hint() {
     [[ -o interactive ]] || return
     [[ "${PWD:A}" == "${${:-$HOME/dot_files}:A}" ]] || return
     local short_host="${(L)HOST%%.*}"
-    local hint
-    # The target itself comes from guix home, which sets
-    # DOTFILES_APPLY_COMMAND from session-apply-command (home/common.scm) at
-    # reconfigure time -- so it names the session actually deployed and cannot
-    # drift the way a second hostname-keyed table here did.  The per-host
-    # branches below supply the surrounding advice, and a fallback target for
-    # hosts with no guix home to ask (framepop, minius, Termux).
     local apply="$DOTFILES_APPLY_COMMAND"
-    if grep -qi orbstack /proc/version 2>/dev/null; then
-        hint="you're in orb-guix, you run: ${apply:-make apply-guix-packages}\ngpg broken here? on the Mac: make check-gpg-bridge"
-    elif [[ -n "$TERMUX_VERSION" || -d /data/data/com.termux ]]; then
-        hint="you're on your android phone, just pull and source your z dots: git pull && source ~/.zshrc"
-    else
-        case "$short_host" in
-            android_termux|razrfold) hint="you're on your android phone, just pull and source your z dots: git pull && source ~/.zshrc" ;;
-            barnowl) hint="you're on barnowl (WSL), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
-            minius)  hint="you're on minius, you just pull and apply your z dots: git pull && dot-apply-zsh (but see if you can do everything in orb-guix, where you run: make apply-guix-packages)\n%B%F{red}▶ REMINDER: You want to run Herdr in Guix (orb-guix)!%b" ;;
-            geeeks)  hint="you're on geeeks, you run: ${apply:-make apply-guix-desktop-gnome}"
-                     # Name the OTHER desktop as the alternative, whichever is
-                     # deployed -- the EWM trial is the adventurous one only
-                     # until it is the one you are running.
-                     if [[ "$apply" == "make apply-guix-desktop" ]]; then
-                         hint+=" (the EWM trial is what's deployed; GNOME is: make apply-guix-desktop-gnome"
-                     else
-                         hint+=" (feeling adventurous? make apply-guix-desktop for the EWM trial"
-                     fi
-                     hint+="; back out with: guix home roll-back)" ;;
-            popowl)  hint="you're on popowl (Pop!_OS), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
-            dominpop) hint="you're on dominpop (Pop!_OS), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
-            framepop) hint="you're on framepop (Pop!_OS), you run: make setup-non-guix (Guix home stays on the geeeks boot: make apply-guix-desktop-gnome)" ;;
-            *)       if [[ -n "$apply" ]]; then
-                         hint="you're on ${short_host}, you run: ${apply} (new host? make setup-machine / make register-machine)"
-                     else
-                         hint="you're on ${short_host} (not yet registered): run make register-machine or make setup-machine"
-                     fi ;;
-        esac
-    fi
-    print -P "%F{yellow}${hint}%f"
 
-    # Surface any unfinished machine setup saved by register-machine / setup-machine.
-    # Pure zsh (no forks), ignores open-ended `repos`, optional items, and the
-    # non-blocking `## Experimental` section, and prints nothing once settled.
+    # Read any resumable state saved by register-machine / setup-machine once,
+    # in pure zsh (zero forks). Gives both saved_role and unfinished steps.
     local state_file="${XDG_STATE_HOME:-$HOME/.local/state}/dot_files/register-machine-${short_host}.md"
+    local saved_role="" next_step=""
+    local -a pending_steps=()
     if [[ -r "$state_file" ]]; then
-        local line next_step="" in_checklist=0 step_name
-        local -a pending_steps=()
+        local line in_checklist=0 step_name
         while IFS= read -r line; do
-            if [[ "$line" == '- Next: `'*'`' ]]; then
+            if [[ "$line" == '- Role: `'*'`' ]]; then
+                saved_role="${line#- Role: \`}"
+                saved_role="${saved_role%\`}"
+            elif [[ "$line" == '- Next: `'*'`' ]]; then
                 next_step="${line#- Next: \`}"
                 next_step="${next_step%\`}"
             elif [[ "$line" == '## Checklist' ]]; then
@@ -262,12 +227,62 @@ function dotfiles_apply_hint() {
                 pending_steps+=("$step_name")
             fi
         done < "$state_file"
-        if (( ${#pending_steps} > 0 )) && [[ "$next_step" != "all applicable setup-* steps finished"* ]]; then
-            print -nP "%F{cyan}"
-            print -r -- "unfinished setup (${(j:, :)pending_steps}): make setup-machine"
-            [[ -n "$next_step" ]] && print -r -- "  next: ${next_step}"
-            print -nP "%f"
+    fi
+
+    local host_type="${DOTFILES_HOST_TYPE:-}"
+    if [[ -z "$host_type" ]]; then
+        if grep -qi orbstack /proc/version 2>/dev/null; then
+            host_type="orb-guix"
+        elif [[ -n "$TERMUX_VERSION" || -d /data/data/com.termux ]]; then
+            host_type="termux"
+        elif [[ "$OSTYPE" == darwin* ]]; then
+            host_type="macos"
+        elif [[ -d /run/current-system || "$saved_role" == "guix-system" ]]; then
+            host_type="guix-system"
+        elif grep -qi microsoft /proc/version 2>/dev/null; then
+            host_type="wsl"
+        elif [[ "$saved_role" == "foreign" || -n "$apply" || -e "$HOME/.guix-home" ]] \
+             || command -v guix >/dev/null 2>&1; then
+            host_type="foreign"
+        elif [[ "$saved_role" == "native" || ( -L "$HOME/bin" && "$HOME/bin" -ef "$HOME/dot_files/bin" ) ]]; then
+            host_type="native"
+        else
+            host_type="unknown"
         fi
+    fi
+
+    local hint
+    case "$host_type" in
+        orb-guix)
+            hint="you're in orb-guix (container), you run: ${apply:-make apply-guix-packages}\ngpg broken here? on the Mac: make check-gpg-bridge" ;;
+        termux)
+            hint="you're on Termux (Android), just pull and source your z dots: git pull && source ~/.zshrc" ;;
+        macos)
+            hint="you're on ${short_host} (macOS), you just pull and apply your z dots: git pull && dot-apply-zsh (or: make setup-non-guix; see if you can do everything in orb-guix, where you run: make apply-guix-packages)\n%B%F{red}▶ REMINDER: You want to run Herdr in Guix (orb-guix)!%b" ;;
+        guix-system)
+            hint="you're on ${short_host} (Guix System), you run: ${apply:-make apply-guix-desktop-gnome}"
+            if [[ "$apply" == "make apply-guix-desktop" ]]; then
+                hint+=" (the EWM trial is what's deployed; GNOME is: make apply-guix-desktop-gnome"
+            else
+                hint+=" (feeling adventurous? make apply-guix-desktop for the EWM trial"
+            fi
+            hint+="; back out with: guix home roll-back)" ;;
+        wsl)
+            hint="you're on ${short_host} (WSL, foreign Guix), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
+        foreign)
+            hint="you're on ${short_host} (Linux, foreign Guix), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
+        native)
+            hint="you're on ${short_host} (Linux, native non-Guix), you run: make setup-non-guix" ;;
+        *)
+            hint="you're on ${short_host} (unconfigured host): run make register-machine or make setup-machine" ;;
+    esac
+    print -P "%F{yellow}${hint}%f"
+
+    if (( ${#pending_steps} > 0 )) && [[ "$next_step" != "all applicable setup-* steps finished"* ]]; then
+        print -nP "%F{cyan}"
+        print -r -- "unfinished setup (${(j:, :)pending_steps}): make setup-machine"
+        [[ -n "$next_step" ]] && print -r -- "  next: ${next_step}"
+        print -nP "%f"
     fi
 }
 autoload -Uz add-zsh-hook

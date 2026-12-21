@@ -47,8 +47,9 @@ In bring-up order (only steps applicable to this host’s OS, flavor, and role):
    in `machines.toml` plus the local secret key. If `signing_subkey` is already
    present, `make setup-machine` runs `make gpg-spoke-copy`; otherwise it prints
    the hub command (`on minius: make gpg-hub-create MACHINE=<name>`).
-10. **Apply hint & login shell:** checks `.zshrc.starship` and ensures the login
-    shell does not point through `~/.guix-home`.
+10. **Login shell:** ensures the login shell does not point through
+    `~/.guix-home`. (The `cd ~/dot_files` prompt hint in `.zshrc.starship`
+    detects host type automatically — no per-host edit is needed.)
 11. **Post-enrollment:** `make setup-agent-skills`, `make setup-radicle`
     (skipped on `orb-guix`), `make setup-ssh-mesh`, and cloning individual repos
     with `mr-clone NAME`.

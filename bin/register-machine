@@ -522,15 +522,7 @@ else
     set_next "on ${hub}: add [machines.${host}] to machines.toml, run make gpg-hub-create MACHINE=${host} (and push); then here: git pull && make setup-machine"
 fi
 
-# 8. Starship apply hint
-if grep -q "^[[:space:]]*${host})" "$repo/.zshrc.starship"; then
-    step_ok hint ".zshrc.starship names ${host}"
-else
-    step_missing hint "add a ${host}) case to dotfiles_apply_hint in .zshrc.starship"
-    set_next "add a ${host}) case to dotfiles_apply_hint in .zshrc.starship"
-fi
-
-# 9. Login shell
+# 8. Login shell
 shell=$(getent passwd "$USER" 2>/dev/null | cut -d: -f7 || true)
 if [[ -e $HOME/.guix-home && $role == native ]]; then
     note 'guix home' 'present. Do not delete ~/.guix-home until the login shell is not under it.'
