@@ -43,7 +43,7 @@ signing_subkey = "0AF4326CAEE372A0C2D5C875E15E9B401A45E25D"
 # Long key id                             E15E 9B40 1A45 E25D
 
 [machines.dominpop]
-signing_subkey = ""
+signing_subkey = "890C9973829021F16F23C2DF5EB7C2C2EBD60B5E"
 
 # orb-guix signs through minius's GPG agent
 # see make check-gpg-bridge and make setup-gpg-bridge run from minius
