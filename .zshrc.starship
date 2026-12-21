@@ -207,6 +207,7 @@ function dotfiles_apply_hint() {
                      fi
                      hint+="; back out with: guix home roll-back)" ;;
             popowl)  hint="you're on popowl (Pop!_OS), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
+            dominpop) hint="you're on dominpop (Pop!_OS), you run: ${apply:-make apply-guix-packages} (Guix the package manager + guix home; no Guix System here, so not apply-guix-desktop-gnome)" ;;
             framepop) hint="you're on framepop (Pop!_OS), you run: make setup-non-guix (Guix home stays on the geeeks boot: make apply-guix-desktop-gnome)" ;;
             *)       return ;;
         esac
