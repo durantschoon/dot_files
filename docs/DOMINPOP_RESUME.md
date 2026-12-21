@@ -15,35 +15,15 @@ Pop!_OS install on the Dominion PC (`dominpop`, user `durant`, role `foreign`,
   - [x] `setup-sshd-for-ingress` (`system/keys/minius.pub` authorized for `durant`, `ssh.service` enabled/running)
   - [x] `git submodule update --init claude` and `remindme/private`
   - [x] `check-home-ownership PREFLIGHT=1` (all target dotfiles absent; no hazards)
-
-## Current blocker (where we stopped)
-
-- [ ] `guix pull --allow-downgrades --channels=channels.scm` failed on `dominpop`:
-  ```
-  Updating channel 'guix' from Git repository at 'https://git.savannah.gnu.org/git/guix.git'...
-  guix pull: error: Git error: SSL error: syscall failure: Resource temporarily unavailable
-  ```
-  - **Cause:** `libgit2` TLS/socket drop during the initial full clone from
-    `git.savannah.gnu.org` (which routinely stalls and redirects to
-    `https.git.savannah.gnu.org`; see `bin/check-upgrades`).
-  - **Exact pinned commit** (`df2d121208127ac22f10e0f7c2f38d6c74e106a3`) is
-    verified present on both `https://codeberg.org/guix/guix.git` and
-    `https://github.com/guix-mirror/guix.git` (Guix authenticates by commit hash
-    + OpenPGP channel introduction, not server URL).
-  - **To unblock:** either switch the `guix` channel URL in `channels.scm` to
-    `https://codeberg.org/guix/guix.git` (keeping the exact same pinned commit
-    pair), push, and run `git pull && make apply-guix-packages` on `dominpop` —
-    or test on `dominpop` first with:
-    ```sh
-    sed 's|https://git.savannah.gnu.org/git/guix.git|https://codeberg.org/guix/guix.git|' channels.scm > /tmp/channels-codeberg.scm
-    guix pull --allow-downgrades --channels=/tmp/channels-codeberg.scm
-    ```
+- [x] Switched Guix channel URL in `channels.scm` (and `system/channels-geeeks.scm`, `system/geeeks.scm`) from Savannah to `https://codeberg.org/guix/guix.git` (same pinned commit `df2d121208127ac22f10e0f7c2f38d6c74e106a3`)
+- [x] Added `[machines.dominpop]` to `machines.toml` and `dominpop)` to `dotfiles_apply_hint` in `.zshrc.starship`
 
 ## Remaining steps (in order)
 
-1. [ ] **On `dominpop` — finish Guix Home apply:**
+1. [ ] **On `dominpop` — pull the Codeberg fix and finish Guix Home apply:**
    ```sh
    cd ~/dot_files
+   git pull
    make apply-guix-packages
    ```
 2. [ ] **On `dominpop` — log out and back in** so `~/.guix-home/profile/bin` is
@@ -56,10 +36,12 @@ Pop!_OS install on the Dominion PC (`dominpop`, user `durant`, role `foreign`,
    # sudo make setup-locale
    # sudo make setup-timezone TIMEZONE=America/New_York
    ```
-4. [ ] **On `minius` (GPG hub) — register `dominpop` and mint its signing subkey:**
-   - Add `[machines.dominpop]` to `machines.toml` (user is `durant`, the default).
-   - Add a `dominpop)` case to `dotfiles_apply_hint` in `.zshrc.starship`.
-   - Run `make gpg-hub-create MACHINE=dominpop`, commit, and push.
+4. [ ] **On `minius` (GPG hub) — mint `dominpop`'s signing subkey:**
+   ```sh
+   cd ~/dot_files
+   make gpg-hub-create MACHINE=dominpop
+   ```
+   (commit & push the updated `machines.toml`).
 5. [ ] **Back on `dominpop` — enroll GPG and verify checklist:**
    ```sh
    cd ~/dot_files
