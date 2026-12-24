@@ -4323,6 +4323,19 @@ EMACS_USER ?= $(or $(emacs-toml-user),$(emacs-ssh-config-user),$(if $(filter orb
 # Use a full path here if ssh's non-interactive shell can't find emacsclient,
 # e.g. make emacs-attach REMOTE_EMACSCLIENT=/opt/homebrew/bin/emacsclient
 REMOTE_EMACSCLIENT ?= emacsclient
+# What emacs-attach runs on EMACS_HOST. An ssh command gets a non-interactive
+# shell: no Guix Home profile on PATH, and inside the orb-guix container no
+# XDG_RUNTIME_DIR (compose.guix.yaml gives it only to the container's own
+# processes, so Shepherd's daemon listens in /tmp/xdg-runtime-root/emacs while
+# a bare emacsclient over ssh looks elsewhere). So: add the usual bin dirs,
+# use the first server socket found, else plain emacsclient -t (its own
+# lookup, which is what macOS needs).
+emacs-attach-remote = PATH=$$HOME/.guix-home/profile/bin:/opt/homebrew/bin:/usr/local/bin:$$PATH; \
+  u=$$(id -u); \
+  for d in $${XDG_RUNTIME_DIR:-/nonexistent}/emacs /tmp/xdg-runtime-root/emacs /run/user/$$u/emacs $${TMPDIR:-/tmp}/emacs$$u; do \
+    [ -S $$d/server ] && exec $(REMOTE_EMACSCLIENT) -s $$d/server -t; \
+  done; \
+  exec $(REMOTE_EMACSCLIENT) -t
 
 # Kept as an alias because "receive ssh" describes the intent.
 emacs-receive-ssh: emacs-serve
@@ -4448,6 +4461,7 @@ emacs-attach:
 	fi
 	@echo ""
 	@echo "  ssh -t $(EMACS_USER)@$(EMACS_HOST) $(REMOTE_EMACSCLIENT) -t"
+	@echo "    (run with Guix Home's bin on PATH and -s <the server socket it finds>)"
 	@echo ""
 	@echo "  ssh -t ......... force a tty, else emacsclient has no terminal to draw in"
 	@echo "  emacsclient -t . open a terminal frame on the existing daemon"
@@ -4456,7 +4470,7 @@ emacs-attach:
 	@echo "  Other host?  make emacs-attach EMACS_HOST=geeeks"
 	@echo "  Read-only?   C-x C-f /ssh:$(EMACS_USER)@$(EMACS_HOST):~/.claude/projects/   (TRAMP, no keystrokes sent)"
 	@echo ""
-	@ssh -t $(EMACS_USER)@$(EMACS_HOST) $(REMOTE_EMACSCLIENT) -t
+	@ssh -t $(EMACS_USER)@$(EMACS_HOST) '$(emacs-attach-remote)'
 
 # A daemon Guix Home's Shepherd runs (%emacs-layer) is stopped through herd,
 # so Shepherd records it as stopped instead of seeing it die.
