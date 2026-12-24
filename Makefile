@@ -4329,8 +4329,12 @@ REMOTE_EMACSCLIENT ?= emacsclient
 # processes, so Shepherd's daemon listens in /tmp/xdg-runtime-root/emacs while
 # a bare emacsclient over ssh looks elsewhere). So: add the usual bin dirs,
 # use the first server socket found, else plain emacsclient -t (its own
-# lookup, which is what macOS needs).
+# lookup, which is what macOS needs). A TERM the host has no terminfo for
+# (Ghostty's xterm-ghostty on orb-guix: "Terminal type ... is not defined")
+# falls back to xterm-256color; to keep Ghostty's own entry, copy it once:
+#   infocmp -x xterm-ghostty | ssh root@orb-guix tic -x -
 emacs-attach-remote = PATH=$$HOME/.guix-home/profile/bin:/opt/homebrew/bin:/usr/local/bin:$$PATH; \
+  infocmp $$TERM >/dev/null 2>&1 || TERM=xterm-256color; export TERM; \
   u=$$(id -u); \
   for d in $${XDG_RUNTIME_DIR:-/nonexistent}/emacs /tmp/xdg-runtime-root/emacs /run/user/$$u/emacs $${TMPDIR:-/tmp}/emacs$$u; do \
     [ -S $$d/server ] && exec $(REMOTE_EMACSCLIENT) -s $$d/server -t; \
