@@ -4329,17 +4329,21 @@ REMOTE_EMACSCLIENT ?= emacsclient
 # processes, so Shepherd's daemon listens in /tmp/xdg-runtime-root/emacs while
 # a bare emacsclient over ssh looks elsewhere). So: add the usual bin dirs,
 # use the first server socket found, else plain emacsclient -t (its own
-# lookup, which is what macOS needs). A TERM the host has no terminfo for
-# (Ghostty's xterm-ghostty on orb-guix: "Terminal type ... is not defined")
-# falls back to xterm-256color; to keep Ghostty's own entry, copy it once:
-#   infocmp -x xterm-ghostty | ssh root@orb-guix tic -x -
+# lookup, which is what macOS needs). When the DAEMON has no terminfo for
+# TERM (Ghostty's xterm-ghostty on orb-guix: "Terminal type ... is not
+# defined") it attaches again as xterm-256color. Only the daemon's answer
+# counts: an infocmp in the ssh shell can find an entry (/etc/terminfo) that
+# the daemon's ncurses never searches.
 emacs-attach-remote = PATH=$$HOME/.guix-home/profile/bin:/opt/homebrew/bin:/usr/local/bin:$$PATH; \
-  infocmp $$TERM >/dev/null 2>&1 || TERM=xterm-256color; export TERM; \
-  u=$$(id -u); \
+  u=$$(id -u); set --; \
   for d in $${XDG_RUNTIME_DIR:-/nonexistent}/emacs /tmp/xdg-runtime-root/emacs /run/user/$$u/emacs $${TMPDIR:-/tmp}/emacs$$u; do \
-    [ -S $$d/server ] && exec $(REMOTE_EMACSCLIENT) -s $$d/server -t; \
+    if [ -S $$d/server ]; then set -- -s $$d/server; break; fi; \
   done; \
-  exec $(REMOTE_EMACSCLIENT) -t
+  err=$$(mktemp); $(REMOTE_EMACSCLIENT) "$$@" -t 2>$$err; rc=$$?; \
+  if grep -q "is not defined" $$err; then \
+    TERM=xterm-256color $(REMOTE_EMACSCLIENT) "$$@" -t; rc=$$?; \
+  else cat $$err >&2; fi; \
+  rm -f $$err; exit $$rc
 
 # Kept as an alias because "receive ssh" describes the intent.
 emacs-receive-ssh: emacs-serve
