@@ -4345,11 +4345,21 @@ emacs-serve:
 	  echo "  ERROR: no emacs binary found (brew install emacs-plus / guix install emacs)"; \
 	  exit 1; \
 	fi; \
-	if [ -n "$$EMACSCLIENT_BIN" ] && "$$EMACSCLIENT_BIN" -a false -e '(emacs-version)' >/dev/null 2>&1; then \
+	answers() { [ -n "$$EMACSCLIENT_BIN" ] && "$$EMACSCLIENT_BIN" -a false -e '(emacs-version)' >/dev/null 2>&1; }; \
+	if answers; then \
 	  echo "  Daemon already running - leaving it alone."; \
+	elif command -v herd >/dev/null 2>&1 && herd status emacs >/dev/null 2>&1; then \
+	  echo "  herd start emacs   (Guix Home's Shepherd owns the daemon: %emacs-layer)"; \
+	  herd start emacs >/dev/null || { echo "  ERROR: herd start emacs failed; see: herd status emacs"; exit 1; }; \
+	  i=0; until answers || [ $$i -ge 120 ]; do sleep 1; i=$$((i+1)); done; \
+	  answers || { echo "  ERROR: emacs service started but no server answered in 120s; see: herd status emacs"; exit 1; }; \
+	  echo "  Daemon ready after $${i}s."; \
 	else \
 	  echo "  $$EMACS_BIN --daemon"; \
-	  "$$EMACS_BIN" --daemon || { echo "  ERROR: daemon failed to start (see output above)"; exit 1; }; \
+	  if ! "$$EMACS_BIN" --daemon; then \
+	    if answers; then echo "  Another Emacs started the server first - using that one."; \
+	    else echo "  ERROR: daemon failed to start (see output above)"; exit 1; fi; \
+	  fi; \
 	fi; \
 	echo ""; \
 	echo "=== Requirements ==="; \
@@ -4448,8 +4458,12 @@ emacs-attach:
 	@echo ""
 	@ssh -t $(EMACS_USER)@$(EMACS_HOST) $(REMOTE_EMACSCLIENT) -t
 
+# A daemon Guix Home's Shepherd runs (%emacs-layer) is stopped through herd,
+# so Shepherd records it as stopped instead of seeing it die.
 emacs-unserve:
-	@if emacsclient -a false -e '(kill-emacs)' >/dev/null 2>&1; then \
+	@if command -v herd >/dev/null 2>&1 && herd status emacs >/dev/null 2>&1; then \
+	  herd stop emacs && echo "Emacs daemon stopped (herd stop emacs; make emacs-serve starts it again)."; \
+	elif emacsclient -a false -e '(kill-emacs)' >/dev/null 2>&1; then \
 	  echo "Emacs daemon stopped."; \
 	else \
 	  echo "No Emacs daemon was running."; \
