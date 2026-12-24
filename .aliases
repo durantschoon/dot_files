@@ -812,7 +812,7 @@ if [ -n "$ZSH_VERSION" ]; then
         dfmake apply-guix-desktop-gnome || return 1
         _source_shell_files
     }
-    alias daw=dot-apply-guix-desktop-gnome
+    alias dawg=dot-apply-guix-desktop-gnome
     alias dagdg=dot-apply-guix-desktop-gnome
 
     # Non-Guix hosts: relink dotfiles (without Guix) and re-source zsh files.
@@ -827,6 +827,7 @@ if [ -n "$ZSH_VERSION" ]; then
         dfmake apply-guix-desktop || return 1
         _source_shell_files
     }
+    alias daw=dot-apply-guix-desktop
     alias dae=dot-apply-guix-desktop
     alias dagd=dot-apply-guix-desktop
 
