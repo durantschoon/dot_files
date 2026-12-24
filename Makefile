@@ -4310,14 +4310,16 @@ HOMEBASE_GUIX ?= $(HOMEBASE)
 EMACS_HOST ?= $(HOMEBASE_GUIX)
 # The account to ssh in as on EMACS_HOST: that machine's `user = "..."` in
 # machines.toml (as bin/ssh-mesh reads it), else a User that ~/.ssh/config
-# sets for the host, else durant. Without it ssh sends THIS machine's name,
-# which is wrong from popowl (durants) to minius (durant).
+# sets for the host, else root for orb-guix (the OrbStack container runs as
+# root; it has no machines.toml table because gpg-hub and register-machine
+# expect a signing_subkey in every one), else durant. Without it ssh sends
+# THIS machine's name, which is wrong from popowl (durants) to minius (durant).
 # Override: make emacs-attach EMACS_USER=someone
 emacs-toml-user = $(shell awk -v h='[machines.$(EMACS_HOST)]' \
   '/^\[/ { t = ($$1 == h) } t && /^user[ \t]*=/ { gsub(/"/, "", $$3); print $$3; exit }' \
   $(CURDIR)/machines.toml 2>/dev/null)
 emacs-ssh-config-user = $(filter-out $(USER),$(shell ssh -G $(EMACS_HOST) 2>/dev/null | awk '$$1 == "user" { print $$2; exit }'))
-EMACS_USER ?= $(or $(emacs-toml-user),$(emacs-ssh-config-user),durant)
+EMACS_USER ?= $(or $(emacs-toml-user),$(emacs-ssh-config-user),$(if $(filter orb-guix,$(EMACS_HOST)),root),durant)
 # Use a full path here if ssh's non-interactive shell can't find emacsclient,
 # e.g. make emacs-attach REMOTE_EMACSCLIENT=/opt/homebrew/bin/emacsclient
 REMOTE_EMACSCLIENT ?= emacsclient
