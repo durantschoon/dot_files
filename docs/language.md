@@ -5,6 +5,8 @@ The term in **Use** is the one to write now. A later row may replace it again.
 
 | Since | Commit | Use | Instead of | Why |
 | --- | --- | --- | --- | --- |
+| 2026-12-24 | `16b2923f314410573cd2eb4868c0fe46063424f7` | `dawg` (alias for `dot-apply-guix-desktop-gnome`) | `daw` | `daw` now means the EWM desktop apply, so the GNOME apply takes the alias with the trailing g; `dagdg` is unchanged. |
+| 2026-12-24 | `16b2923f314410573cd2eb4868c0fe46063424f7` | `daw` (alias for `dot-apply-guix-desktop`, the EWM trial) | `daw` meaning `dot-apply-guix-desktop-gnome` | Same spelling, new meaning: an older note that says `daw` meant the GNOME apply; that is now `dawg`. |
 | 2026-12-21 | `669dcdce7eae1ace8266df5be00127c88343dcd4` | `setup-1password` | `install-1password` | Unifies install and configuration under one `setup-*` verb (pairing with `check-*`) so future setup steps fit without renaming; `install-1password` is removed, not aliased. |
 | 2026-12-21 | `669dcdce7eae1ace8266df5be00127c88343dcd4` | `setup-agent-skills` | `install-agent-skills` | Same `setup-*` unification (installs if needed and runs any setup); `install-agent-skills` is removed, not aliased. |
 | 2026-12-21 | `669dcdce7eae1ace8266df5be00127c88343dcd4` | `setup-agy` | `install-agy` | Same `setup-*` unification (already installs the binary and writes the Guix loader wrapper); `install-agy` is removed, not aliased. |
