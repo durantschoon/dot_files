@@ -1,6 +1,6 @@
 # ~/.config/yazi/keymap.toml
 
-[manager]
+[mgr]
 prepend_keymap = [
     # Navigation: Next / Previous line (C-n / C-p)
     { on = "<C-n>", run = "arrow 1",  desc = "Move cursor down" },

@@ -291,7 +291,7 @@ help-text:
 	@echo "  make setup-login-shell - Make zsh the login shell (a system zsh from /etc/shells; apt-installs"
 	@echo "                       one if only Guix's exists).  check-login-shell only reports"
 	@echo "  make setup-1password - Install 1Password desktop app via Flatpak on Linux (idempotent)"
-	@echo "  make setup-yazi   - Install Yazi and media-handling stack (Homebrew on macOS)"
+	@echo "  make setup-yazi   - Install Yazi (Homebrew + media stack on macOS, GitHub release on Linux)"
 	@echo "  make brew-summary   - macOS, in an account that does not own Homebrew: what is still missing, and the command for its owner"
 	@echo "  make setup-identity - Not the repo owner? Five questions put your name, email, keys and SSH access in place of the owner's (docs/NEW_PERSON.md)"
 	@echo "  make guard-identity - Stop unless this account is the owner's or has run setup-identity (first step of setup-non-guix-links)"
@@ -421,6 +421,7 @@ help-text:
 	@echo "  make check-tailscale-tests - Run the bin/check-tailscale smoke test (stubs; mac and Termux branches)"
 	@echo "  make check-agent-resume-tests - Run the bin/agent-resume smoke test (fixture stack; never launches an agent)"
 	@echo "  make check-grok-install-tests - Run the bin/install-grok.sh smoke test (fake curl and HOME; no network)"
+	@echo "  make check-yazi-install-tests - Run the bin/install-yazi.sh smoke test (fake curl and HOME; no network)"
 	@echo "  make check-agent-repo-rename-tests - Run the bin/agent-repo-rename smoke test (fixture registry; touches no session)"
 	@echo "  make check-launchd-login-ls-tests - Run the bin/launchd-login-ls smoke test (fixture plists; touches no agent)"
 	@echo "  make setup-orbstack - Make OrbStack the sole startup container runtime (mac only;"
@@ -505,7 +506,7 @@ endif
 
 all: setup-non-guix
 
-setup-non-guix: setup-non-guix-links setup-starship setup-shellcheck setup-claude setup-uv setup-mise setup-agy setup-grok update-codex setup-herdr setup-ghostty setup-julia setup-bazel setup-glow setup-1password setup-sshd-for-ingress
+setup-non-guix: setup-non-guix-links setup-starship setup-shellcheck setup-claude setup-uv setup-mise setup-agy setup-grok setup-yazi update-codex setup-herdr setup-ghostty setup-julia setup-bazel setup-glow setup-1password setup-sshd-for-ingress
 	@if [ -z "$(RADICLE_SKIP)" ]; then bash bin/install-radicle.sh; fi
 	@$(MAKE) --no-print-directory brew-summary
 	@echo "==> experimental: check-cloud-dirs (non-blocking)"
@@ -765,14 +766,17 @@ else
 	@bash bin/install-1password.sh
 endif
 
-# Yazi and its media-handling stack (Homebrew on macOS)
+# Yazi everywhere: Homebrew (with its media stack) on macOS, the static
+# GitHub release into ~/.local/bin on Linux -- Guix does not package it, so
+# this also runs from apply-guix-packages/apply-guix-desktop-gnome/update,
+# like setup-grok.  The Linux preview helpers (ffmpeg, 7zip, chafa, ...) are
+# in %base-packages; bin/install-yazi.sh names any that are missing.
 .PHONY: setup-yazi
 setup-yazi:
-ifeq ($(os),$(OS_MAC))
-	# Install Yazi and its media-handling stack
-	$(CURDIR)/bin/brew-ensure yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick
+ifeq ($(os),$(OS_WINDOWS))
+	@echo "Native Windows: install yazi with 'winget install sxyazi.yazi'"
 else
-	@echo "setup-yazi: currently only supported via Homebrew on macOS"
+	@bash bin/install-yazi.sh
 endif
 
 # We're going to insist we're in this directory so we can run commands from here
@@ -1958,6 +1962,8 @@ apply-guix-packages: check-disk-floor warn-dotfiles-home setup-sshd-for-ingress
 	@$(MAKE) --no-print-directory setup-agy || echo "warning: setup-agy failed; re-run 'make setup-agy' later"
 	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory setup-grok || echo "warning: setup-grok failed; re-run 'make setup-grok' later"
+	@echo "==> ensuring yazi is installed (idempotent)"
+	@$(MAKE) --no-print-directory setup-yazi || echo "warning: setup-yazi failed; re-run 'make setup-yazi' later"
 	@echo "==> installing or updating Codex (npm, into ~/.local)"
 	@$(MAKE) --no-print-directory update-codex || echo "warning: update-codex failed; re-run 'make update-codex' later"
 	@$(MAKE) --no-print-directory setup-mise || echo "warning: setup-mise failed; re-run 'make setup-mise' later"
@@ -2048,6 +2054,8 @@ apply-guix-desktop-gnome: check-disk-floor warn-dotfiles-home setup-sshd-for-ing
 	@$(MAKE) --no-print-directory setup-agy || echo "warning: setup-agy failed; re-run 'make setup-agy' later"
 	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory setup-grok || echo "warning: setup-grok failed; re-run 'make setup-grok' later"
+	@echo "==> ensuring yazi is installed (idempotent)"
+	@$(MAKE) --no-print-directory setup-yazi || echo "warning: setup-yazi failed; re-run 'make setup-yazi' later"
 	@echo "==> installing or updating Codex (npm, into ~/.local)"
 	@$(MAKE) --no-print-directory update-codex || echo "warning: update-codex failed; re-run 'make update-codex' later"
 	@$(MAKE) --no-print-directory setup-mise || echo "warning: setup-mise failed; re-run 'make setup-mise' later"
@@ -3548,6 +3556,10 @@ check-tailscale-tests:
 check-grok-install-tests:
 	@bash "$(CURDIR)/tests/grok/install-smoke.sh"
 
+.PHONY: check-yazi-install-tests
+check-yazi-install-tests:
+	@bash "$(CURDIR)/tests/yazi/install-smoke.sh"
+
 .PHONY: check-agent-resume-tests
 check-agent-resume-tests:
 	$(call zefr_make,check-agent-resume-tests)
@@ -3582,6 +3594,8 @@ update: warn-dotfiles-home
 	@$(MAKE) --no-print-directory setup-agy || echo "warning: setup-agy failed; re-run 'make setup-agy' later"
 	@echo "==> ensuring grok (Grok Build CLI) is installed (idempotent)"
 	@$(MAKE) --no-print-directory setup-grok || echo "warning: setup-grok failed; re-run 'make setup-grok' later"
+	@echo "==> ensuring yazi is installed (idempotent)"
+	@$(MAKE) --no-print-directory setup-yazi || echo "warning: setup-yazi failed; re-run 'make setup-yazi' later"
 	@echo "==> installing or updating Codex (npm, into ~/.local)"
 	@$(MAKE) --no-print-directory update-codex || echo "warning: update-codex failed; re-run 'make update-codex' later"
 	@$(MAKE) --no-print-directory setup-mise || echo "warning: setup-mise failed; re-run 'make setup-mise' later"

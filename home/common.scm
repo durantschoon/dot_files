@@ -826,6 +826,16 @@ socket alone, which any Linux X session has."
     ;; colouring.  Guix and Homebrew install it as `bat', Debian/Ubuntu apt as
     ;; `batcat'; the alias takes whichever is there.
     "bat"
+    ;; Yazi's preview and open helpers (yazi itself is not in Guix:
+    ;; bin/install-yazi.sh puts the GitHub release in ~/.local/bin).  ffmpeg:
+    ;; video thumbnails; 7zip: archive listings (Guix ships `7z', which yazi
+    ;; takes when there is no `7zz'); poppler: pdftoppm for PDF pages; chafa:
+    ;; the text-art fallback when the terminal shows no images; zoxide: its
+    ;; `z' jump; unzip: bin/install-yazi.sh unpacks the release with it.  Images themselves need
+    ;; none of these -- yazi decodes them and sends them with the kitty
+    ;; graphics protocol (Ghostty, through herdr; tmux needs allow-passthrough).
+    ;; Not imagemagick: Guix's is 6.x, with no `magick' for yazi to call.
+    "ffmpeg" "7zip" "poppler" "chafa" "zoxide" "unzip"
     ;; uv: the Python package/venv manager the mkvirtualenv-style wrappers in
     ;; .aliases call.  Packaged in Guix proper (rust-apps) with substitutes,
     ;; so no Rust build.  Non-Guix hosts get it from `make setup-uv'.

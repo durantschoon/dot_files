@@ -307,6 +307,10 @@ If you want to use these dotfiles natively on macOS without Guix:
    make setup-yazi
    ```
 
+   On Linux, `make setup-yazi` (also run by `apply-guix-packages` and
+   `setup-non-guix`) installs Yazi's static GitHub release into `~/.local/bin`;
+   its preview helpers come from Guix (`%base-packages`).
+
 ### 3. Windows (WSL)
 
 See the **Guix (Linux / WSL)** section above.
