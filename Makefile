@@ -2953,6 +2953,26 @@ render-radicle-plist   = sed -e 's|@RADICLE_NODE@|$(RADICLE_NODE_BIN)|' \
 	  -e 's|@RADICLE_SERVICE@|$(RADICLE_SERVICE_BIN)|' \
 	  -e 's|@PATH@|$(patsubst %/,%,$(dir $(RADICLE_NODE_BIN))):/usr/bin:/bin:/usr/sbin:/sbin|' \
 	  -e 's|@LOG@|$(RADICLE_LOG)|' $(RADICLE_PLIST_SRC)
+# `make check-radicle' typed at a terminal offers to start a stopped node.
+# Only then: as a prerequisite of `make check' (another goal) or a sub-make
+# of setup-radicle (MAKELEVEL > 0) it stays read-only and never prompts.
+# RADICLE_OFFER_START=0 turns the offer off.
+RADICLE_OFFER_START ?= $(if $(and $(filter 0,$(MAKELEVEL)),$(filter check-radicle,$(MAKECMDGOALS)),$(if $(filter-out check-radicle,$(MAKECMDGOALS)),,1)),1,0)
+# Start through the service manager when it owns the node: setup-radicle
+# stops a hand-started `rad node start' node in favour of the service.  Fall
+# back to `rad node start' only where no service is deployed.
+radicle-start-node = \
+	if [ "$(os)" = "$(OS_MAC)" ] && [ -f $(RADICLE_PLIST_DST) ]; then \
+	  echo "==> launchctl kickstart gui/$$(id -u)/$(RADICLE_LABEL)"; \
+	  launchctl bootstrap gui/$$(id -u) $(RADICLE_PLIST_DST) 2>/dev/null; \
+	  launchctl kickstart gui/$$(id -u)/$(RADICLE_LABEL); \
+	elif [ "$(os)" != "$(OS_MAC)" ] && command -v herd >/dev/null 2>&1 && herd status radicle-node >/dev/null 2>&1; then \
+	  echo "==> herd start radicle-node"; herd start radicle-node; \
+	elif [ "$(os)" != "$(OS_MAC)" ] && command -v systemctl >/dev/null 2>&1 && [ -f $(RADICLE_SYSTEMD_DST) ]; then \
+	  echo "==> systemctl --user start radicle-node"; systemctl --user start radicle-node; \
+	else \
+	  echo "==> rad node start"; rad node start; \
+	fi
 render-radicle-systemd = sed -e 's|@RADICLE_NODE@|$(RADICLE_NODE_BIN)|' \
 	  -e 's|@RADICLE_SERVICE@|$(RADICLE_SERVICE_BIN)|' \
 	  -e 's|@PATH@|$(patsubst %/,%,$(dir $(RADICLE_NODE_BIN))):/usr/local/bin:/usr/bin:/bin|' \
@@ -3094,11 +3114,20 @@ check-radicle:
 	    echo "    [ok] systemd     : radicle-node service running"; \
 	  fi; \
 	fi; \
+	node_down=0; \
 	if ! pgrep -x radicle-node >/dev/null 2>&1 || ! rad node status --only nid >/dev/null 2>&1; then \
-	  rc=1; echo "    [--] node        : not running; fix: make setup-radicle"; \
+	  rc=1; node_down=1; echo "    [--] node        : not running; fix: make setup-radicle"; \
 	else \
 	  peers=$$(rad node status 2>/dev/null | grep -c 'z6Mk.*✓' || true); \
 	  echo "    [ok] node        : running, $$peers connected peer(s)"; \
+	fi; \
+	if [ $$node_down = 1 ] && [ "$(RADICLE_OFFER_START)" = 1 ] && [ -t 0 ] && [ -t 1 ] \
+	   && command -v rad >/dev/null 2>&1 && rad self --did >/dev/null 2>&1; then \
+	  printf '\n    Start the Radicle node now? [Y/n] '; read -r answer || answer=n; \
+	  case "$$answer" in [nN]*) exit $$rc ;; esac; \
+	  $(radicle-start-node) || exit $$rc; \
+	  i=0; until rad node status --only nid >/dev/null 2>&1 || [ $$i -ge 20 ]; do sleep 0.5; i=$$((i+1)); done; \
+	  echo; $(MAKE) --no-print-directory check-radicle; exit $$?; \
 	fi; \
 	exit $$rc
 endif

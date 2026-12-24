@@ -196,4 +196,13 @@ for target in setup-radicle check-radicle; do
 done
 test ! -s "$tmp/home/calls" || fail "RADICLE_SKIP still ran a Radicle command"
 
+# 8. The offer to start a stopped node is armed only for a bare top-level
+# `make check-radicle'; never with another goal, in a sub-make (setup-radicle,
+# make check), or with RADICLE_OFFER_START=0. Read from the dry-run recipe.
+offer() { make -n -k -C "$root" "$@" RADICLE_SKIP= 2>/dev/null | sed -n 's/.*\[ "\([01]\)" = 1 \] && \[ -t 0.*/\1/p' | head -n1; }
+test "$(offer check-radicle)" = 1 || fail "bare check-radicle does not offer to start the node"
+test "$(offer check-radicle check-shell)" = 0 || fail "check-radicle offers to start with another goal"
+test "$(MAKELEVEL=1 offer check-radicle)" = 0 || fail "check-radicle offers to start in a sub-make"
+test "$(offer check-radicle RADICLE_OFFER_START=0)" = 0 || fail "RADICLE_OFFER_START=0 does not turn the offer off"
+
 echo "radicle-smoke: ok"
