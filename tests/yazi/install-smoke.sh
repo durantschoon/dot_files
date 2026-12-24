@@ -65,6 +65,23 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
 JSON
 }
 
+# A resvg release: a tarball holding a fake resvg, and JSON naming it.
+publish_resvg() {
+    mkdir -p "$BASE/rbuild"
+    printf '#!/bin/sh\necho "resvg 9.9.9-fake"\n' > "$BASE/rbuild/resvg"
+    chmod +x "$BASE/rbuild/resvg"
+    tar -czf "$SERVE/resvg-linux-x86_64.tar.gz" -C "$BASE/rbuild" resvg
+    local digest
+    digest="$(sha256sum "$SERVE/resvg-linux-x86_64.tar.gz" | cut -d' ' -f1)"
+    cat > "$SERVE/resvg-latest" <<JSON
+{"assets": [{"name": "resvg-linux-x86_64.tar.gz", "digest": "sha256:$digest",
+  "browser_download_url": "https://example.invalid/dl/resvg-linux-x86_64.tar.gz"}]}
+JSON
+}
+publish_resvg
+# Stands in for the FHS glibc loader, so the result does not depend on the host.
+LOADER="$BASE/ld-linux-fake"; : > "$LOADER"
+
 # The fake curl: `curl -fsSL URL' to stdout, `-o FILE' to FILE.
 cat > "$FAKEBIN/curl" <<FAKE
 #!/usr/bin/env bash
@@ -80,9 +97,11 @@ if [ -n "\$out" ]; then cat "\$file" > "\$out"; else cat "\$file"; fi
 FAKE
 chmod +x "$FAKEBIN/curl"
 
+# shellcheck disable=SC2120  # called both with and without --force
 run() {
     env -i HOME="$HOMEDIR" PATH="$FAKEBIN:/usr/bin:/bin:$(dirname "$(command -v python3)")" \
         YAZI_INSTALL_TARGET="$TARGET" YAZI_RELEASE_API="https://example.invalid/latest" \
+        RESVG_RELEASE_API="https://example.invalid/resvg-latest" RESVG_LOADER="${RESVG_LOADER-$LOADER}" \
         bash "$SCRIPT" "$@" > "$BASE/out" 2>&1
 }
 
@@ -111,6 +130,22 @@ assert "the old binary is left in place" sh -c "'$HOMEDIR/.local/bin/yazi' --ver
 publish 1.2.6 none
 assert "no digest still installs" run --force
 assert "no digest warns" grep -q 'not verified' "$BASE/out"
+
+# resvg, on x86_64 only (the script asks the kernel, and the fake serves x86_64).
+if [ "$(cat /proc/sys/kernel/arch 2>/dev/null || uname -m)" = x86_64 ] && ! command -v resvg >/dev/null 2>&1; then
+    assert "resvg was installed with the loader present" "$HOMEDIR/.local/bin/resvg" --version
+    rm -f "$HOMEDIR/.local/bin/resvg"
+    # shellcheck disable=SC2119
+    RESVG_LOADER="" run
+    assert "without the loader the run still succeeds" test $? -eq 0
+    assert "without the loader resvg is skipped" test ! -e "$HOMEDIR/.local/bin/resvg"
+    assert "the skip is explained" grep -q 'resvg: skipped' "$BASE/out"
+    rm -f "$SERVE/resvg-linux-x86_64.tar.gz"
+    assert "a missing resvg download does not fail the run" run --force
+    publish_resvg
+else
+    echo "  skip resvg cases (not x86_64, or a resvg already on PATH)"
+fi
 
 rm -f "$SERVE/latest"
 refute "unreachable metadata fails" run --force

@@ -16,23 +16,30 @@
 #     the sha256 digest the GitHub API publishes for the release asset; that
 #     catches a truncated or corrupted download, it is not a signature.
 #     The preview helpers come from %base-packages in home/common.scm.
+#     resvg (SVG previews) is not in Guix either; its Linux release is
+#     dynamically linked against glibc, so it is installed only where the
+#     standard loader (/lib64/ld-linux-x86-64.so.2, /lib/ld-linux-aarch64.so.1)
+#     exists: foreign distros yes, Guix System no (there it is reported as
+#     missing and SVGs show no preview).
 #   * Termux: `pkg install yazi'.
 #
 # Safe to re-run: if yazi already runs it only reports the helpers.  --force
 # reinstalls the latest release.  YAZI_INSTALL_TARGET overrides the detected
 # target triple (e.g. aarch64-unknown-linux-musl); YAZI_RELEASE_API overrides
-# the release metadata URL (tests).
+# the release metadata URL (tests); RESVG_RELEASE_API and RESVG_LOADER the
+# same for resvg.
 
 set -euo pipefail
 
 RELEASE_API="${YAZI_RELEASE_API:-https://api.github.com/repos/sxyazi/yazi/releases/latest}"
 BIN_DIR="$HOME/.local/bin"
+RESVG_RELEASE_API="${RESVG_RELEASE_API:-https://api.github.com/repos/linebender/resvg/releases/latest}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # The commands yazi's default previewers and openers shell out to.  Missing
 # ones only cost the matching preview (no video thumbnails without ffmpeg).
 # A|B means either name will do (yazi tries 7zz, then 7z; Guix ships 7z).
-HELPERS="file ffmpeg 7zz|7z jq pdftoppm fd rg fzf zoxide chafa"
+HELPERS="file ffmpeg 7zz|7z jq pdftoppm fd rg fzf zoxide chafa resvg"
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -98,6 +105,70 @@ unzip_to() {
     else
         die "unzip or python3 is needed to unpack the release"
     fi
+}
+
+# The machine name in resvg's release files (resvg-linux-x86_64.tar.gz).
+kernel_machine() {
+    local machine
+    machine="$(uname -m)"
+    [ -r /proc/sys/kernel/arch ] && machine="$(cat /proc/sys/kernel/arch)"
+    case "$machine" in
+        amd64) echo x86_64 ;;
+        arm64) echo aarch64 ;;
+        *)     echo "$machine" ;;
+    esac
+}
+
+# The FHS glibc loader the resvg release needs, or nothing.
+fhs_loader() {
+    if [ -n "${RESVG_LOADER+set}" ]; then
+        [ -n "$RESVG_LOADER" ] && [ -e "$RESVG_LOADER" ] && echo "$RESVG_LOADER"
+        return 0
+    fi
+    case "$1" in
+        x86_64)  [ -e /lib64/ld-linux-x86-64.so.2 ] && echo /lib64/ld-linux-x86-64.so.2 ;;
+        aarch64) [ -e /lib/ld-linux-aarch64.so.1 ] && echo /lib/ld-linux-aarch64.so.1 ;;
+    esac
+    return 0
+}
+
+# Install resvg into BIN_DIR.  Never fatal: SVG previews are optional.
+install_resvg() {
+    local machine name staging line url want got
+    machine="$(kernel_machine)"
+    case "$machine" in x86_64|aarch64) ;; *) log "resvg: no release for $machine; skipped"; return 0 ;; esac
+    if [ -z "$(fhs_loader "$machine")" ]; then
+        log "resvg: skipped -- its release needs the glibc loader at /lib64 or /lib, which this system (Guix System?) lacks; SVGs get no preview"
+        return 0
+    fi
+    name="resvg-linux-$machine.tar.gz"
+    staging="$(mktemp -d)"
+    line="$(curl -fsSL "$RESVG_RELEASE_API" | asset_url_and_digest "$name")" || line=""
+    if [ -z "$line" ]; then
+        log "warning: could not find $name in $RESVG_RELEASE_API; resvg not installed"
+        rm -rf "$staging"; return 0
+    fi
+    url="${line%% *}"; want="${line#* }"
+    log "downloading $url"
+    if ! curl -fsSL -o "$staging/$name" "$url"; then
+        log "warning: download failed: $url; resvg not installed"
+        rm -rf "$staging"; return 0
+    fi
+    if [ -n "$want" ]; then
+        got="$(sha256_hex "$staging/$name")"
+        if [ "$got" != "$want" ]; then
+            log "warning: sha256 mismatch for $name (got $got, release says $want); resvg not installed"
+            rm -rf "$staging"; return 0
+        fi
+    fi
+    if ! tar -xzf "$staging/$name" -C "$staging" resvg 2>/dev/null; then
+        log "warning: $name has no resvg binary; not installed"
+        rm -rf "$staging"; return 0
+    fi
+    mkdir -p "$BIN_DIR"
+    install -m 0755 "$staging/resvg" "$BIN_DIR/resvg"
+    rm -rf "$staging"
+    log "resvg $("$BIN_DIR/resvg" --version 2>/dev/null || echo '(installed, but does not run)') in $BIN_DIR"
 }
 
 install_linux_release() {
@@ -166,7 +237,7 @@ main() {
     fi
 
     if [ "$(uname -s)" = Darwin ]; then
-        "$HERE/brew-ensure" yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick chafa
+        "$HERE/brew-ensure" yazi ffmpeg sevenzip jq poppler fd ripgrep fzf zoxide imagemagick chafa resvg
         return 0
     fi
 
@@ -174,6 +245,11 @@ main() {
         log "yazi already installed: $(PATH="$BIN_DIR:$PATH" yazi --version 2>&1 | head -n1)"
     else
         install_linux_release
+    fi
+    if [ "${1:-}" = --force ]; then
+        install_resvg
+    elif ! command -v resvg >/dev/null 2>&1 && [ ! -x "$BIN_DIR/resvg" ]; then
+        install_resvg
     fi
     report_helpers
 
