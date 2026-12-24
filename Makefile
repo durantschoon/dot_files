@@ -4308,6 +4308,16 @@ HOMEBASE_GUIX ?= $(HOMEBASE)
 # Host running `make emacs-serve`. Override: make emacs-attach EMACS_HOST=geeeks
 # The daemon lives where guix lives, so this follows HOMEBASE_GUIX.
 EMACS_HOST ?= $(HOMEBASE_GUIX)
+# The account to ssh in as on EMACS_HOST: that machine's `user = "..."` in
+# machines.toml (as bin/ssh-mesh reads it), else a User that ~/.ssh/config
+# sets for the host, else durant. Without it ssh sends THIS machine's name,
+# which is wrong from popowl (durants) to minius (durant).
+# Override: make emacs-attach EMACS_USER=someone
+emacs-toml-user = $(shell awk -v h='[machines.$(EMACS_HOST)]' \
+  '/^\[/ { t = ($$1 == h) } t && /^user[ \t]*=/ { gsub(/"/, "", $$3); print $$3; exit }' \
+  $(CURDIR)/machines.toml 2>/dev/null)
+emacs-ssh-config-user = $(filter-out $(USER),$(shell ssh -G $(EMACS_HOST) 2>/dev/null | awk '$$1 == "user" { print $$2; exit }'))
+EMACS_USER ?= $(or $(emacs-toml-user),$(emacs-ssh-config-user),durant)
 # Use a full path here if ssh's non-interactive shell can't find emacsclient,
 # e.g. make emacs-attach REMOTE_EMACSCLIENT=/opt/homebrew/bin/emacsclient
 REMOTE_EMACSCLIENT ?= emacsclient
@@ -4425,16 +4435,16 @@ emacs-attach:
 	  echo "  (using default HOMEBASE_GUIX=$(HOMEBASE_GUIX); override with EMACS_HOST=<host>)"; \
 	fi
 	@echo ""
-	@echo "  ssh -t $(EMACS_HOST) $(REMOTE_EMACSCLIENT) -t"
+	@echo "  ssh -t $(EMACS_USER)@$(EMACS_HOST) $(REMOTE_EMACSCLIENT) -t"
 	@echo ""
 	@echo "  ssh -t ......... force a tty, else emacsclient has no terminal to draw in"
 	@echo "  emacsclient -t . open a terminal frame on the existing daemon"
 	@echo "  C-x C-c ........ closes THIS frame only; the daemon keeps running"
 	@echo ""
 	@echo "  Other host?  make emacs-attach EMACS_HOST=geeeks"
-	@echo "  Read-only?   C-x C-f /ssh:$(EMACS_HOST):~/.claude/projects/   (TRAMP, no keystrokes sent)"
+	@echo "  Read-only?   C-x C-f /ssh:$(EMACS_USER)@$(EMACS_HOST):~/.claude/projects/   (TRAMP, no keystrokes sent)"
 	@echo ""
-	@ssh -t $(EMACS_HOST) $(REMOTE_EMACSCLIENT) -t
+	@ssh -t $(EMACS_USER)@$(EMACS_HOST) $(REMOTE_EMACSCLIENT) -t
 
 emacs-unserve:
 	@if emacsclient -a false -e '(kill-emacs)' >/dev/null 2>&1; then \
