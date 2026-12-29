@@ -289,7 +289,9 @@ if [[ -n "$SSH_CONNECTION" || ( "$OSTYPE" == linux* && -z "$DISPLAY" && -z "$WAY
 else
     export PINENTRY_USER_DATA=USE_GUI=1
 fi
-if [[ -t 0 && "$SSH_AUTH_SOCK" == *gpg-agent* ]] && (( $+commands[gpg-connect-agent] )); then
+if [[ -t 0 && -z "${GPG_AGENT_BRIDGE:-}" ]] \
+   && [[ "$SSH_AUTH_SOCK" == *gpg-agent* || -S "$HOME/.gnupg/S.gpg-agent" || ( -n "${XDG_RUNTIME_DIR:-}" && -S "$XDG_RUNTIME_DIR/gnupg/S.gpg-agent" ) ]] \
+   && (( $+commands[gpg-connect-agent] )); then
     gpg-connect-agent --no-autostart updatestartuptty /bye >/dev/null 2>&1
 fi
 

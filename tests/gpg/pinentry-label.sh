@@ -335,6 +335,47 @@ for sh in $shells; do
         same "$tag wrapper exits once stdin closes" 0 "$(cat "$tmp/fifo.rc" 2>/dev/null)"
         wait 2>/dev/null
 
+        # Assuan session: pinentry is exec'd (same PID as the wrapper), so
+        # SIGTERM from gpg-agent on cancel/timeout kills pinentry directly
+        # instead of killing only /bin/sh and leaving an orphan dialog.
+        command rm -f "$tmp/fifo" "$tmp/pid" "$tmp/record" "$tmp/outer.pid"
+        mkfifo "$tmp/fifo"
+        ln -sf "$awk" "$fake/awk"
+        mkdir -p "$tmp/tmptest"
+        # shellcheck disable=SC2016  # $$ and $@ are the inner shell's
+        ( env -u PINENTRY_USER_DATA TMPDIR="$tmp/tmptest" PATH="$fake:/usr/bin:/bin" \
+              FAKE_DIR="$tmp" FAKE_SCUTIL=stubmac \
+              "$sh" -c 'printf "%s\n" "$$" >"$1"; shift; exec "$@"' x "$tmp/outer.pid" \
+              "$sh" "$wrapper" <"$tmp/fifo" >/dev/null 2>&1 ) &
+        bg_pid=$!
+        trap '' PIPE
+        exec 3>"$tmp/fifo"
+        printf '%s\n' "$d" >&3
+        i=0
+        while ! command grep -qxF -e "$want" "$tmp/record" 2>/dev/null && [ "$i" -lt 50 ]; do
+            sleep 0.1; i=$((i + 1))
+        done
+        outer_pid=$(cat "$tmp/outer.pid" 2>/dev/null)
+        pin_pid=$(cat "$tmp/pid" 2>/dev/null)
+        same "$tag Assuan session: pinentry is the wrapper's own process (exec)" "$outer_pid" "$pin_pid"
+        kill -TERM "$outer_pid" 2>/dev/null
+        i=0
+        while kill -0 "$pin_pid" 2>/dev/null && [ "$i" -lt 50 ]; do
+            sleep 0.1; i=$((i + 1))
+        done
+        if kill -0 "$pin_pid" 2>/dev/null; then
+            bad "$tag SIGTERM to wrapper left pinentry $pin_pid alive (orphan)"
+            kill -9 "$pin_pid" 2>/dev/null
+        else
+            ok "$tag SIGTERM to wrapper terminates pinentry directly (no orphan)"
+        fi
+        exec 3>&-
+        trap - PIPE
+        wait "$bg_pid" 2>/dev/null
+        leftovers=$(find "$tmp/tmptest" -mindepth 1 2>/dev/null)
+        same "$tag no pinentry-auto temp dir left behind" "" "$leftovers"
+        command rm -rf "$tmp/tmptest"
+
         # --version and --help: the wrapper execs the pinentry (same PID),
         # so no filter sits on its stdin.
         for opt in --version --help; do

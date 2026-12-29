@@ -152,11 +152,16 @@ fi
 # Trade-off: this points the agent at the most recently opened shell, so an
 # unlock prompt can land in a different window from the one you pushed from.
 #
-# Only when SSH_AUTH_SOCK is gpg-agent's socket, so a machine using another
-# ssh agent (macOS keychain, say) is untouched; --no-autostart so opening a
-# shell never starts a gpg-agent that was not already running; -t 0 so shells
-# with no terminal do not register "not a tty".
-if [[ -t 0 && "$SSH_AUTH_SOCK" == *gpg-agent.ssh* ]] && (( $+commands[gpg-connect-agent] )); then
+# Run whenever gpg-agent is active on this host (SSH_AUTH_SOCK points at it, or
+# its socket already exists -- e.g. inside Herdr, where SSH_AUTH_SOCK is
+# herdr.sock.agent while ~/.ssh/config still pins IdentityAgent to gpg-agent
+# and orb-guix signs over S.gpg-agent.extra).  Skip inside the bridged
+# orb-guix container (GPG_AGENT_BRIDGE), where the restricted extra socket
+# always rejects updatestartuptty.  --no-autostart ensures a shell never starts
+# a gpg-agent that was not already running; -t 0 avoids registering "not a tty".
+if [[ -t 0 && -z "${GPG_AGENT_BRIDGE:-}" ]] \
+   && [[ "$SSH_AUTH_SOCK" == *gpg-agent* || -S "$HOME/.gnupg/S.gpg-agent" || ( -n "${XDG_RUNTIME_DIR:-}" && -S "$XDG_RUNTIME_DIR/gnupg/S.gpg-agent" ) ]] \
+   && (( $+commands[gpg-connect-agent] )); then
     gpg-connect-agent --no-autostart updatestartuptty /bye >/dev/null 2>&1
 fi
 
