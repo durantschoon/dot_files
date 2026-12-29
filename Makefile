@@ -1559,6 +1559,7 @@ check-gpg:
 
 check-gpg-tests:
 	@"$(CURDIR)/tests/gpg/check-gpg-smoke.sh"
+	@"$(CURDIR)/tests/gpg/gpg-renew-smoke.sh"
 
 # Undo the XDG_CONFIG_HOME split that .aliases caused on macOS: interactive
 # shells kept XDG tools' config under ~/Library/Application Support, scripts and

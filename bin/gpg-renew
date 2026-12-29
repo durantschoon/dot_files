@@ -47,6 +47,26 @@ fi
 
 # Prompts go to this terminal: gpg passes GPG_TTY and PINENTRY_USER_DATA on
 # to pinentry-auto; updatestartuptty hands the same to the agent for ssh.
+# Restore the caller's PINENTRY_USER_DATA (defaulting to USE_GUI=1 outside
+# ssh) on exit so gpg-agent's startup env does not stay stuck on USE_TTY=1
+# for later orb-guix container commits, GUI clients, or ssh pushes.
+orig_pinentry_user_data=${PINENTRY_USER_DATA:-}
+if [ -z "$orig_pinentry_user_data" ] && [ -z "${SSH_CONNECTION:-}" ]; then
+    orig_pinentry_user_data=USE_GUI=1
+fi
+restored=0
+restore_startup_env() {
+    [ "$restored" = 0 ] || return 0
+    restored=1
+    if [ -n "$orig_pinentry_user_data" ]; then
+        env PINENTRY_USER_DATA="$orig_pinentry_user_data" \
+            gpg-connect-agent --no-autostart updatestartuptty /bye >/dev/null 2>&1 || true
+    fi
+}
+trap restore_startup_env EXIT
+trap 'restore_startup_env; exit 130' INT
+trap 'restore_startup_env; exit 143' TERM
+
 export GPG_TTY="$tty" PINENTRY_USER_DATA=USE_TTY=1
 
 say "==> emptying gpg-agent's cache (the 24 h window restarts at your passphrase)"
