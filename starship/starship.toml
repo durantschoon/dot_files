@@ -51,6 +51,12 @@ symbol = " "   # nf-dev-python
 
 # Colours: the defaults for hostname ("bold dimmed green") and java ("red
 # dimmed") are unreadable on a dark background; "dimmed" is the culprit.
+# Starship's default directory colour ("bold cyan", ANSI 1;36) is also
+# invisible in some terminal/tmux palettes, so pin it to an explicit cyan
+# outside the 16-colour palette.
+
+[directory]
+style = "bold #00d7ff"
 
 [hostname]
 disabled = true
