@@ -31,7 +31,8 @@
 #     are not compared: guix home / the Termux recipe own those files.
 #   - GPG_AGENT_BRIDGE set (the orb-guix container): the agent is minius's,
 #     reached over the bridge, so its TTLs cannot be read from here.
-# Files only: this script never calls gpgconf or gpg-connect-agent.
+# Files only unless killing a stuck pinentry: this script never calls gpgconf
+# or gpg-connect-agent during normal checks.
 #
 # Exit status: 0 when signing is usable (or the sign step is skipped because
 # stdin is not a terminal), 1 at the first broken link, 64 when a required
@@ -154,11 +155,64 @@ if [ -t 0 ]; then
   fi
   # A pinentry that is already open holds the agent's one prompt slot, so the
   # test signing below would queue behind it with nothing on this terminal.
-  open_pins=$(pgrep -x pinentry-mac 2>/dev/null | tr '\n' ' ')
+  # Kill it automatically if it has been open >= 10 minutes; otherwise ask.
+  etime_to_secs() {
+    awk -v et="$1" 'BEGIN {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", et)
+      if (et == "") { print 0; exit }
+      days = 0
+      if (split(et, d, "-") == 2) { days = d[1]; et = d[2] }
+      n = split(et, p, ":")
+      if (n == 3) secs = p[1]*3600 + p[2]*60 + p[3]
+      else if (n == 2) secs = p[1]*60 + p[2]
+      else secs = p[1] + 0
+      print days * 86400 + secs
+    }'
+  }
+  open_pins=
+  for pname in pinentry-mac pinentry-curses pinentry-gnome3 pinentry-gtk-2 pinentry-tty pinentry-qt pinentry-x11 pinentry; do
+    pids=$(pgrep -x "$pname" 2>/dev/null || true)
+    if [ -n "$pids" ]; then
+      open_pins="$open_pins $pids"
+    fi
+  done
+  open_pins=$(printf '%s\n' "$open_pins" | tr '\n' ' ' | sed 's/^ *//;s/ *$//')
   if [ -n "$open_pins" ]; then
-    echo "    [--] pinentry : a passphrase dialog is already open (pid ${open_pins%% *}), probably on this Mac's own screen; signing would queue behind it"
-    echo "         fix: answer or cancel that window, or: gpgconf --kill gpg-agent; pkill -x pinentry-mac"
-    exit 1
+    max_secs=0
+    oldest_etime=00:00
+    for pid in $open_pins; do
+      et=$(ps -o etime= -p "$pid" 2>/dev/null | tr -d ' ')
+      secs=$(etime_to_secs "$et")
+      if [ "$secs" -ge "$max_secs" ]; then
+        max_secs=$secs
+        oldest_etime=${et:-00:00}
+      fi
+    done
+    first_pid=${open_pins%% *}
+    if [ "$max_secs" -ge 600 ]; then
+      echo "    [!!] pinentry : stale passphrase dialog open for $oldest_etime (pid $first_pid); killing it and restarting gpg-agent"
+      # shellcheck disable=SC2086 # open_pins is a space-separated list of numeric PIDs
+      kill $open_pins 2>/dev/null || true
+      gpgconf --kill gpg-agent 2>/dev/null || true
+      gpg-connect-agent updatestartuptty /bye >/dev/null 2>&1 || true
+    else
+      echo "    [!!] pinentry : a passphrase dialog is already open (pid $first_pid, age $oldest_etime); signing would queue behind it"
+      printf '    Kill it and restart gpg-agent? [y/N] '
+      read -r reply
+      case "$reply" in
+        [yY]|[yY][eE][sS])
+          # shellcheck disable=SC2086 # open_pins is a space-separated list of numeric PIDs
+          kill $open_pins 2>/dev/null || true
+          gpgconf --kill gpg-agent 2>/dev/null || true
+          gpg-connect-agent updatestartuptty /bye >/dev/null 2>&1 || true
+          echo "    [ok] pinentry : killed dialog and restarted gpg-agent"
+          ;;
+        *)
+          echo "         fix: answer or cancel that window, or: gpgconf --kill gpg-agent; kill $open_pins"
+          exit 1
+          ;;
+      esac
+    fi
   fi
   echo "    signing a test message through the agent (may prompt for the passphrase)..."
   tmpdir=${TMPDIR:-/tmp}
