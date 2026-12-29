@@ -45,14 +45,14 @@ find_pinentry() {
 
 agent_host() {
     # macOS's LocalHostName (minius), else the short hostname.
-    scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null || hostname
+    { scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null || hostname; } </dev/null
 }
 
 label_requests() {
     # Copy the agent's Assuan commands through unchanged except SETDESC, one
     # line at a time (fflush) because the conversation is interactive.
     # $1 = machines.toml (may be missing), $2 = this host's name.
-    awk -v inventory="$1" -v host="$2" '
+    exec awk -v inventory="$1" -v host="$2" '
         BEGIN {
             # Long key ID (last 16 hex digits) -> machine, from lines like
             #   [machines.framepop]  signing_subkey = "890B...5369"
@@ -122,6 +122,29 @@ case "${1:-}" in
         ;;
 esac
 
-# machines.toml sits at the top of dot_files, one level above bin/.  The
-# pipeline's status is the pinentry's (the last command), which gpg-agent reads.
-label_requests "$(dirname "$0")/../machines.toml" "$(agent_host)" | "$program" "$@"
+# machines.toml sits at the top of dot_files, one level above bin/.
+# Run the Assuan filter in the background feeding a private FIFO, unlink the
+# FIFO once both ends are open, and exec "$program" directly.  That keeps
+# "$program" as the exact PID gpg-agent spawned (instead of a pipeline under
+# /bin/sh), so SIGTERM/SIGINT on cancel, timeout or `gpgconf --kill gpg-agent'
+# hits pinentry-mac/pinentry-curses directly instead of leaving an orphaned
+# dialog window blocking later signing requests.  Falls back to an unlabelled
+# exec if awk, a temp dir or a FIFO is unavailable.
+inventory="$(dirname "$0")/../machines.toml"
+host=$(agent_host)
+if command -v awk >/dev/null 2>&1 \
+   && tmpd=$(mktemp -d "${TMPDIR:-/tmp}/pinentry-auto.XXXXXX" 2>/dev/null); then
+    if mkfifo "$tmpd/in" 2>/dev/null; then
+        exec 3<&0
+        (
+            exec <&3 3<&- 2>/dev/null >"$tmpd/in"
+            label_requests "$inventory" "$host"
+        ) &
+        exec 3<&-
+        exec <"$tmpd/in"
+        command rm -rf "$tmpd"
+        exec "$program" "$@"
+    fi
+    command rm -rf "$tmpd"
+fi
+exec "$program" "$@"
