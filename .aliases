@@ -832,16 +832,14 @@ if [ -n "$ZSH_VERSION" ]; then
     alias dagp=dot-apply-guix-packages
 
     dot-apply-guix-desktop-gnome() {
-        dfmake apply-guix-desktop-gnome || return 1
-        _source_shell_files
+        _dot_pull_and_apply apply-guix-desktop-gnome
     }
     alias dawg=dot-apply-guix-desktop-gnome
     alias dagdg=dot-apply-guix-desktop-gnome
 
-    # Non-Guix hosts: relink dotfiles (without Guix) and re-source zsh files.
+    # Non-Guix hosts: pull the latest, relink dotfiles (without Guix) and re-source zsh files.
     dot-apply-zsh() {
-        dfmake setup-non-guix-links || return 1
-        _source_shell_files
+        _dot_pull_and_apply setup-non-guix-links
     }
     alias daz=dot-apply-zsh
 
