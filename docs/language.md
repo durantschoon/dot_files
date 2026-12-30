@@ -5,6 +5,9 @@ The term in **Use** is the one to write now. A later row may replace it again.
 
 | Since | Commit | Use | Instead of | Why |
 | --- | --- | --- | --- | --- |
+| 2026-12-29 | `dad5ccd7cc92045233d9d11703341c76793b5af7` | `da` | `dagp` | One short alias per apply command; `dagp` is removed, not aliased. |
+| 2026-12-29 | `dad5ccd7cc92045233d9d11703341c76793b5af7` | `daw` | `dae`, `dagd` | One short alias per apply command; `dae` and `dagd` are removed, not aliased. |
+| 2026-12-29 | `dad5ccd7cc92045233d9d11703341c76793b5af7` | `dawg` | `dagdg` | One short alias per apply command; `dagdg` is removed, not aliased. |
 | 2026-12-24 | `8ba3d1e05802c68db85fd75647de076a8ca13685` | `dawg` (alias for `dot-apply-guix-desktop-gnome`) | `daw` | `daw` now means the EWM desktop apply, so the GNOME apply takes the alias with the trailing g; `dagdg` is unchanged. |
 | 2026-12-24 | `8ba3d1e05802c68db85fd75647de076a8ca13685` | `daw` (alias for `dot-apply-guix-desktop`, the EWM trial) | `daw` meaning `dot-apply-guix-desktop-gnome` | Same spelling, new meaning: an older note that says `daw` meant the GNOME apply; that is now `dawg`. |
 | 2026-12-21 | `669dcdce7eae1ace8266df5be00127c88343dcd4` | `setup-1password` | `install-1password` | Unifies install and configuration under one `setup-*` verb (pairing with `check-*`) so future setup steps fit without renaming; `install-1password` is removed, not aliased. |
