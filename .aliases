@@ -829,13 +829,11 @@ if [ -n "$ZSH_VERSION" ]; then
         _dot_pull_and_apply apply-guix-packages
     }
     alias da=dot-apply-guix-packages
-    alias dagp=dot-apply-guix-packages
 
     dot-apply-guix-desktop-gnome() {
         _dot_pull_and_apply apply-guix-desktop-gnome
     }
     alias dawg=dot-apply-guix-desktop-gnome
-    alias dagdg=dot-apply-guix-desktop-gnome
 
     # Non-Guix hosts: pull the latest, relink dotfiles (without Guix) and re-source zsh files.
     dot-apply-zsh() {
@@ -848,8 +846,6 @@ if [ -n "$ZSH_VERSION" ]; then
         _dot_pull_and_apply apply-guix-desktop
     }
     alias daw=dot-apply-guix-desktop
-    alias dae=dot-apply-guix-desktop
-    alias dagd=dot-apply-guix-desktop
 
     alias lth='ls -lt | head; latest=`ls *(.om[1])`'		# . regular file, o sorted, m mod time, 1 first
     alias lthd='ls -lt | head; latest=`ls -d *(/om[1])`'	# / directory, o sorted, m mod time, 1 first
