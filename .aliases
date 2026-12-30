@@ -799,11 +799,34 @@ if [ -n "$ZSH_VERSION" ]; then
     }
     (( $+functions[compdef] )) && compdef _dfmake dfmake
 
-    # Guix Home: reconfigure dotfiles, then re-source so the new generation's
+    # Bring this checkout and its submodules to the latest, fast-forward only.
+    # A failure (offline, uncommitted changes in the way, diverged) is reported
+    # and returned, never forced; the other half is still attempted.
+    _dot_pull_latest() {
+        local rc=0
+        echo "==> dot_files: git pull --ff-only"
+        git -C ~/dot_files pull --ff-only --no-recurse-submodules || rc=1
+        dfmake submodule-pull || rc=1
+        return $rc
+    }
+
+    # Get the latest everything, then run make target $1 and re-source.  A pull
+    # that failed does not block the apply (you may be offline, or applying
+    # your own uncommitted edits), but it is repeated at the end, because the
+    # apply's output scrolls the first report away.
+    _dot_pull_and_apply() {
+        local pulled=1
+        _dot_pull_latest || pulled=0
+        dfmake "$1" || return 1
+        _source_shell_files
+        (( pulled )) || echo "WARNING: applied, but NOT the latest everything: a pull failed, see the top of this output" >&2
+        return 0
+    }
+
+    # Guix Home: pull the latest, reconfigure dotfiles, then re-source so the new generation's
     # dotfiles are live in this shell rather than only in the next one.
     dot-apply-guix-packages() {
-        dfmake apply-guix-packages || return 1
-        _source_shell_files
+        _dot_pull_and_apply apply-guix-packages
     }
     alias da=dot-apply-guix-packages
     alias dagp=dot-apply-guix-packages
@@ -822,10 +845,9 @@ if [ -n "$ZSH_VERSION" ]; then
     }
     alias daz=dot-apply-zsh
 
-    # The EWM trial generation (home/ewm.scm); back out with: guix home roll-back
+    # Pull the latest, then the EWM trial generation (home/ewm.scm); back out with: guix home roll-back
     dot-apply-guix-desktop() {
-        dfmake apply-guix-desktop || return 1
-        _source_shell_files
+        _dot_pull_and_apply apply-guix-desktop
     }
     alias daw=dot-apply-guix-desktop
     alias dae=dot-apply-guix-desktop
