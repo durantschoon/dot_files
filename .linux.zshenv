@@ -39,10 +39,7 @@ export skip_global_compinit=1
 
 # Non-login SSH shells (`ssh geeeks 'cmd'`) read only zshenv, so without this
 # they get sshd's bare default PATH and none of the Guix profiles' search
-# paths.  Login shells get the same file from .zprofile.  This line previously
-# existed ONLY in the deployed guix-home snapshot -- an uncommitted edit that
-# `local-file' captured at some earlier `make apply-guix-packages' -- so a fresh checkout
-# silently lost it; committing it here ends that drift.
+# paths.  Login shells get the same file from .zprofile.
 #
 # `emulate sh -c', NOT a bare `source' and NOT `setopt no_nomatch':
 # /etc/profile is a POSIX sh script, and Guix's iterates over
@@ -57,6 +54,17 @@ export skip_global_compinit=1
 # breaks zsh's PATH<->path tie (measured -- see the CAUTION in .zprofile).
 # Harmless while nothing touches `path' later, but the first
 # add_to_front_of_path after it would clobber PATH down to one directory.
+#
+# `return 0' at the end is load-bearing under Guix Home: upstream Guix's
+# `home-zsh-service-type' (gnu/home/services/shells.scm, `zsh-file-zshenv')
+# unconditionally appends `[ -n "$SSH_CLIENT" ] && source /etc/profile' to
+# the end of the generated $ZDOTDIR/.zshenv without `emulate sh -c'.  Left to
+# run, that trailing line both trips zsh's NOMATCH on `/etc/profile.d/*.sh'
+# AND runs `/etc/profile' a second time, wiping ~/.local/bin and ~/bin back
+# out of PATH.  Returning here stops reading $ZDOTDIR/.zshenv before Guix's
+# trailer (leaving native hosts unaffected, since this block is the end of
+# .linux.zshenv).  Keep this block last and do not add `environment-variables'
+# or trailing `zshenv' entries after .linux.zshenv in home/common.scm.
 if [ -n "$SSH_CLIENT" ]; then
     emulate sh -c '. /etc/profile'
     path=(${(s.:.)PATH})
@@ -64,6 +72,7 @@ if [ -n "$SSH_CLIENT" ]; then
     # Restore them for non-login SSH commands, including the Herdr CLI.
     add_to_front_of_path "$HOME/.local/bin"
     add_to_front_of_path "$HOME/bin"
+    return 0
 fi
 
 # GPG-Agent as SSH agent is handled across all platforms in .shared.zshenv.

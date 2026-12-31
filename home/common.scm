@@ -1309,6 +1309,12 @@ call, so extensions never collide; only genuine double ownership does."
            (local-file "../.shared.zshrc" "shared.zshrc")
            ;; (local-file "../.work.zshrc" "work.zshrc") ;; Uncomment if needed
            ))
+         ;; NOTE: .linux.zshenv ends with `return 0' when $SSH_CLIENT is set to
+         ;; short-circuit upstream Guix's hardcoded trailing
+         ;; `[ -n "$SSH_CLIENT" ] && source /etc/profile' (zsh-file-zshenv in
+         ;; gnu/home/services/shells.scm).  Keep .linux.zshenv last here and do
+         ;; not add home-zsh-configuration `environment-variables' or zshenv
+         ;; extensions that must run over SSH.
          (zshenv
           (list
            (local-file "../.shared.zshenv" "shared.zshenv")
